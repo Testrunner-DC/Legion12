@@ -56,6 +56,7 @@ const router = useRouter()
 const tab = ref<'match' | 'friendly' | 'watch' | 'tutorial'>('match')
 watch(() => props.initialTab, next => { tab.value = next }, { immediate: true })
 const roomCode = ref('')
+const friendView = ref<'create' | 'join'>('create')
 const roomOptions = ref<RoomOptions>({ matchModeId: 'friendly', spectating: 'public', handVisibility: 'request', disasterMode: 'all', useCardRestrictions: false })
 const operationsPolicy = ref<EffectiveOperationsPolicy | null>(null)
 const policyError = ref('')
@@ -175,6 +176,21 @@ const activeDeckScope = computed<L12DeckSelectionScope>(() => {
 })
 const currentSelection = computed(() => selectedDecks.value[activeDeckScope.value])
 const currentDeck = computed(() => currentSelection.value?.body)
+// The join request sets queueDeckName synchronously after validating the chosen
+// revision. Never reconstruct a queued deck from an editor or a later login.
+const pendingCover = ref<Pick<SavedL12Deck, 'name' | 'masterId' | 'cardIds' | 'representativeCardIds'> | null>(null)
+watch(() => l12State.matchRequest, request => {
+  if (request !== 'joining') return
+  const deck = currentDeck.value
+  pendingCover.value = !props.matchmakingOnly && tab.value === 'match' && deck && deck.name === l12State.queueDeckName
+    && platformState.account?.id && platformState.account.id === l12State.accountId
+    ? { name: deck.name, masterId: deck.masterId, representativeCardIds: deck.representativeCardIds?.slice(), cardIds: deck.cardIds.slice() }
+    : null
+}, { flush: 'sync' })
+watch([() => platformState.account?.id, () => platformState.token, () => l12State.sessionId, () => l12State.accountId,
+  () => !!l12State.queueDeckName], (next, previous) => {
+  if (!next[4] || next.slice(0, 4).some((v, i) => v !== previous[i])) pendingCover.value = null
+}, { flush: 'sync' })
 const deckSelectionAriaLabel = computed(() => `更换牌库：${currentDeck.value?.name || '未选择牌库'}`)
 const selectorCurrentName = computed(() => selectedDeckNames.value[deckSelectorScope.value])
 const me = computed(() => l12State.room?.players.find(player => player.playerIndex === l12State.room?.yourPlayerIndex))
@@ -830,7 +846,7 @@ async function copyRoomCode() {
 </script>
 
 <template>
-  <div class="battle-hub" :class="{ 'matchmaking-only': props.matchmakingOnly }">
+  <div class="battle-hub" :class="{ 'matchmaking-only': props.matchmakingOnly, 'silver-lounge': !props.matchmakingOnly }">
     <RankedBroadcastTicker v-if="!props.matchmakingOnly"
       :defer-polling="Boolean(modeActionPending || l12State.matchFound || l12State.room?.started || l12State.game)" />
     <header v-if="!props.matchmakingOnly" class="page-head"><div><small>BATTLE LOBBY</small><h1>对战大厅</h1><p>{{ l12State.game ? '对局仍在进行' : '选择模式并确认当前牌库，准备后进入对局。' }}</p></div><div class="server-state" :class="l12State.status"><i/><span>{{ l12State.status === 'online' ? '服务器在线' : '尚未连接' }}</span></div></header>
@@ -847,7 +863,7 @@ async function copyRoomCode() {
       <BattleResumeActions v-if="tab !== 'match'" />
     </template>
     <section v-else-if="l12State.room && !props.matchmakingOnly" class="room-stage panel">
-      <header><div><small>FRIENDLY ROOM</small><h2>友谊战整备室</h2></div><div class="room-code"><code>{{ l12State.room.roomCode }}</code><button type="button" @click="copyRoomCode">{{ roomCodeCopied ? '已复制' : '复制房间码' }}</button></div></header>
+      <header><div><small>BATTLE PREPARATION</small><h2>房间 <code>{{ l12State.room.roomCode }}</code></h2></div><div class="room-code"><button type="button" @click="copyRoomCode">{{ roomCodeCopied ? '已复制' : '复制房间码' }}</button></div></header>
       <VariantRoster v-if="activeVariantRoom"
         :variant-id="activeVariantRoom.variantId"
         :seats="activeVariantRoom.seats"
@@ -864,12 +880,12 @@ async function copyRoomCode() {
         <article v-for="index in [0,1]" :key="index" :class="{ empty: !l12State.room.players[index] }"><span>PLAYER {{ index + 1 }}</span><b>{{ l12State.room.players[index]?.name || '等待玩家' }}</b><p>{{ visibleDeckLabel(index) }}</p><i class="player-online" :class="{ online: l12State.room.players[index]?.connected }">{{ l12State.room.players[index] ? (l12State.room.players[index]?.connected ? '在线' : '已断开') : '等待加入' }}</i><em>{{ l12State.room.players[index]?.ready ? '已准备' : '未准备' }}</em></article><strong>VS</strong>
       </div>
       <div v-if="l12State.room.options" class="room-rule-summary"><b>房主规则</b><span>好友房</span><span>{{ l12State.room.options.useCardRestrictions ? '启用运营禁限卡' : '不启用运营禁限卡' }}</span><span>{{ optionLabels.spectating[l12State.room.options.spectating] }}</span><span>{{ optionLabels.handVisibility[l12State.room.options.handVisibility] }}</span><span>{{ optionLabels.disasterMode[l12State.room.options.disasterMode] }}</span><span v-if="l12State.room.operationsPolicyVersion">运营规则 v{{ l12State.room.operationsPolicyVersion }}</span></div>
-      <section v-if="isRoomHost" class="room-rule-editor">
-        <header><b>调整房间规则</b><span>保存后双方准备状态会重置</span></header>
+      <details v-if="isRoomHost" class="room-rule-editor"><summary>调整房间规则</summary>
+        <header><span>保存后双方准备状态会重置</span></header>
         <VariantModePicker v-if="variantsEnabled" :model-value="editVariantMode" :wide="wideScreen" :occupied="variantOccupied" @update:model-value="onEditVariantModeChange" />
         <div class="room-settings"><div><b>禁限卡规则</b><select v-model="editableRoomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="editableRoomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="editableRoomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="editableRoomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">全部天灾</option><option v-if="!editVariantSelected" value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none" :disabled="variantsEnabled && editVariantSelected">不使用天灾</option></select></div></div>
         <button type="button" @click="saveRoomRules">保存房间规则</button>
-      </section>
+      </details>
       <section v-if="!props.matchmakingOnly && operationsPolicy?.announcements?.length" class="long-term-announcements" data-ui-contract="long-term-announcements-above-deck"><article v-for="item in operationsPolicy.announcements" :key="item.id"><b>长期公告</b><span>{{ item.content }}</span></article></section>
       <section class="deck-selection-block deck-selection-block--room" :class="{ invalid: !!currentDeckError }">
         <header><div><small>ROOM DECK</small><b>好友房牌库</b></div><span :class="{ invalid: !!currentDeckError || !!teamDeckConflict }">{{ currentDeckError || (teamDeckConflict ? '队伍牌库冲突' : '符合好友房规则') }}</span></header>
@@ -948,6 +964,9 @@ async function copyRoomCode() {
         </section>
         <section v-if="l12State.matchmaking?.queued || l12State.matchRequest" class="deck-selection-block queue-selection">
           <header><b>{{ (platformState.account?.id === l12State.accountId && l12State.queueDeckName) || '本次匹配牌库' }}</b></header>
+          <DeckCover v-if="!props.matchmakingOnly && pendingCover && platformState.account?.id === l12State.accountId && l12State.queueDeckName === pendingCover.name"
+            variant="compact" :master-id="pendingCover.masterId" :name="pendingCover.name" :catalog="catalog"
+            :cover-card-ids="pendingCover.representativeCardIds" :source-card-ids="pendingCover.cardIds" context="本次匹配已锁定" />
           <p>可继续浏览或观战。更换牌库或模式前，请先取消匹配。</p>
         </section>
         <section v-else class="deck-selection-block deck-selection-block--match" :class="{ invalid: !!currentDeckError }">
@@ -971,19 +990,24 @@ async function copyRoomCode() {
         </section>
       </section>
 
-      <section v-else-if="tab === 'friendly'" class="mode-panel panel friendly-panel"><small>FRIENDLY ROOM</small><h2>创建、加入或观战房间</h2><div class="account-identity" :class="{ missing: !platformState.account }"><span>{{ platformState.account ? '当前账号' : '尚未登录' }}</span><b>{{ platformState.account?.username || '登录后才能创建、加入或观战房间' }}</b><router-link to="/me">{{ platformState.account ? '账号设置 →' : '前往登录 →' }}</router-link></div>
-        <div class="friendly-entry-grid"><section class="friendly-entry-card"><small>CREATE ROOM</small><h3>创建好友房</h3><p>使用下方房间规则创建新的对局房间。</p><button class="primary" :disabled="maintenanceActive" @click="onCreate">创建新房间</button></section><section class="friendly-entry-card"><small>JOIN ROOM</small><h3>加入已有房间</h3><p>输入房间码后加入对战或直接观战。</p><input v-model="roomCode" maxlength="6" aria-label="房间码" placeholder="输入 6 位房间码" @keyup.enter="onJoin"/><div class="join-actions"><button :disabled="maintenanceActive" @click="onJoin">加入对战</button><button class="spectate-button" :disabled="maintenanceActive" @click="onSpectate">直接观战</button></div></section></div>
-        <section class="room-settings-block"><header><b>创建房间规则</b><span>仅在创建新房间时使用</span></header>
+      <section v-else-if="tab === 'friendly'" class="mode-panel panel friendly-panel"><small>FRIENDLY ROOM</small><h2>好友对战</h2><div class="account-identity" :class="{ missing: !platformState.account }"><span>{{ platformState.account ? '当前账号' : '尚未登录' }}</span><b>{{ platformState.account?.username || '登录后才能创建、加入或观战房间' }}</b><router-link to="/me">{{ platformState.account ? '账号设置 →' : '前往登录 →' }}</router-link></div>
+        <div class="friend-tabs" role="group" aria-label="好友房操作">
+          <button type="button" :aria-pressed="friendView === 'create'" @click="friendView = 'create'">创建房间</button>
+          <button type="button" :aria-pressed="friendView === 'join'" @click="friendView = 'join'">加入房间</button>
+        </div>
+        <div class="friendly-entry-grid"><section v-if="friendView === 'create'" class="friendly-entry-card"><button class="primary" :disabled="maintenanceActive" @click="onCreate">创建新房间</button></section>
+          <section v-if="friendView === 'join'" class="friendly-entry-card"><p>输入房间码后加入对战或直接观战。</p><input v-model="roomCode" maxlength="6" aria-label="房间码" placeholder="输入 6 位房间码" @keyup.enter="onJoin"/><div class="join-actions"><button :disabled="maintenanceActive" @click="onJoin">加入对战</button><button class="spectate-button" :disabled="maintenanceActive" @click="onSpectate">直接观战</button></div></section></div>
+        <section v-if="friendView === 'create'" class="room-settings-block"><header><b>创建房间规则</b><span>仅在创建新房间时使用</span></header>
           <VariantModePicker v-if="variantsEnabled" :model-value="createVariantMode" :wide="wideScreen" @update:model-value="onCreateVariantModeChange" />
           <div class="room-settings"><div><b>禁限卡规则</b><select v-model="roomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="roomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="roomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="roomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">{{ createVariantSelected ? "全部天灾（按玩法分选 5 张）" : "全部天灾（禁用与选取）" }}</option><option v-if="!createVariantSelected" value="random">随机天灾（3张随机天灾＋最终湮灭）</option><option value="season">赛季天灾（使用当前赛季天灾池）</option><option value="none" :disabled="variantsEnabled && createVariantSelected">不使用天灾（天灾值恒为0）</option></select></div></div>
         </section>
         <section class="deck-selection-block deck-selection-block--friendly" :class="{ invalid: !!currentDeckError }"><header><div><small>ACTIVE DECK</small><b>好友房牌库</b></div><span :class="{ invalid: !!currentDeckError }">{{ currentDeckError || '符合好友房规则' }}</span></header><button class="deck-selection-trigger" type="button" :aria-label="deckSelectionAriaLabel" @click="openDeckSelector"><DeckCover v-if="currentDeck" variant="compact" :master-id="currentDeck.masterId" :master-name="byId.get(currentDeck.masterId)?.nameZh" :name="currentDeck.name" :catalog="catalog" :cover-card-ids="currentDeck.representativeCardIds" :source-card-ids="currentDeck.cardIds" context="点击封面更换牌库" :meta="`${deckCountSummary(currentDeck.cardIds, byId).label} 张主牌`"/><DeckCover v-else variant="compact" name="未选择牌库" context="点击封面选择牌库" meta="当前没有已保存牌库"/></button></section>
       </section>
 
-      <PublicWatchPanel v-else-if="tab === 'watch'" :maintenance="maintenanceActive" :ensure-connected="ensureConnected" />
+      <PublicWatchPanel v-else-if="tab === 'watch'" :catalog-by-id="byId" :maintenance="maintenanceActive" :ensure-connected="ensureConnected" />
       <TutorialPage v-else embedded />
     </template>
-    <SavedDeckSelector :open="deckSelectorOpen" :mode="deckSelectorScope" :guest-decks="guestDeckList"
+    <SavedDeckSelector :open="deckSelectorOpen" :lounge="!props.matchmakingOnly" :lobby-deck="currentDeck ?? undefined" :mode="deckSelectorScope" :guest-decks="guestDeckList"
       :teleport-target="props.overlayTarget"
       :catalog="catalog" :current-deck-id="selectedDecks[deckSelectorScope]?.id"
       :current-deck-revision="selectedDecks[deckSelectorScope]?.revision" :current-deck-name="selectorCurrentName"
@@ -1187,3 +1211,5 @@ async function copyRoomCode() {
 </style>
 
 <style scoped src="../browseControls.css"></style>
+
+<style src="./battleLounge.css"></style>

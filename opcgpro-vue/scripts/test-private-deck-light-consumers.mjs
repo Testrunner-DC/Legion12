@@ -88,6 +88,7 @@ const productionModuleUrl = source => `data:text/javascript;base64,${Buffer.from
 const deckSource = read('src/l12/decks.ts').replaceAll('\r\n', '\n')
 const browserStorageModule = await import(productionModuleUrl(read('src/l12/browserStorage.ts')))
 const coverUrl = productionModuleUrl(read('src/l12/deckCover.ts'))
+const coverModule = await import(coverUrl)
 const openingHandImport = `import {
   NORMAL_OPENING_HAND_CARD_TYPES,
   bypassesNormalDrawDeck,
@@ -449,6 +450,8 @@ function tournamentDetailComponent() {
       vue, './decks': { ...decks, loadDeckCatalog: deckModule.loadDeckCatalog },
       './platform': platformModule, './mobileViewport': { landscapeTeleportTarget: () => teleportRoot },
       './CardChoiceField.vue': componentModule,
+      './deckCover': coverModule,
+      './CardImage.vue': { default: { render() { assert.fail('The battle-lobby comparison cannot mount inside a tournament') } } },
       './DeckCover.vue': { default: { props: ['name'], render() { return vue.h('span', this.name) } } },
     }, true) },
   }, true)

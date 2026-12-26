@@ -2524,7 +2524,7 @@ function statusTexts(card: Card) {
     @operate="teamAction" @refresh="teamAction('refresh', team?.state.revision ?? 0)">
     <template #card="{ cardId }"><CardImage :card-id="cardId" :alt="cardId" intent="board" /></template>
   </VariantBoardBar>
-  <div class="board-viewport" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
+  <div class="board-viewport" :data-turn="mySideActive ? 'own' : 'rival'" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <Teleport :to="landscapeTeleportTarget()">
@@ -2559,7 +2559,8 @@ function statusTexts(card: Card) {
               </button>
             </div>
           </section>
-          <div v-if="sessionDisasters.length || game.activeDisaster" class="left-disaster-row">
+          <div v-if="!mobileLandscapeViewport || sessionDisasters.length || game.activeDisaster" class="left-disaster-row"
+            :class="{ 'near-disaster': game.disasterValue >= 8 }">
             <section v-if="sessionDisasters.length" class="grand-panel session-disaster-panel" aria-label="本局天灾">
               <h3>本局天灾</h3>
               <div class="session-disaster-strip">
@@ -2573,11 +2574,18 @@ function statusTexts(card: Card) {
               </div>
             </section>
             <section class="grand-panel current-disaster-panel" data-ui-contract="left-current-disaster">
-                <button type="button" class="current-disaster-card" data-l12-zone="disaster" :disabled="!game.activeDisaster"
+              <span v-if="!mobileLandscapeViewport" class="phase-disaster-value" data-ui-contract="phase-disaster-value">
+                <b>{{ game.disasterValue }}</b>
+                <span><img src="/assets/l12/disaster-icon-source.png" alt=""/>天灾值</span>
+                <i aria-hidden="true"><em v-for="n in 9" :key="n" :class="{ filled: n <= game.disasterValue }" /></i>
+              </span>
+                <button type="button" class="current-disaster-card" :class="{ revealed: game.activeDisaster }" data-l12-zone="disaster" :disabled="!game.activeDisaster"
                   @mouseenter="game.activeDisaster && (focusCard = game.activeDisaster)" @click="inspectActiveDisaster">
-                  <CardImage v-if="game.activeDisaster" :card-id="game.activeDisaster.cardId" :legacy-url="game.activeDisaster.imageUrl" :alt="game.activeDisaster.name" intent="board" eager />
+                  <span v-if="game.activeDisaster" class="disaster-scene">
+                    <CardImage :card-id="game.activeDisaster.cardId" :legacy-url="game.activeDisaster.imageUrl" :alt="game.activeDisaster.name" intent="board" eager />
+                  </span>
                   <img v-else src="/assets/l12/card-back-disaster-v3.webp" alt="天灾牌背" />
-                  <span class="mobile-current-disaster-copy"><b>当前天灾</b><i>{{ game.activeDisaster?.name || '尚未揭示' }}</i></span>
+                  <span class="mobile-current-disaster-copy"><b>当前天灾</b><i>{{ game.disasterMode === 'none' ? '未启用天灾' : game.activeDisaster?.name || '尚未揭示' }}</i></span>
                 </button>
             </section>
             <section v-if="mobileLandscapeViewport" class="mobile-current-disaster-value" aria-label="当前天灾值">
@@ -2598,6 +2606,10 @@ function statusTexts(card: Card) {
             </div>
           </section>
           <div v-if="useMarkerRail && hasMasterMarkers(viewMe)" ref="lowerMarkerHost" class="mobile-marker-rail my" />
+          <section class="grand-panel phase-column" aria-label="回合阶段">
+            <b class="phase-owner">{{ readOnly ? game.players[game.activePlayer]?.name : mySideActive ? '我方回合' : '对方回合' }}</b>
+            <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="mySideActive ? 'my' : 'opponent'" />
+          </section>
           <div class="left-detail-layout">
             <div class="left-card-column">
               <div ref="inspectorAnchor" class="card-inspector-anchor" data-ui-contract="selected-card-inspector-anchor">
@@ -2622,11 +2634,6 @@ function statusTexts(card: Card) {
             </div>
           </div>
         </aside>
-
-        <section class="grand-panel phase-column" aria-label="回合阶段">
-          <span class="phase-disaster-value" data-ui-contract="phase-disaster-value"><img src="/assets/l12/disaster-icon-source.png" alt="天灾值"/><b>{{ game.disasterValue }}</b></span>
-          <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="mySideActive ? 'my' : 'opponent'" />
-        </section>
 
         <main class="board-center" :class="{ 'choosing-morale': mobileLandscapeViewport && showMoraleDecision, 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
@@ -2843,13 +2850,24 @@ function statusTexts(card: Card) {
                match instead receives its own reserved pair of compact clocks in
                this otherwise unused section of the right rail. -->
           <BattleDockPortal lane="tools"><section class="grand-panel player-panel" data-ui-contract="complete-player-summary">
-            <div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip" aria-label="对方玩家信息">
-              <!-- Phone lane keeps only what the player needs mid-match: who the
-                   opponent is, their tier and whether they are still connected.
-                   The player's own identity is already visible on their mat. -->
+            <div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip" aria-label="玩家信息">
               <BattlePlayerIdentity side-label="对方" :player="viewEnemy" :tier-label="battleTierLabel(enemyBadge)"
                 :placement-title="identityLabel(enemyBadge?.placementTitle)" :master-title="identityLabel(enemyBadge?.masterTitle)"
                 :faction="viewEnemy.faction" :faction-label="factionLabel(viewEnemy.faction)" :connection-label="connectionLabel(viewEnemy.playerIndex)" :connected="playerConnection(viewEnemy.playerIndex)" compact-facts />
+              <div class="mobile-roster">
+                <div v-for="(seat, n) in [viewEnemy, viewMe]" :key="seat.playerIndex">
+                  <small>{{ n ? '我方' : '对方' }} · {{ battleTierLabel(n ? myBadge : enemyBadge) }}
+                    <i :title="connectionLabel(seat.playerIndex)" :aria-label="connectionLabel(seat.playerIndex)"
+                      :class="{ offline: playerConnection(seat.playerIndex) !== true }" />
+                  </small>
+                  <strong :title="seat.name" dir="auto">{{ seat.name }}</strong>
+                  <span :aria-label="'手牌 ' + (seat.handCount ?? seat.hand?.length ?? 0)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                      <path d="M4 18 1 6 5 5M8 18 6 4 10 3M10 20 12 4 23 6 20 22Z"/>
+                    </svg>{{ seat.handCount ?? seat.hand?.length ?? 0 }}
+                  </span>
+                </div>
+              </div>
             </div>
             <template v-else>
               <BattlePlayerIdentity side-label="对方" :player="viewEnemy" :rank="battleRank(enemyBadge)" :tier-label="battleTierLabel(enemyBadge)"
@@ -3508,3 +3526,5 @@ function statusTexts(card: Card) {
 <style src="./GameBoard.short.css"></style>
 <style src="./GameBoard.hand.css"></style>
 <style src="./GameBoard.detail.css"></style>
+
+<style src="./battleTable.css"></style>

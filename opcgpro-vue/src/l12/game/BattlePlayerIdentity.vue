@@ -24,6 +24,11 @@ defineProps<{
     <header class="battle-player-identity__name">
       <b>{{ sideLabel }}</b>
       <strong :title="player.name || '未命名玩家'">{{ player.name || '未命名玩家' }}</strong>
+      <span v-if="!compactFacts && !showMasterDetails" class="identity-hand" :aria-label="'手牌 ' + (player.handCount ?? player.hand?.length ?? 0)">
+        <svg viewBox="0 0 24 24" width="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M4 18 1 6 5 5M8 18 6 4 10 3M10 20 12 4 23 6 20 22Z"/>
+        </svg>{{ player.handCount ?? player.hand?.length ?? 0 }}
+      </span>
     </header>
     <dl class="battle-player-identity__facts" :class="{ 'is-compact': compactFacts }">
       <div v-if="rank" class="identity-rank-row"><dt>名次</dt><dd>{{ rank }}名</dd></div>

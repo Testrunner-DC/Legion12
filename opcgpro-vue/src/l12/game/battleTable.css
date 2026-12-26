@@ -1,0 +1,264 @@
+/* Board only. The clocks, prompt overlay and GM drawer retain their own stacking contexts. */
+#app .board-viewport[data-turn] {
+  --edge:91 207 207;
+  --turn-color:#9df2e8;
+  --rule:#c5a46861;
+  --brass:#ecd299;
+  background:linear-gradient(122deg,#07152390,#0d2337ba),url('../../assets/l12/scenes/vault.svg') center/cover,#0a1825;
+}
+#app .board-viewport[data-turn=rival] { --edge:221 102 113; --turn-color:#ffb8aa }
+#app .board-viewport .stage-layout { background:none }
+#app .board-viewport[data-turn] .battlefield-half .resource-morale-stack:not(.choosing-morale) {
+  & .morale-orb:not(.temporary-morale,.black-lotus-morale,.payable,.selected,.response-target):not(:has(.god-power-logo,.morale-lock-icon)) {
+    position:relative; border-radius:0; border:0; color:#8bacc0; background:transparent; box-shadow:none;
+    & img { visibility:hidden }
+    &::before {
+      content:''; position:absolute; inset:19%; transform:rotate(45deg); box-sizing:border-box;
+      background:linear-gradient(145deg,#1f3541,#081322 60%); border:1px solid #82929d66;
+    }
+    &:not(.rested-morale)::before {
+      background:var(--gem,linear-gradient(135deg,#ffefbf 0%,#f2c173 42%,#ac7741 48%,#ffdea0 96%));
+      border-color:var(--gem-edge,#ffdc9c); box-shadow:0 0 8px var(--gem-halo,#ffba5b88);
+    }
+  }
+}
+#app .board-viewport[data-turn] .opponent-half {
+  --gem:linear-gradient(135deg,#c5f9ff,#70d8ed 46%,#328ba8 52%,#c5ffff);
+  --gem-edge:#bcf3ff; --gem-halo:#66cfe977;
+}
+#app .board-viewport .felt-board {
+  background:linear-gradient(174deg,#402532ce,#121f31c7 46%,#142738b3 60%,#0c3542e0),
+    url('../../assets/l12/scenes/vault.svg') center/cover,#0d1e30;
+  border:1px solid #b39868; border-radius:1px;
+  box-shadow:0 10px 28px #0006,inset 0 0 0 4px #09121b,inset 0 0 0 5px var(--rule);
+}
+#app .board-viewport .felt-board .battlefield-half {
+  background-color:transparent; border-color:transparent;
+  transition:background-color .44s ease,box-shadow .44s ease;
+}
+#app .board-viewport[data-turn=own] .my-half,
+#app .board-viewport[data-turn=rival] .opponent-half {
+  background-color:rgb(var(--edge) / .105);
+  box-shadow:inset 0 0 26px rgb(var(--edge) / .14), inset 0 -1px rgb(var(--edge) / .6);
+}
+#app .board-viewport .stage-layout>.board-rail {
+  box-sizing:border-box;
+  background:linear-gradient(180deg,rgb(var(--edge) / .19),rgb(var(--edge) / .05) 42%,rgb(var(--edge) / .15));
+  border-inline:1px solid rgb(var(--edge) / .31);
+  transition:border-color .42s,background-color .42s;
+}
+#app .board-viewport .board-midline-anchor {
+  background:linear-gradient(90deg,#99754a,#ffdf9f,#a68756);
+  height:2px; box-shadow:0 3px #050e18;
+}
+#app .board-midline-anchor::after {
+  content:''; position:absolute; width:10px; height:10px; left:50%; top:50%;
+  transform:translate(-50%,-50%) rotate(45deg);
+  background:#edca87; outline:1px solid #998057; border:2px solid #211b1b;
+}
+#app .board-viewport .formation-slot:not(.combat-target,.prompt-selected,.response-target,.valid-target):not(:focus-visible):not(:hover):not(.selected):not(.targetable):not(.playable) {
+  border-color:#dfc28c51; border-radius:6%; box-shadow:inset 0 0 0 4px #04091424;
+}
+#app .board-viewport .formation-slot:empty { background:#0a182460 }
+#app .board-viewport .master-health {
+  color:#ffe9bc; border:1px solid #c49c61; border-radius:1.5em; background:linear-gradient(120deg,#56242b,#141a25);
+}
+#app .board-viewport .board-rail :is(.log-panel,.player-panel,.action-panel,.phase-column) {
+  background:#09182547; box-shadow:none; border-color:#bda77238;
+}
+#app .board-viewport .board-rail h3 { color:var(--brass); letter-spacing:.06em }
+#app .board-viewport .session-disaster-strip button { position:relative }
+#app .board-viewport .session-disaster-strip .resolved {
+  filter:grayscale(1); border-color:#a69783; box-shadow:none;
+}
+#app .session-disaster-strip .resolved img { opacity:.52 }
+#app .session-disaster-strip .resolved::after {
+  content:''; position:absolute; inset:0; border-radius:50%;
+  background:linear-gradient(-45deg,transparent 44%,#1118 45%,#eee6d4 48% 52%,#1118 55%,transparent 56%);
+}
+#app .board-viewport .session-disaster-strip .active {
+  border-color:#ffdf9a; box-shadow:0 0 10px #ffcd7980; filter:none;
+}
+#app .session-disaster-strip .active::after {
+  content:''; position:absolute; height:21%; aspect-ratio:1; left:50%; bottom:0;
+  transform:translateX(-50%) rotate(45deg); border:1px solid #281c10;
+  background:linear-gradient(135deg,#ffe3a9,#c78f33);
+}
+#app .board-viewport .near-disaster { --brass:#ffa37b }
+#app .board-viewport .left-disaster-row .grand-panel { background:#0c1623a8; border:0; border-radius:0 }
+#app .board-viewport .current-disaster-card { border:0; position:relative; display:block; width:100%; background:#0a1421 }
+#app .board-viewport .current-disaster-card.revealed > .disaster-scene {
+  display:block; position:absolute; inset:-35% auto auto 50%; height:249%; aspect-ratio:1.4;
+  transform:translateX(-50%); pointer-events:none;
+}
+#app .board-viewport .current-disaster-card.revealed .l12-card-image__img { width:100%; height:100%; object-fit:cover }
+#app .board-viewport .current-disaster-card .mobile-current-disaster-copy {
+  display:grid; position:absolute; inset:auto 0 0; padding:1.1em 0 3px; color:white; text-align:center;
+  background:linear-gradient(transparent,#040d1aef 64%); text-shadow:0 1px 5px #000;
+}
+#app .board-viewport .mobile-current-disaster-copy b { display:none }
+#app .board-viewport .mobile-current-disaster-copy i { font-weight:800; line-height:1.26; font-style:normal }
+#app .board-viewport .phase-owner { display:none }
+#app .board-viewport:not(.mobile-landscape-board) {
+  & .stage-layout { grid-template-columns:340px 18px minmax(0,1fr) 18px 320px }
+  & .board-center { grid-column:3 }
+  & .right-rail { grid-column:5 }
+  & .stage-layout>.board-rail { padding:12px }
+  & .left-disaster-row { display:flex; flex-direction:column-reverse; gap:0; flex:none }
+  & .left-disaster-row>.current-disaster-panel {
+    display:flex; align-items:stretch; flex-direction:column-reverse; gap:6px;
+    min-height:0; padding:0!important; width:100%;
+  }
+  & .current-disaster-card { height:162px; flex:none }
+  & .current-disaster-card>img { height:100%; width:100%; object-fit:cover }
+  & .mobile-current-disaster-copy i { font-size:29px; letter-spacing:.08em }
+  & .phase-disaster-value {
+    display:grid; grid-template-columns:110px 1fr; gap:5px 18px; padding:4px 12px; color:var(--brass);
+  }
+  & .phase-disaster-value b {
+    grid-row:1/3; display:grid; place-items:center; height:94px; aspect-ratio:1; border-radius:50%;
+    font:bold 54px Georgia; background:radial-gradient(circle,#231819 50%,#aa814f 53%,#292534 55%,#31241d 64%,#997746 67%,transparent 69%);
+    text-shadow:0 0 20px #eaaf61;
+  }
+  & .phase-disaster-value span { display:flex; align-items:center; gap:10px; align-self:end; font-weight:bold; font-size:24px; letter-spacing:.1em }
+  & .phase-disaster-value i { display:flex; align-self:start; gap:5px; transform:skew(-17deg) }
+  & .phase-disaster-value em { width:11px; height:9px; background:#303a44 }
+  & .phase-disaster-value .filled { background:var(--brass) }
+  & .session-disaster-panel {
+    display:flex; padding:10px 4px!important; align-items:center; justify-content:space-around; min-height:0;
+  }
+  & .session-disaster-panel h3 { font-size:18px; line-height:1.2; width:2.2em; margin:0 }
+  & .session-disaster-strip { grid-template-columns:repeat(4,51.2px); gap:11px }
+  & .left-rail .phase-column {
+    display:grid; grid-template-rows:36px auto; position:relative; margin:0; padding:5px!important;
+    overflow:visible; flex:none; min-height:0; gap:4px; border-block:1px solid var(--rule);
+  }
+  & .phase-owner { display:block; color:var(--turn-color); font-size:23px; letter-spacing:.07em }
+  & .phase-column .l12-phase-track.vertical {
+    display:grid; padding:0; margin:0; grid-template-columns:repeat(3,1fr); gap:3px; overflow:visible;
+  }
+  & .phase-column .l12-phase-track.vertical span {
+    display:flex; flex-direction:row; align-items:center; height:38px; min-height:0; padding:0; font-size:18px;
+  }
+  & .phase-column .l12-phase-track.vertical span.active { color:var(--turn-color); background:rgb(var(--edge) / .16); box-shadow:inset 0 -2px var(--turn-color) }
+  & .phase-column .l12-phase-track.vertical .round {
+    position:absolute; bottom:calc(100% + 3px); right:5px; display:flex; gap:7px; font:20px Georgia; color:#cad1d8;
+  }
+  & .battlefield-half .formation:not(.variant-four) { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  & .stage-layout .right-rail { grid-template-columns:minmax(0,1fr) }
+  & .player-panel .battle-player-identity {
+    --side:238 133 130;
+    padding:9px; background:linear-gradient(95deg,rgb(var(--side) / .14),transparent);
+    border-inline-start:3px solid rgb(var(--side) / .72);
+  }
+  & .player-panel .battle-player-identity.is-mine { --side:115 215 213 }
+  & .player-panel .battle-player-identity__name { grid-template-columns:auto minmax(0,1fr) auto; align-items:center }
+  & .player-panel .battle-player-identity__name strong { font-size:max(20px,var(--l12-board-copy)); line-height:1.26 }
+  & .identity-hand { color:rgb(var(--side)); display:flex; align-items:center; gap:4px; font:bold max(20px,var(--l12-board-copy)) Georgia }
+  & .identity-hand svg { width:1.15em }
+  & .player-panel .battle-player-identity__name b { color:rgb(var(--side)); font-size:max(16px,var(--l12-board-micro)) }
+  & .phase-owner { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; max-width:65% }
+  & .phase-column .l12-phase-track.vertical span:not(.round) { justify-content:center }
+  & .l12-hand { justify-content:center }
+}
+
+body .mobile-roster { display:none }
+body:has(.board-viewport[data-turn=own]) .mobile-battle-dock { --edge:91 207 207 }
+body:has(.board-viewport[data-turn=rival]) .mobile-battle-dock { --edge:221 102 113 }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock {
+  background:linear-gradient(165deg,rgb(var(--edge) / .23),#1326398c 54%,rgb(var(--edge) / .16)),#091627;
+  border-inline:1px solid rgb(var(--edge) / .38);
+}
+#app .board-viewport .mobile-current-disaster-value { color:var(--brass) }
+#app .mobile-landscape-board .mobile-turn-status { color:var(--turn-color) }
+html:not([data-l12-battle-portrait]) #app .mobile-landscape-board {
+  & .mobile-hand-count { display:none!important }
+  & .left-disaster-row {
+    grid-template-rows:var(--l12-mobile-disaster-value-h) var(--l12-mobile-current-disaster-h) calc(var(--l12-mobile-disaster-orb) * 2 + var(--l12-mobile-rail-gap) + 8px)!important;
+  }
+  & .mobile-current-disaster-value { grid-row:1!important; border-color:var(--rule); background:#08101e9e }
+  & .mobile-current-disaster-value b { color:var(--brass); font-size:17px }
+  & .left-disaster-row>.current-disaster-panel { grid-row:2!important }
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock {
+  & .player-panel .mobile-player-summary-strip>:not(.mobile-roster) { display:none }
+  & .mobile-player-summary-strip { height:100%; overflow:hidden }
+  & .mobile-roster { display:grid; min-height:clamp(49px,15dvh,78px); height:100%; grid-template-rows:1fr 1fr; width:100%; min-width:0 }
+  & .mobile-roster div {
+    color:#ffbfab; display:grid; align-content:center; align-items:center;
+    grid-template-columns:minmax(0,1fr) auto; line-height:1.1; padding-left:4px;
+    border-left:2px solid currentColor; background:#ac3b4524;
+  }
+  & .mobile-roster div+div { color:#9df2e8; background:#34888829 }
+  & .mobile-roster small { font-size:clamp(8px,2.25dvh,12px); white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+  & .mobile-roster i { display:inline-block; width:5px; aspect-ratio:1; background:#6de0ac; border-radius:100% }
+  & .mobile-roster i.offline { background:#f56062 }
+  & .mobile-roster strong { color:#fff9ec; font-size:clamp(10px,2.8dvh,16px); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; grid-row:2 }
+  & .mobile-roster div>span { display:flex; color:#eae6d6; opacity:1; align-items:center; gap:2px; grid-row:1/3; grid-column:2; font:bold 12px Georgia; padding:0 3px }
+  & .mobile-roster svg { width:13px; color:inherit }
+}
+html:not([data-l12-battle-portrait]) #app .mobile-landscape-board {
+  & .current-disaster-card .mobile-current-disaster-copy { font-size:11px; width:100%; padding:12px 0 3px }
+  & .mobile-current-disaster-copy i { font-size:11px }
+}
+html[data-l12-battle-portrait] #app .board-viewport {
+  & .stage-layout>.board-rail { background:none; border:0 }
+  & .mobile-player-summary-strip, & .mobile-turn-status { background:rgb(var(--edge) / .16) }
+  & .current-disaster-card.revealed>.disaster-scene { height:310%; top:-51% }
+  & .current-disaster-card .mobile-current-disaster-copy { inset:0; place-content:center; background:#08152773; padding:0; text-shadow:1px 1px 4px black }
+  & .current-disaster-card .mobile-current-disaster-copy b { display:none!important }
+}
+:is(#app .board-viewport, #l12-landscape-teleports .mobile-battle-dock) .action-panel button[data-tutorial-action="end-turn"]:not(:disabled) {
+  color:#231706; background:linear-gradient(110deg,#b5894c,#ffe5a5 48%,#c99b56); border:1px solid #edcf8b;
+}
+
+/* The game owns the reserved GM inset, focus rings and dialog stacking. */
+#app .variant-stage-bar.variant-bar {
+  --muted:#b1c6d2; --alloy:#e8ca90; --water:#90e5d7;
+  color:var(--alloy); background:linear-gradient(112deg,#182f40,#0d1826);
+  border-color:#b4bead4f;
+  & .team-block { border-color:#d1bd9145; background:#020b183a }
+  & .team-block:has(.seat.me) { border-inline-start:2px solid var(--water) }
+  & .seat { border:1px solid #9bb6c32e; background:#122537 }
+  & .seat.active { background:linear-gradient(115deg,#215357,#112c38); box-shadow:inset 0 -2px var(--water) }
+  & .team-block:not(:has(.seat.me)) .seat.active { background:linear-gradient(115deg,#4e2934,#2c2530); box-shadow:inset 0 -2px #e59a8b }
+  & .seat.me, & .master-thumb[aria-expanded=true] { border-color:var(--alloy) }
+  & .seat.waiting { border-color:#fdaf69 }
+  & .seat .uname { color:#fff6e6 }
+  & .seat .mname, & .seat .stat { color:var(--muted) }
+  & .team-name, & .team-summary .hp, & .layer-title { color:var(--alloy) }
+  & .layer, & .comm-layer.open, & .team-actions {
+    border-color:#dbc08977; border-radius:1px; color:#ecf0f1;
+    background:linear-gradient(127deg,#172f41,#0a1724); box-shadow:0 14px 28px #0007;
+  }
+  & .comm-layer.open .team-actions { box-shadow:none; border:0 }
+  & .mini, & .comm-btn, & .signal-toggle, & .signal-button {
+    color:#c8eeef; border-radius:1px; border:1px solid #acced363; background:#132b3a;
+  }
+  & .lock-strip { border-radius:0; border-inline-start:2px solid var(--water); background:#0b1824 }
+  & .action-btn:not(:disabled) { color:#17202b; border-color:#f4d594; background:linear-gradient(115deg,#cba361,#ffe5a5 52%,#c79c54) }
+  & .action-btn:disabled { color:#b0cacc; background:#0f1f2b; border-color:#91c7c73b }
+  & button:not(:disabled):hover, & .comm-btn[aria-expanded=true] { filter:brightness(1.2); border-color:var(--alloy) }
+}
+body:has(.variant-stage-bar) {
+  & dialog.battle-session section {
+    background:linear-gradient(90deg,transparent,#102032fa 22% 78%,transparent);
+  }
+  & .gm-panel {
+    background:linear-gradient(130deg,#1a3041,#0c1926); border-color:#d7bd806b; border-radius:1px;
+  }
+  & .battle-session .dialog-decline { border-radius:0; background:#183345; color:#d7efea }
+  & .battle-session.danger .dialog-accept { border-radius:0; background:#66303c; color:#ffd7ca; border:1px solid #d59684 }
+  & .battle-session .caption { color:#e8ca90; letter-spacing:.16em }
+}
+
+/* Redistribute only the existing free space, keeping all three card hit boxes
+   centred on their cells. Four-column variants own a different grid. */
+html:not([data-l12-battle-portrait]) #app .mobile-landscape-board .felt-board
+  .battlefield-half:not(:has(.variant-four)) {
+  --field-cell:calc(var(--l12-mobile-slot) + var(--l12-mobile-group-gap) * .6);
+  --l12-mobile-formation-w:calc(var(--field-cell) * 3 + 4px);
+  column-gap:calc(var(--l12-mobile-group-gap) * .4)!important;
+  & .formation { grid-template-columns:repeat(3,var(--field-cell))!important }
+  & .formation-slot { width:var(--field-cell)!important; aspect-ratio:auto!important }
+}

@@ -20,7 +20,7 @@
   position:relative; width:100%; height:100%; pointer-events:none;
   transform:perspective(1050px) rotateY(-8deg) rotateX(3deg) rotateZ(1.6deg) scale(1);
 }
-.report-card { display:block; width:100%; height:100%; border-radius:4% / 3%; box-shadow:0 20px 38px #000b,0 0 42px var(--result-glow) }
+.report-card { display:block; width:100%; height:100%; border-radius:4% / 3%; box-shadow:0 18px 38px #0009 }
 .battle-report[data-motion=standard] .report-flight { pointer-events:auto; --follow:var(--l12-dur-4) }
 .battle-report[data-motion=standard] .report-flight[data-tracking] { --follow:var(--l12-dur-2) }
 .battle-report[data-motion=standard] .report-float {
@@ -167,4 +167,55 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-head { min-height:17%; max-height:18% }
   .report-bars>div { gap:.38em }
   .report-head:has(h1.long) { gap:.6em }
+}
+
+.report-backdrop::before,.report-backdrop::after {
+  position:absolute; content:''; inset:0; pointer-events:none;
+}
+.report-backdrop::before {
+  background:var(--own-scene) 75% 48% / cover;
+  mask-image:linear-gradient(90deg,transparent 20%,#000 86%); opacity:.57;
+}
+.report-backdrop::after {
+  background:url('../../assets/l12/scenes/vault.svg') center / cover,
+    linear-gradient(90deg,#081421f7,#101f2fb8 40%,#10233846),
+    linear-gradient(174deg,#081321df 1%,#101a2a24 34%,#131c2c33 55%,#06101cf7 89%),
+    var(--other-scene) center / cover;
+  mask-image:linear-gradient(115deg,#000 45%,#0003 72%,#0009);
+}
+.battle-report:not(.teams) { --y:42%; --card-h:min(55cqh,38cqw) }
+.duelists {
+  position:absolute; left:51%; right:7%; top:77%; display:flex; align-items:center;
+  text-align:center; border-block:1px solid #d2b68059; padding:1.6cqh 0;
+}
+.duelists>div { min-width:0; flex:1; padding:0 5px }
+.duelists>div+div { border-left:1px solid #c4a56c5e }
+.duelists strong,.duelists span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.duelists strong { font-size:1.27em; color:#fffaf2 }
+.duelists strong:is(:focus,:hover) { text-overflow:clip; overflow:auto; scrollbar-width:thin }
+@container (min-aspect-ratio:6/5) {
+  .teams .report-copy { left:3.6%; width:38% }
+}
+@container (max-width:1100px) and (min-aspect-ratio:6/5) {
+  .teams .report-copy { left:2.7%; width:41% }
+}
+@container (max-aspect-ratio:6/5) {
+  .battle-report:not(.teams) { --y:16%; --card-h:min(19cqh,40cqw) }
+  .duelists { top:26%; left:49%; right:3%; padding:3px 0; font-size:clamp(10px,2.6cqw,15px) }
+  .duelists strong { font-size:1.08em }
+  .teams .report-copy { grid-template-rows:4% 14% 35% 12% 23% 12%; inset:2% 5% }
+  .teams .report-head { width:100%; flex-direction:row; align-items:center; justify-content:flex-start }
+  .teams .report-head h1 { font-size:min(11cqw,6cqh) }
+  .teams .report-metrics { grid-row:4 }
+  .teams .report-content,.teams .report-missing { grid-row:5; padding:0 }
+  .teams footer { grid-row:6 }
+  .teams .report-copy { pointer-events:none }
+  .teams .report-copy>* { pointer-events:auto }
+  .teams .report-key { white-space:nowrap; gap:.4em; font-size:.9em }
+  .teams .report-bars { min-height:0 }
+  .teams .report-bars>div { gap:.4em }
+  .teams .report-content { background:linear-gradient(90deg,#08152638,#0a152084); min-height:0 }
+  .teams .report-backdrop::after { mask-image:linear-gradient(#000 5%,#0007 36%,#000d 72%) }
+  .teams .report-round { font-size:.82em }
+  .teams .report-actions button { min-height:34px }
 }

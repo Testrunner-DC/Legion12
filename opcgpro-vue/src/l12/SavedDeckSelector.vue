@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import CardChoiceField from './CardChoiceField.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import CardImage from './CardImage.vue'
+import { selectDeckCoverCardIds } from './deckCover'
 import DeckCover from './DeckCover.vue'
 import { deckCountSummary, loadPrivateDeckSummaryPage, validateDeck, type DeckCard, type L12DeckPickerScope,
   type PrivateDeckSummary, type PrivateDeckSummaryPage, type SavedL12Deck } from './decks'
@@ -15,6 +17,8 @@ const props = withDefaults(defineProps<{
   mode: L12DeckPickerScope
   guestDecks?: SavedL12Deck[]
   catalog: DeckCard[]
+  lounge?: boolean
+  lobbyDeck?: SavedL12Deck
   currentDeckId?: string
   currentDeckRevision?: number
   currentDeckName?: string
@@ -80,6 +84,7 @@ const emit = defineEmits<{
   confirm: [deck: DeckSelectionCandidate]
 }>()
 
+const comparing = ref(false)
 const draftName = ref('')
 const draftId = ref('')
 const draftRevision = ref(0)
@@ -99,6 +104,7 @@ let selectorAlive = true
 const authenticated = computed(() => Boolean(platformState.account?.id && platformState.token))
 
 function resetDraftSelection() {
+  comparing.value = false
   draftName.value = props.currentDeckName
   draftId.value = props.currentDeckId
   draftRevision.value = props.currentDeckRevision
@@ -194,6 +200,15 @@ const selected = computed(() => authenticated.value
   ? serverRows.value.find(row => row.deck.id === draftId.value && row.deck.revision === draftRevision.value)
   : guestRows.value.find(row => row.deck.name === draftName.value))
 const pageCount = computed(() => Math.max(1, Math.ceil((directoryPage.value?.total ?? 0) / pageSize)))
+const pair = computed(() => {
+  const other = selected.value?.deck
+  if (!props.lounge || !props.lobbyDeck || !other || isCurrent(other)) return []
+  return [props.lobbyDeck, other].map(deck => ({
+    deck, ids: 'counts' in deck ? deck.coverCardIds ?? []
+      : deck.representativeCardIds?.length ? deck.representativeCardIds : selectDeckCoverCardIds(deck.cardIds, byId.value),
+    source: 'counts' in deck ? undefined : deck.cardIds,
+  }))
+})
 const selectedOutsidePage = computed(() => authenticated.value && Boolean(draftId.value) && !selected.value)
 const masterFacets = computed(() => (directoryPage.value?.facets.masters ?? []).map(item => ({
   id: item.masterId, subtitle: item.count + ' 个牌库',
@@ -254,13 +269,26 @@ function confirm() {
   <Teleport :to="props.teleportTarget || landscapeTeleportTarget()">
     <div v-if="open" class="saved-deck-selector-mask" data-ui-contract="l12-saved-deck-selector"
       @click.self="cancel">
-      <section ref="dialog" class="saved-deck-selector" role="dialog" aria-modal="true" :aria-label="`${modeLabel} · ${selectorTitle}`">
+      <section ref="dialog" class="saved-deck-selector" :class="{ 'lounge-decks': lounge }" role="dialog" aria-modal="true" :aria-label="`${modeLabel} · ${selectorTitle}`">
         <header>
-          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>{{ selectorTitle }}</h2></div>
+          <div><small>SAVED DECKS · {{ modeLabel }}</small><h2>{{ comparing && pair.length ? '牌库对照' : selectorTitle }}</h2></div>
           <button type="button" aria-label="取消更换牌库" @click="cancel">×</button>
         </header>
 
-        <div class="selector-content">
+        <div v-if="comparing && pair.length" class="selector-content pair-view">
+          <section v-for="({ deck, ids, source }, index) in pair" :key="index">
+            <h3>{{ index ? '准备更换' : '当前使用' }}</h3>
+            <DeckCover variant="compact" :name="deck.name" :master-id="deck.masterId" :catalog="catalog"
+              :cover-card-ids="ids" :source-card-ids="source" :meta="rowMeta(deck)" />
+            <div class="signature-cards">
+              <figure v-for="id in [deck.masterId, ...ids.slice(0, 3)]" :key="id">
+                <CardImage :card-id="id" :alt="byId.get(id)?.nameZh || id" intent="board" />
+                <figcaption>{{ byId.get(id)?.nameZh || id }}</figcaption>
+              </figure>
+            </div>
+          </section>
+        </div>
+        <div v-else class="selector-content">
         <form v-if="authenticated" class="selector-filters" @submit.prevent="applySearch">
           <label><span>搜索牌库</span><input v-model="keywordDraft" type="search" maxlength="64" placeholder="按名称搜索"></label>
           <CardChoiceField v-model="masterId" label="主宰" placeholder="全部主宰" :disabled="directoryLoading"
@@ -304,6 +332,7 @@ function confirm() {
         </div>
         <footer>
           <span role="status">{{ selected && !isCurrent(selected.deck) ? '已选 ' + selected.deck.name : authenticated ? '选择要使用的牌库' : `${rows.length} 副本地牌库` }}</span>
+          <button v-if="pair.length" type="button" @click="comparing = !comparing">{{ comparing ? '返回列表' : '牌库对照' }}</button>
           <button type="button" @click="cancel">取消</button>
           <button class="confirm" type="button" :disabled="disabled || loading || confirming || !selected || !!selected.error" @click="confirm">{{ confirming ? '正在校验…' : '确认使用' }}</button>
         </footer>

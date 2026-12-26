@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, readonly, ref, type Ref } from 'vue'
 export type BattleCardMode = 'auto' | 'full' | 'short'
 const key = 'l12-battle-card-mode-v1'
 
-// An absent or unreadable preference preserves the existing board on all devices.
+// Follow the viewport until the player explicitly chooses a card format.
 function readMode(): BattleCardMode {
   try {
     const value = localStorage.getItem(key)
+    if (value === null) return 'auto'
     if (value === 'auto' || value === 'short') return value
   } catch { /* Storage may be blocked. */ }
   return 'full'
@@ -17,7 +18,7 @@ export const cardModeSessionOnly = readonly(volatile)
 export function setBattleCardMode(mode: BattleCardMode) {
   choice.value = mode
   try {
-    if (mode === 'full') localStorage.removeItem(key)
+    if (mode === 'auto') localStorage.removeItem(key)
     else localStorage.setItem(key, mode)
     volatile.value = false
   } catch {

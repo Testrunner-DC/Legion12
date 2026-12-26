@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { parse } from '@vue/compiler-sfc'
 import './test-opening-setup-countdown.mjs'
+import './test-battle-result-lineup.mjs'
 
 const path = new URL('../src/l12/game/PromptOverlay.vue', import.meta.url)
 const gameBoardPath = new URL('../src/l12/game/GameBoard.vue', import.meta.url)
@@ -40,8 +41,8 @@ assert.match(script, /function settleInitiativeDice\(\) \{\s*if \(!hasAuthoritat
   'skip must never settle a temporary random face as the match result')
 assert.match(script, /function skipOpeningIntro\(\)[\s\S]*openingIntroSkipped\.value = true[\s\S]*diceAnimationReadyToSettle\.value = true[\s\S]*settleInitiativeDice\(\)/,
   'skip must accelerate only local presentation and still consume the authoritative result')
-assert.match(script, /const openingIntroDurationMs = 4000/,
-  'the approved four-second standard opening must have one explicit duration source')
+assert.match(script, /const openingIntroDurationMs = 6230/,
+  'the approved 6.23-second standard opening must have one explicit duration source')
 assert.match(template, /'--opening-duration': `\$\{openingIntroDurationMs\}ms`/)
 assert.match(style, /calc\(var\(--opening-duration\) \* var\(--l12-animation-scale,1\)\)/)
 assert.match(script, /const duration = l12AnimationDuration\(openingIntroDurationMs\)[\s\S]*duration <= 0[\s\S]*diceAnimationReadyToSettle\.value = true[\s\S]*settleInitiativeDice\(\)/,
@@ -124,7 +125,7 @@ function executeDiceStart(animation, reduced = false, elapsed = 0, skipped = fal
     diceAnimationReadyToSettle: { value: false },
     openingIntroSkipped: { value: false },
     animatedRolls: { value: [1, 1] },
-    openingIntroDurationMs: 4000,
+    openingIntroDurationMs: 6230,
     clearInterval() {},
     clearTimeout() {},
     setInterval() { intervalStarts += 1; return 11 },
@@ -138,14 +139,14 @@ function executeDiceStart(animation, reduced = false, elapsed = 0, skipped = fal
   return { delay: timeoutDelay ?? 0, intervalStarts, settles }
 }
 
-assert.deepEqual(executeDiceStart('standard', false, 1800), { delay: 2200, intervalStarts: 1, settles: 0 })
-assert.deepEqual(executeDiceStart('fast', false, 990), { delay: 1210, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('standard', false, 1800), { delay: 4430, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('fast', false, 990), { delay: 2437, intervalStarts: 1, settles: 0 })
 assert.deepEqual(executeDiceStart('standard', false, 100, true), { delay: 0, intervalStarts: 0, settles: 1 })
-assert.deepEqual(executeDiceStart('standard'), { delay: 4000, intervalStarts: 1, settles: 0 })
-assert.deepEqual(executeDiceStart('fast'), { delay: 2200, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('standard'), { delay: 6230, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('fast'), { delay: 3427, intervalStarts: 1, settles: 0 })
 assert.deepEqual(executeDiceStart('off'), { delay: 0, intervalStarts: 0, settles: 1 })
-assert.deepEqual(executeDiceStart('standard', true), { delay: 4000, intervalStarts: 1, settles: 0 })
-assert.deepEqual(executeDiceStart('fast', true), { delay: 2200, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('standard', true), { delay: 6230, intervalStarts: 1, settles: 0 })
+assert.deepEqual(executeDiceStart('fast', true), { delay: 3427, intervalStarts: 1, settles: 0 })
 assert.deepEqual(executeDiceStart('off', true), { delay: 0, intervalStarts: 0, settles: 1 })
 
 function controlledTimers() {
@@ -251,8 +252,8 @@ assert.doesNotMatch(template, /opening-initiative-panel|initiative-opening-stage
   'the accepted opening must not return to the framed two-banner panel')
 assert.match(template, /class="opening-versus"[^>]*>对阵<\/strong>/,
   'the centered versus beat must remain plain settlement-style text')
-assert.match(script, /import \{ getFactionPresentation \} from '\.\.\/factionPresentation'/,
-  'master entrance glow must reuse the shared faction presentation registry')
+assert.match(template, /battleScene\(player\.faction\)/, 'Both public factions select the blended landscape')
+
 assert.match(script, /function openingPlayerIdentity\([\s\S]*props\.readOnly[\s\S]*player\.name[\s\S]*player\.playerIndex === props\.game\.you \? '你' : player\.name \|\| '对方'/,
   'live opening must show self as you and the opponent public player id while replay shows both ids')
 assert.match(template, /class="opening-versus-player"[\s\S]*player\.playerIndex !== game\.you[\s\S]*player\.master\.masterName[\s\S]*openingPlayerIdentity\(player\)[\s\S]*<template v-else>[\s\S]*openingPlayerIdentity\(player\)[\s\S]*player\.master\.masterName/,
@@ -265,8 +266,8 @@ assert.doesNotMatch(template, /class="opening-versus-player"[^>]*:style=/,
   'central player ids must not inherit a faction-colored inline style')
 assert.doesNotMatch(script, /--opening-perspective|--opening-depth-origin/,
   'opening masters must not receive per-side depth projection variables')
-assert.match(script, /'--opening-rotation': '0deg'/,
-  'both opening master faces must remain upright while moving to their side')
+assert.match(script, /masterTargetOffsets\.value\[player.playerIndex\]/, 'Land by player index')
+
 assert.doesNotMatch(template, /opening-master-card[\s\S]{0,420}opening-master-name/,
   'player identity must not remain attached below either flying master card')
 assert.ok(template.includes("sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '我方先手' : '我方后手'"),
@@ -302,38 +303,24 @@ assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.mulligan-stage 
   'the mulligan hand must override the generic mobile strip cap so the selection marks are not clipped')
 assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.prompt-card-strip\{[^}]*max-height:54vh/,
   'other mobile prompt strips must retain their bounded scrolling height')
-assert.match(style, /\.opening-master-card\{[^}]*drop-shadow\(0 0 24px var\(--opening-faction-color/,
-  'each master must carry its shared faction-color glow')
-assert.match(style, /\.opening-versus-player\.opponent\{top:calc\(43% - clamp\([^}]+\}[\s\S]*\.opening-versus-player\.mine\{top:calc\(43% \+ clamp\(/,
-  'opponent information must be above versus while self information remains below it')
-assert.match(style, /\.opening-versus-player small\{color:#76dce3/,
-  'both player ids must use the fixed interface cyan instead of faction colors')
+assert.match(style, /\.opening-landscape i:first-child\{mask-image:linear-gradient/)
+assert.match(style, /\.opening-landscape i:nth-child\(2\)\{mask-image:linear-gradient/)
+assert.match(style, /\.opening-versus-player\.opponent\{top:23%\}/)
+assert.match(style, /\.opening-versus-player\.mine\{top:67%\}/)
+assert.doesNotMatch(style, /drop-shadow\(0 0 24px var\(--opening-faction-color/)
+
 assert.match(style, /\.opening-master-card :deep\(\.l12-card-image\)\{[^}]*width:100%[^}]*height:auto[^}]*aspect-ratio:5\/7/,
   'opening masters must retain a normal face-on card ratio')
-assert.doesNotMatch(style, /perspective\(|rotateY\(|scaleX\(1\.25\)|opening-master-depth|preserve-3d/,
-  'the opening must not distort master faces with a 3D projection or horizontal compensation')
-assert.match(style, /\.opening-master-card\{[^}]*width:clamp\(220px,24vw,340px\)/,
-  'desktop face-on cards must leave a clear central dice and versus lane')
-assert.match(script, /'--opening-side-x': mine \? 'clamp\(150px, 22vw, 360px\)' : 'clamp\(-360px, -22vw, -150px\)'/,
-  'both master cards must advance toward the center instead of remaining at the screen edges')
-assert.match(script, /'--opening-side-y': mine \? 'clamp\(40px, 5vh, 64px\)' : 'clamp\(-64px, -5vh, -40px\)'/,
-  'the opponent-high and viewer-low split must match the marked vertical footprints')
-assert.match(style, /@keyframes opening-master-sequence[\s\S]*var\(--opening-side-x\)[\s\S]*var\(--opening-side-y\)/,
-  'the split beat must retain the accepted opponent-high and viewer-low placement')
-assert.match(style, /@keyframes opening-master-sequence\{[\s\S]*45%,100%\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\) rotateZ\(0\) scale\(1\)\}/,
-  'opening masters must finish at their two side positions instead of landing on the board or disappearing')
-assert.match(style, /\.opening-faceoff\.settled \.opening-master-card,[^\{]*\.opening-faceoff\.skipped \.opening-master-card\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\) rotateZ\(0\) scale\(1\);animation:none\}/,
-  'settled and skipped initiative states must retain both face-on masters at the sides')
-assert.match(style, /\.opening-faceoff\.settled \.opening-versus,[^\{]*\.opening-faceoff\.skipped \.opening-versus-player\{opacity:1;animation:none\}/,
-  'settled and skipped initiative states must retain the same identities and versus composition')
-assert.doesNotMatch(style, /\.opening-faceoff\.settled \.opening-versus[^\{]*\{display:none\}/,
-  'dice settlement must not hide the opening matchup composition')
-assert.match(style, /@keyframes opening-versus-sequence\{[\s\S]*42%,100%\{opacity:1/,
-  'the matchup composition must remain continuous while dice enter')
-assert.match(style, /@media\(max-width:900px\) and \(max-height:500px\)\{\.opening-master-card\{width:clamp\(112px,17vw,164px\)/,
-  'short landscape must keep the face-on cards contained after reducing their size')
-assert.match(style, /data-l12-rotated="true"[\s\S]*\.opening-master-card\)\{width:164px\}/,
-  'rotated portrait must use the contained logical-canvas master footprint')
+assert.match(style, /@keyframes opening-master-sequence\{[\s\S]*rotateY\(calc\(var\(--s\)/, 'Master cards turn into view')
+assert.match(style, /\.opening-master-card\.mine\{[^}]*210ms/, 'Stagger entry and landing')
+assert.match(style, /68\.2%,100%\{[^}]*var\(--master-target-x\)[^}]*var\(--master-target-y\)[^}]*var\(--master-target-scale\)/)
+assert.match(style, /68\.4%,100%\{opacity:0\}/, 'Hand off to the real board')
+assert.match(style, /@keyframes opening-dice-enter\{0%,79%\{opacity:0/, 'Dice follow both landings')
+assert.ok(.684 * 6230 + 210 < .79 * 6230)
+assert.match(style, /\.opening-faceoff\.settled,\.opening-faceoff\.skipped\{visibility:hidden/)
+assert.match(style, /@keyframes opening-master-sequence-hold/, 'Slow transfers can hold on both faces')
+assert.match(script, /audioPreferences\.sfxEnabled[\s\S]*audioPreferences\.sfxVolume/)
+assert.match(script, /onBeforeUnmount\(releaseStem\)/)
 assert.match(style, /\.opening-die b\{[^}]*font-size:clamp\(88px,12vw,156px\)/,
   'desktop dice must occupy the central opening composition')
 assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.prompt-card-candidate\)\s*\{[^}]*width:var\(--face\)[^}]*height:calc\(var\(--face\) \* 1\.4\)[^}]*border:0[^}]*background:transparent/,
@@ -359,12 +346,8 @@ assert.doesNotMatch(style, /data-l12-rotated="true"[^}]*\.mulligan-card \.l12-ca
   'rotated images must share the same bounded height owner as normal short landscape')
 assert.match(style, /@media\(max-width:900px\) and \(max-height:500px\)/,
   'short landscape battle canvases need a bounded opening layout')
-assert.match(style, /\.opening-faceoff\.skipped[^}]*opening-master-card/,
-  'skip must end the entrance motion without changing game state')
-assert.match(style, /html\[data-l12-animation="off"\] \.opening-master-card\)\{opacity:1;transform:translate3d\(calc\(-50% \+ var\(--opening-side-x\)\),calc\(-50% \+ var\(--opening-side-y\)\),0\)!important\}/,
-  'animation off must retain the same static two-side master layout')
-assert.match(style, /html\[data-l12-animation="off"\] \.opening-versus-player\)\{opacity:1/,
-  'animation off must retain the same static matchup identity and versus')
+assert.match(style, /html\[data-l12-animation="off"\] \.opening-faceoff\)\{display:none\}/)
+assert.match(style, /\.opening-faceoff:is\(\.settled,\.skipped\) \*\{animation:none\}/)
 assert.doesNotMatch(style, /prefers-reduced-motion/, 'opening CSS cannot override standard/fast with the OS hint')
 assert.match(style, /var\(--l12-animation-scale,1\)/,
   'new opening CSS must consume the existing fast/off animation scale')

@@ -128,13 +128,14 @@ onMounted(() => {
           <router-link v-else-if="complete" to="/battle">前往对战大厅</router-link>
         </div>
       </div>
-      <div class="portrait" :style="{ visibility: artReady ? 'visible' : 'hidden' }" aria-hidden="true">
+      <div class="portrait" :class="{ dual: props.embedded && chapter.first === 'breach' }" :style="{ visibility: artReady ? 'visible' : 'hidden' }" aria-hidden="true">
+        <CardImage v-if="props.embedded && chapter.first === 'breach'" class="rear" :card-id="chapter.card" alt="" intent="detail" native-orientation />
         <img v-if="chapter.first === 'command'" :src="masterProfileUrl(chapter.card)" alt="" @load="artReady = true" />
         <CardImage v-else :key="chapter.card" :card-id="chapter.card" alt="" intent="detail" eager native-orientation @load="artReady = true" />
       </div>
     </section>
     <nav v-if="!practice" aria-label="教学主线">
-      <button v-for="(item, i) in tutorialChapters" :key="item.first" :disabled="i > frontier || actionBusy"
+      <button v-for="(item, i) in tutorialChapters" :key="item.first" :data-roman="['I','II','III','IV','V'][i]" :disabled="i > frontier || actionBusy"
         :aria-current="index === i ? 'step' : undefined" @click="selected = i">
         <small>{{ i < frontier || complete ? '✓ ' : '' }}{{ act(i) }}</small><b>{{ item.title }}</b>
       </button>

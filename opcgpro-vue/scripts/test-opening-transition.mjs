@@ -59,10 +59,13 @@ try {
     window.state = l12State
     window.dummy = 0
     const observe = () => {
-      const faces = [...document.querySelectorAll('.opening-faceoff .l12-card-image')].filter(p =>
-        p.checkVisibility({visibilityProperty:true, opacityProperty:true}))
-      if (document.querySelector('.bridge-flank') || (faces.length && (faces.length !== 2 ||
-        faces.some(p=>p.dataset.source === 'placeholder')))) window.dummy++
+      // The faces now enter 210ms apart. Both originals must be loaded before
+      // either one can appear, including on the first frame after the route moves.
+      const faces = [...document.querySelectorAll('.opening-faceoff .l12-card-image')]
+      const visible = faces.some(p => p.checkVisibility({visibilityProperty:true, opacityProperty:true}))
+      if (document.querySelector('.bridge-flank') || (visible && (faces.length !== 2 ||
+        faces.some(p => !p.closest('.opening-faceoff.ready') || p.dataset.source === 'placeholder'
+          || !p.querySelector('img')?.naturalWidth)))) window.dummy++
       requestAnimationFrame(observe)
     }
     observe()
@@ -249,7 +252,9 @@ try {
   await page.waitForURL('**/game')
   await absent()
   const faceoff = page.locator('[data-ui-contract=match-opening-stage] .opening-faceoff')
-  await faceoff.waitFor({state:'visible'})
+  await faceoff.waitFor({state:'attached'})
+  if (process.env.L12_QA_SKIP === '1') await faceoff.waitFor({state:'hidden'})
+  else await faceoff.waitFor({state:'visible'})
   assert.ok(await faceoff.evaluate(node => window.cardNodes.length === 2 && window.cardNodes.every(card => node.contains(card))),
     'handoff must move the actual two master cards without replacement')
   assert.equal(await page.locator('.opening-faceoff').count(),1)
@@ -274,7 +279,24 @@ try {
     console.log('Handoff elapsed ms',offset, 'original card elements retained')
 
   }
-  await page.locator('.opening-action button[data-tutorial-choice=first]').click({trial:true,timeout:2500})
+  const natural = process.env.L12_QA_NATURAL === '1' && process.env.L12_QA_SKIP !== '1'
+  if (natural) {
+    await faceoff.locator('.opening-master-card').first().evaluate(el => {
+      const anim = el.getAnimations().find(a => a.animationName?.startsWith('opening-master-sequence'))
+      if (!anim || anim.effect.getTiming().duration !== 6230) throw Error('Wrong opening duration')
+    })
+    await page.waitForFunction(() => {
+      const cards = [...document.querySelectorAll('.opening-master-card')]
+      return cards.length === 2 && cards.every(card => {
+        const target = document.querySelector('[data-tutorial-anchor="master"][data-tutorial-player-index="' + card.dataset.openingPlayer + '"] .master-art')
+        if (!target) return false
+        const a = card.getBoundingClientRect(), b = target.getBoundingClientRect()
+        return a.width > 0 && Math.abs(a.x + a.width/2 - b.x - b.width/2) < 3 && Math.abs(a.y + a.height/2 - b.y - b.height/2) < 3
+      })
+    }, null, {timeout:5300})
+    assert.equal(await page.locator('.opening-action button').count(), 0, 'Both master cards arrive before either choice')
+  }
+  await page.locator('.opening-action button[data-tutorial-choice=first]').click({trial:true,timeout:natural ? 3000 : 2500})
   await page.evaluate(() => { window.state.game = {...window.state.game, matchId:'second', phase:'Main', prompts:[]} })
   await absent()
   assert.deepEqual([...tools], [], 'ordinary opening must not fetch the privileged panels or pickers')

@@ -7,7 +7,7 @@ import { l12State, listSpectatableRooms, spectatePublicRoom, spectateRoom, type 
 import { authState, isAdmin, platformState } from '@/l12/platform'
 import WatchMatchup from './WatchMatchup.vue'
 
-const props = defineProps<{ maintenance: boolean; ensureConnected: () => Promise<boolean> }>()
+const props = defineProps<{ catalogById?: ReadonlyMap<string, { faction?: string }>; maintenance: boolean; ensureConnected: () => Promise<boolean> }>()
 const labels = { all: '全部', ranked: '排位', casual: '休闲', friendly: '好友房' }
 const mode = ref<WatchMode | 'all'>('all')
 const rows = ref<WatchGame[]>([])
@@ -135,7 +135,7 @@ onBeforeUnmount(reset)
     <template v-else>
       <p v-if="screenHint && rows.some(game => mayDirectPublic(game.mode))" class="director-hint">{{ screenHint }}</p>
       <article v-for="game in rows" :key="game.ticket" class="w-row">
-        <WatchMatchup :game="game" />
+        <WatchMatchup :game="game" :catalog-by-id="catalogById" />
         <div class="w-meta">
           <strong :class="game.mode">{{ labels[game.mode] }}</strong>
           <span>第 {{ game.round }} 回合</span>

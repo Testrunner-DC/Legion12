@@ -26,6 +26,7 @@ function coverIndex(catalog: readonly DeckCard[]) {
 import { ref, watch } from 'vue'
 import { bannerImageUrl } from './bannerImages'
 import CardImage from './CardImage.vue'
+import { battleScene } from './battleScene'
 import { getFactionPresentation } from './factionPresentation'
 import { masterDeckBannerUrl as resolveMasterDeckBannerUrl } from './specialAssets'
 import { selectDeckCoverCardIds, validateDeckCoverCardIds } from './deckCover'
@@ -64,7 +65,7 @@ const cards = computed(() => {
     .filter((card): card is DeckCard => Boolean(card))
 })
 const resolvedMasterName = computed(() => props.masterName || master.value?.nameZh || '未选择主宰')
-const coverStyle = computed(() => ({ '--deck-cover-accent': presentation.value.color }))
+const coverStyle = computed(() => ({ '--deck-cover-accent': presentation.value.color, '--scene': battleScene(props.faction || master.value?.faction) }))
 const normalizedMasterId = computed(() => props.masterId.trim().toLocaleUpperCase('en-US'))
 const failedBannerId = ref('')
 const useOriginal = ref(false)

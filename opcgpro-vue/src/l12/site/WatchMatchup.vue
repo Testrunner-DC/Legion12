@@ -3,7 +3,14 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { masterProfileUrl } from '@/l12/specialAssets'
 import type { WatchGame } from '@/l12/net'
 
-defineProps<{ game: WatchGame }>()
+import { battleScene } from '@/l12/battleScene'
+import { getFactionPresentation } from '@/l12/factionPresentation'
+
+const props = defineProps<{ game: WatchGame; catalogById?: ReadonlyMap<string, { faction?: string }> }>()
+function publicBackdrop(id: string) {
+  const faction = props.catalogById?.get(id)?.faction
+  return { '--scene': battleScene(faction), '--tint': getFactionPresentation(faction).color }
+}
 const pair = ref<HTMLElement>()
 const clipped = ref(false)
 const expanded = ref(false)
@@ -22,7 +29,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div ref="pair" class="matchup" :class="{ expanded }">
-    <div v-for="(player, index) in game.players" :key="index" class="contestant" :class="{ away: index === 1 }">
+    <div v-for="(player, index) in game.players" :key="index" class="contestant" :style="publicBackdrop(player.masterId)" :class="{ away: index === 1 }">
       <img class="profile" :src="masterProfileUrl(player.masterId)" alt="" decoding="async" />
       <component :is="clipped ? 'button' : 'div'" class="identity" :aria-expanded="clipped ? expanded : undefined"
         :title="player.name" @click="clipped && (expanded = !expanded)">

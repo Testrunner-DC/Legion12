@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## CLIENT-20261227-REPORT-DOCK｜多人结算与手机防守可见性
+
+- 结算曾只渲染当前座次的主宰。现由 BattleResult.vue 和 ResultLineup.vue 依照 sideOf 展示双方主宰、姓名及本人位置，队伍共用数据只保留一份。主神固定先手，保留城甲与服务端原因，未按零血推断失败。单人、双头龙和主神的胜败、平局及窄屏长名在本机用真实组件和合成投影复验。
+- 竖屏防守的兵力说明原先占用整行，两个按钮底部被工具区截断。GameBoard.portrait.css 将说明和操作分成三列，抵挡与支援共用同一行。test-battle-card-display.mjs --fixed 逐步验证点击位置，7 种尺寸各测两种卡图，共 14 项通过，12 个阵位、手牌和展开按钮最大位移 0。test-battle-result-lineup.mjs 验证 7 个座次、重复主宰、城甲和私区读取保护。
+- 本地证据位于 D:/GPT/Legion12/artifacts/ui-silver-hub-0104，详见 fixed-all.log、reg9.log、card-test/390-defense.png 与验收页。未部署，未用真实玩家数据。
+
 ## PERF-20261227-TRACE-INIT｜独立十房追踪在首房准备前中止
 
 - 状态：离线修复通过，未在线执行。

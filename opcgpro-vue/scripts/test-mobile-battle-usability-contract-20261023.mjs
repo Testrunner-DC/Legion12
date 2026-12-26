@@ -23,8 +23,12 @@ assert.doesNotMatch(board, /mobilePlayerDetailsOpen|openMobilePlayerDetails|mobi
   'mobile player identity must not be hidden behind a secondary dialog')
 
 const mobileSummary = board.match(/<div v-if="mobileLandscapeViewport" class="mobile-player-summary-strip"[\s\S]*?<\/div>/)?.[0] ?? ''
-// User decision 2026-12-03: the phone lane keeps only the opponent's identifier,
-// tier and online state; the player's own identity already sits on their mat.
+// Portrait retains the compact opponent identity. Landscape shows both public
+// names and hand totals in the dock, outside the master artwork.
+assert.match(mobileSummary, /class="mobile-roster"[\s\S]*?\[viewEnemy, viewMe\][\s\S]*?seat\.handCount/)
+const table = await read('src/l12/game/battleTable.css')
+assert.match(table, /html:not\(\[data-l12-battle-portrait\]\)[^{]+\{\s*& \.mobile-hand-count \{ display:none/)
+assert.match(table, /\.mobile-roster \{ display:grid;/)
 assert.equal((mobileSummary.match(/<BattlePlayerIdentity/g) ?? []).length, 1,
   'the mobile dock keeps one persistent opponent identity')
 assert.match(mobileSummary, /side-label="对方"/, 'the mobile dock identity is the opponent')

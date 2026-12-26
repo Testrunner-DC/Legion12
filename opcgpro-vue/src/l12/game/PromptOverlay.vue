@@ -440,6 +440,13 @@ watch(() => [props.game.matchId, props.game.phase] as const, ([matchId, phase], 
   initiativeLifecycle.transition({ matchId, phase }, previous
     ? { matchId: previous[0], phase: previous[1] } : undefined)
 }, { immediate: true })
+// A reconnect can return inside the same short final countdown shown by
+// SetupDecisionClock. Do not spend those seconds replaying the entrance.
+watch([() => props.game.phase, () => l12State.rankedClock, () => props.game.matchId], ([phase, clock]) => {
+  if (phase !== 'Initiative' || props.readOnly || !clock || clock.paused || clock.operationLimitMs <= 0 || diceSettled.value) return
+  const me = clock.players.find(entry => entry.acting && entry.playerIndex === props.game.you)
+  if (me && me.operationRemainingMs - Math.max(0, Date.now() - clock.receivedAtMs) <= 10000) skipOpeningIntro()
+}, { immediate: true })
 watch(() => props.game.initiativeRolls.join(','), () => {
   if (diceAnimationReadyToSettle.value) settleInitiativeDice()
   else if (diceSettled.value && hasAuthoritativeInitiativeRolls()) animatedRolls.value = [...props.game.initiativeRolls]
@@ -1538,7 +1545,7 @@ function kindLabel() {
             <em :title="openingPlayerIdentity(player)">{{ animatedRolls[player.playerIndex] ?? 1 }} 点 · {{ openingPlayerIdentity(player) }}</em>
           </div>
         </div>
-        <div class="opening-action" role="status" aria-live="polite">
+        <div class="opening-action" :style="{ animationDelay: (-entryOffset) + 'ms' }" role="status" aria-live="polite">
           <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
             :role-label="setupRoleLabel(setupClockPlayerIndex)" />
           <template v-if="!readOnly && prompt && diceSettled">
@@ -2049,7 +2056,7 @@ function kindLabel() {
   display:grid!important;position:absolute;inset:0;place-items:center;height:auto;
   background:#0f1c20da;color:#faf7f0;white-space:normal;
 }
-@keyframes opening-dice-enter{0%,68%{opacity:0;transform:translate(-50%,-42%) scale(.8)}82%,100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes opening-dice-enter{0%,79%{opacity:0;transform:translate(-50%,-42%) scale(.8)}85%,100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 :global(html[data-l12-animation="off"] .opening-dice-row),:global(html[data-l12-animation="off"] .opening-die b){animation:none!important}
 :global(html[data-l12-animation="off"] .initiative-result-enter-active),:global(html[data-l12-animation="off"] .initiative-result-leave-active){transition:none!important}
 :global(html[data-l12-animation="off"] .opening-dice-row){opacity:1}
@@ -2315,5 +2322,20 @@ function kindLabel() {
   .dock-left .prompt-task-context {gap:4px}
   .dock-left .prompt-task-context>span {padding:2px 4px}
   .dock-left .prompt-source-image {margin-bottom:6px}
+}
+
+.l12-prompt-overlay:has(.opening-presentation) { background:transparent!important; backdrop-filter:none!important }
+.opening-presentation:not(.settled,.skipped) { overflow:visible; clip-path:inset(-22px) }
+.opening-presentation:not(.settled,.skipped) .opening-action { animation:opening-caption calc(var(--opening-duration) * var(--l12-animation-scale,1)) linear both }
+@keyframes opening-caption { 0%,79% {opacity:0} 85%,100% {opacity:1} }
+.opening-presentation .opening-action { background:linear-gradient(90deg,transparent,#091624ed 15% 85%,transparent); padding:8px 22px }
+.opening-presentation .opening-action button:first-child { background:linear-gradient(105deg,#c29151,#ffe5ab,#d2aa68); color:#271b0c; border-color:#e8cc8e }
+.opening-presentation .opening-dice-row { background:radial-gradient(ellipse,#071320e3 26%,transparent 72%) }
+.opening-presentation:is(.settled,.skipped) .opening-dice-row { top:34%; width:min(400px,72%); gap:15px }
+.opening-presentation:is(.settled,.skipped) .opening-die b { font-size:clamp(48px,11vh,116px) }
+.opening-presentation .initiative-skip { border-color:#caad77; color:#ffe7b8; background:#111b27cc }
+@media(max-height:500px) {
+ .opening-presentation:is(.settled,.skipped) .opening-dice-row { top:24% }
+ .opening-presentation .opening-action { padding-block:2px }
 }
 </style>

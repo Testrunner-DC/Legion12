@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { sideOf, opposingSeat } from '../variantAccess'
 import CardImage from '../CardImage.vue'
+import ResultLineup from './ResultLineup.vue'
+import { battleScene } from '../battleScene'
 import ResultReview from './ResultReview.vue'
 import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
 import { deploymentPath } from '../deploymentBase'
@@ -31,6 +33,18 @@ const row = computed(() => rounds.value[selected.value])
 const sides = computed(() => {
   const mine = sideOf(props.game, props.game.you)
   return [mine, 1 - mine]
+})
+const teamMatch = computed(() => props.game.players.length > 2 && !!props.game.variant)
+const actingFirst = computed(() => props.game.variant?.variantId === 'deity'
+  ? sides.value[0] === 0
+  : props.game.firstPlayer >= 0 && props.game.firstPlayer < props.game.players.length
+    ? sideOf(props.game, props.game.firstPlayer) === sides.value[0] : null)
+const resultMode = computed(() => {
+  switch (props.game.variant?.variantId) {
+    case 'doubleDragon': return '双头龙 2v2'
+    case 'deity': return '主神 1v2'
+    default: return props.mode
+  }
 })
 const keys = ['masterDamage','legionDamage','played'] as const
 const labels = ['对主宰伤害','对军团伤害','出牌数']
@@ -130,6 +144,12 @@ onMounted(() => {
   const root = report.value
   if (!root || props.skipIntro || audioPreferences.animation === 'off') return
   if (card.value) flyCard(card.value)
+  root.querySelectorAll('.roster-card').forEach((el, index) => {
+    animate(el, [
+      { opacity: 0, transform: 'translate(22%, 18%) rotate(12deg) scale(.74)' },
+      { opacity: 1, transform: 'none' },
+    ], 95 * index, 850, 'cubic-bezier(.17,.76,.23,1.09)')
+  })
   const reveal = (element: Element, delay: number, duration: number, rise = 6) => animate(element, [
     { opacity: 0, visibility: 'hidden', transform: 'translateY(' + rise + 'px)' },
     { opacity: 1, visibility: 'visible', transform: 'none' }
@@ -140,6 +160,7 @@ onMounted(() => {
   // Keep the board in view during lift-off, then lead the eye down the report.
   const backdrop = root.querySelector('.report-backdrop')
   if (backdrop) animate(backdrop, [{ opacity: 0 }, { opacity: 1 }], 0, 760)
+  show('.nameset, .roster-label, .duelists', 270, 480)
   show('header, .report-head', 460, 540)
   show('.report-metrics', 920, 450)
   show('.report-key, .report-missing', 1230, 380)
@@ -161,10 +182,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="report" class="battle-report" :data-motion="audioPreferences.animation"
+  <section ref="report" class="battle-report" :class="{ teams: teamMatch }" :data-motion="audioPreferences.animation"
     @pointerdown.capture="stop" @focusin="stop">
-    <div class="report-backdrop" aria-hidden="true" />
-    <div ref="card" class="report-flight" aria-hidden="true"
+    <div class="report-backdrop" aria-hidden="true"
+      :style="{ '--own-scene': battleScene(mine.faction), '--other-scene': battleScene(rival.faction) }" />
+    <ResultLineup v-if="teamMatch" :game="game" />
+    <div v-else ref="card" class="report-flight" aria-hidden="true"
       @pointerenter="trackMouse" @pointermove="trackMouse" @pointerleave="resetTilt" @pointercancel="resetTilt">
       <div class="report-float">
         <CardImage class="report-card" :card-id="mine.master.masterId" :legacy-url="mine.master.masterImageUrl"
@@ -172,19 +195,26 @@ onBeforeUnmount(() => {
         <span class="report-sheen" />
       </div>
     </div>
+    <div v-if="!teamMatch" class="duelists">
+      <div v-for="(player, i) in [mine, rival]" :key="player.playerIndex" :class="i ? 'opp' : 'own'">
+        <span>{{ i ? '对手' : '本人' }} · {{ player.master.masterName }}</span>
+        <strong :title="player.name" dir="auto" tabindex="0">{{ player.name }}</strong>
+      </div>
+    </div>
     <div class="report-copy" :inert="reviewing">
       <header><img :src="deploymentPath('/brand/l12-wordmark-white.png')" alt="十二军团" />
-        {{ mode }} <span v-if="game.firstPlayer >= 0 && game.firstPlayer < game.players.length">·　我方{{ sideOf(game, game.firstPlayer) === sideOf(game, game.you) ? '先手' : '后手' }}</span>
+        {{ resultMode }} <span v-if="actingFirst !== null">·　我方{{ actingFirst ? '先手' : '后手' }}</span>
       </header>
       <div class="report-head">
         <h1 :class="{ long: title.length > 2 }">{{ title }}</h1>
-        <div><b v-if="cue">{{ cue }}</b><strong tabindex="0">{{ reason }}</strong></div>
+        <div><b>{{ cue || (title === '平局' ? 'DRAW' : 'VOID') }}</b><strong tabindex="0">{{ reason }}</strong></div>
       </div>
       <dl class="report-metrics">
         <div><dt>对局回合</dt><dd>{{ game.round }}</dd></div>
         <div v-if="duration"><dt>对局时长</dt><dd>{{ duration }}</dd></div>
+        <div v-else-if="teamMatch"><dt>对局人数</dt><dd>{{ game.players.length }}</dd></div>
         <div v-else><dt>剩余手牌</dt><dd>{{ mine.handCount ?? mine.hand?.length ?? '—' }} / {{ rival.handCount ?? '—' }}</dd></div>
-        <div><dt>终局血量</dt><dd><span class="own">{{ mine.master.hp }}</span> / <span class="opp">{{ rival.master.hp }}</span></dd></div>
+        <div><dt>{{ teamMatch ? '队伍血量' : '终局血量' }}</dt><dd><span class="own">{{ mine.master.hp }}</span> / <span class="opp">{{ rival.master.hp }}</span></dd></div>
       </dl>
       <section v-if="row" class="report-content">
         <div class="report-key">

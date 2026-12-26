@@ -23,11 +23,11 @@ export interface OpeningChannel {
   run: OpeningRun | null
 }
 export const openingKey: InjectionKey<OpeningChannel> = Symbol('opening')
-export const openingIntroDurationMs = 4000
+export const openingIntroDurationMs = 6230
 
-// The cards reach their resting positions at 45%. Slow routes can hold
+// Hold the reveal at 1.8 seconds while routing. Slow routes can hold
 // that frame indefinitely, but only the board owns dice and decisions.
 export function openingProgress(run: OpeningRun | null, duration: number) {
   if (run?.startedAt == null) return 0
-  return Math.min(Math.max(0, performance.now() - run.startedAt), duration * .45)
+  return Math.min(Math.max(0, performance.now() - run.startedAt), Math.round(duration * 1800 / openingIntroDurationMs))
 }
