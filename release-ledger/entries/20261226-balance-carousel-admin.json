@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-balance-carousel-admin",
+  "date": "2026-12-26",
+  "audience": "internal",
+  "reason": "管理端按使用方主宰汇总重点单卡，联动分析抽屉与详情。修正管理端轮播草稿保存时使用的版本。",
+  "paths": [
+    "opcgpro-vue/src/l12/platform.ts",
+    "opcgpro-vue/src/l12/site/AdminBalanceCardDrawer.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceOverview.vue",
+    "opcgpro-vue/src/l12/site/AdminBalanceResearch.vue",
+    "opcgpro-vue/src/l12/site/AdminCardAnalyticsPanel.vue",
+    "opcgpro-vue/src/l12/site/AdminSiteContentPanel.vue",
+    "opcgpro-vue/src/l12/site/balanceOverview.ts",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Balance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.BalancePreparation.cs"
+  ]
+}
