@@ -90,9 +90,17 @@ try {
     $preview = @(Invoke-L12BuildRetirement -Root $fixture)
     Assert-Case (@($preview | Where-Object status -eq 'eligible').Count -eq 1 -and
         (Test-Path "$cache/clean/bin")) 'read-only inventory or recent pair'
+    $held = @($preview | Where-Object reason -eq 'reused')
+    Assert-Case ($held.Count -eq 1 -and $held[0].status -eq 'protected' -and
+        $held[0].bytes -eq 0 -and (Test-Path "$($held[0].path).reused")) 'reused marker must not count as reclaimable'
     $removed = @(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
     Assert-Case ($removed.Count -eq 1 -and !(Test-Path "$cache/clean/bin") -and
         (Test-Path "$cache/clean/obj") -and (Test-Path "$fixture/outside/keep.txt")) 'incorrect scope'
+    $missingReceipt = New-FixtureBuild 'missing-bin' 16
+    Rename-Item -LiteralPath "$cache/missing-bin/bin" -NewName 'missing-output'
+    $missing = @(Invoke-L12BuildRetirement -Root $fixture | Where-Object reason -eq 'missing-bin')
+    Assert-Case ($missing.Count -eq 1 -and $missing[0].status -eq 'protected' -and $missing[0].bytes -eq 0 -and
+        (Get-Content -LiteralPath $missing[0].path -Raw | ConvertFrom-Json).receipt -eq $missingReceipt) 'missing output must stay protected'
     $null = New-FixtureBuild 'oldest-fresh' 6
     $null = New-FixtureBuild 'newer-fresh' 4
     $null = New-FixtureBuild 'newest-fresh' 2
@@ -131,4 +139,4 @@ Assert-Case ((Resolve-Path -LiteralPath $fixture).Path -eq $fixture -and
     (Split-Path $fixture -Parent) -eq $base -and (Split-Path $fixture -Leaf) -match '^build-fixture-[0-9a-f]{32}$') 'cleanup scope'
 $null = @(Get-L12PlainTestTree $fixture)
 Remove-Item -LiteralPath $fixture -Recurse -Force
-Write-Host '[STORE-02B] 15 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
+Write-Host '[STORE-02B] 16 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
