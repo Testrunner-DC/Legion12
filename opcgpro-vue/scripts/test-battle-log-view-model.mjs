@@ -1528,6 +1528,48 @@ const movementEvent = (facts, cards = [a], type = 'move', actor = 0) =>
 const detailText = row => row?.detail?.flatMap(detail => detail.parts.map(part => part.text)).join('') ?? ''
 const pageText = rows => rows.map(row => (row.parts ?? []).map(part => part.text).join('')
   + (row.detail ?? []).flatMap(detail => detail.parts.map(part => part.text)).join('')).join('')
+
+for (const names of [['主神','甲','乙'], ['甲','乙','丙','丁']]) {
+  const seat = names.length - 1, ally = seat - 1
+  const turn = { playerLogGroupId: 'turn:5', playerLogTiming: 'turn-start' }
+  const actions = [
+    ...names.map((_, i) => event(i + 1, 'mulligan', '调度手牌1张', [], i)),
+    event(10, 'turn-start', '第5回合', [], ally, turn),
+    event(11, 'turn-begin', '回合开始：抽取1张牌', [], ally, turn),
+    event(12, 'turn-begin', '回合开始：抽取1张牌', [], seat, turn),
+    event(13, 'draw', '抽取1张牌', [card('未公开内容', 'private', true)], ally),
+  ]
+  const rows = projectLog(actions, seat, names)
+  assert.deepEqual(rows.slice(0, names.length).map(row => row.actor),
+    names.map((name,i) => (i >= ally ? '我方·' : '对方·') + name))
+  assert.equal(rows.find(row => row.kind === 'turn').side, '我方')
+  assert.deepEqual(rows.slice(-3).map(row => row.actor), ['我方·'+names[ally], '我方·'+names[seat], '我方·'+names[ally]])
+  assert.ok(!JSON.stringify(rows).includes('未公开内容'))
+  const reverse = projectLog(actions, 0, names, true)
+  assert.equal(reverse.at(-1).actor, '上方·'+names[ally])
+  assert.equal(projectLog(actions, seat, names, true).at(-1).actor, '下方·'+names[ally])
+  assert.equal(projectLog([event(1,'initiative-choice','选择先攻',[],seat)],seat,names,false,ally)[0].parts[0].text, '选择先攻')
+  const returning = event(20, 'return', '未公开内容', [], seat, { playerLibraryReturn: {
+    operationId: 'library-return:' + seat + ':20', libraryOwner: seat, topCount: 0, bottomCount: 1, shuffledCount: 0, identitiesPublic: false,
+  } })
+  assert.match(pageText(projectLog([returning], ally, names)), /返回牌库底部/)
+  assert.match(pageText(projectLog([returning], 0, ['甲', '乙'])), /位置未记录/)
+  const dice = (a,b,viewer,neutral=false) => pageText(projectLog([event(21, 'dice',
+    '〈雷霆天怒〉掷骰：第一队 '+a+'，第二队 '+b+'，最低队伍依次选择执行者', [], null)], viewer, names, neutral))
+  assert.equal(dice(1,6,seat), '我方 6 点，对方 1 点，对方最低')
+  assert.equal(dice(1,6,ally,true), '下方 6 点，上方 1 点，上方最低')
+  assert.equal(dice(1,6,0), '我方 1 点，对方 6 点，我方最低')
+  assert.match(dice(3,3,0),/同为最低，双方依次选择执行者/)
+  assert.match(dice(8,3,0),/未记录/)
+  if (names.length === 4) assert.equal(dice(1,6,1),dice(1,6,0))
+  const covered = projectLog([
+    event(1,'attack','进攻',[a,b],0,{playerCombat:{combatId:'allied',eventKind:'attack',outcomeCode:'declared'}}),
+    event(2,'support','支援',[supporter,b,a],ally,{playerCombat:{combatId:'allied',eventKind:'support',outcomeCode:'supported',
+      attackerInstanceId:a.instanceId,targetInstanceId:b.instanceId}}),
+  ],seat,names)
+  assert.ok(pageText(covered).includes('我方·'+names[ally]+'完成支援'))
+  assert.equal(pageText(projectLog([event(24,'game-over','胜利',[],ally)],seat,names)), '我方胜利')
+}
 for (const names of [['主神','甲','乙'], ['甲','乙','丙','丁']]) {
   const seat = names.length - 1
   const move = movementEvent([movementFact('a', seat, 0, 2, 1, 3)], [a], 'move', seat)

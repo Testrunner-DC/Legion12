@@ -109,7 +109,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             :aria-label="userName(s.p) + '的公开信息'" :title="s.p.master.masterName + ' · 查看公开信息'" @click="inspect(s.index)">
             <slot name="card" :cardId="s.p.master.masterId" />
           </button>
-          <button type="button" class="seat" :class="{ me: seat === s.index, active: game.activePlayer === s.index, waiting: waiting(s.index) }"
+          <button type="button" class="seat" :class="{ me: seat === s.index, active: game.variant?.seats[game.activePlayer] === t.id, waiting: waiting(s.index) }"
           :disabled="!sandbox || readOnly" :title="`${userName(s.p)}｜主宰 ${s.p.master.masterName}｜士气 ${morale(s.p)}｜手牌 ${hand(s.p)}`" @click="selectSeat(s.index)">
           <span class="uname" :title="userName(s.p)">{{ userName(s.p) }}</span>
           <span class="mname" :title="s.p.master.masterName">{{ s.p.master.masterName }}</span>
@@ -140,7 +140,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </span>
         </div>
       </section>
-      <div v-if="openArmor === t.id" class="layer armor-layer" role="region" aria-label="公开城甲">
+      <div v-if="openArmor === t.id" class="layer armor-layer" :class="{ right: t.id === 1 }" role="region" aria-label="公开城甲">
         <template v-for="s in t.players" :key="s.index">
           <div v-if="cities[s.index]" class="city-info">
             <header><b>{{ cities[s.index]?.name }}</b> · {{ cities[s.index]?.tapped ? '已休整' : '活跃' }}
@@ -242,7 +242,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .master-thumb:focus-visible,.master-thumb:hover,.master-thumb[aria-expanded="true"] { border-color:#ffe39a }
 .master-thumb :deep(img) { display:block; width:100%; height:100%; object-fit:contain }
 .player-layer { color:#eee8d7; line-height:1.6; font-size:14px; overflow-wrap:anywhere }
-.player-layer.right { left:auto; right:0 }
+.armor-layer.right { left:auto; right:var(--variant-gm-inset, 0px) }
 .player-layer header,.player-layer .layer-title { color:#f0d27a }
 .player-layer header .mini { float:right }
 .player-layer p { margin:6px 0; white-space:pre-line }

@@ -5,7 +5,14 @@ import type { StackItem } from '../types'
 // D3 (user ruling 2026-11-23, option B): a read-only settlement stack, desktop and
 // tablet only.  Phones keep the battle log because the landscape width is already
 // fully used by the board and the action dock.
-const props = defineProps<{ stack: StackItem[]; names: string[]; you: number }>()
+const props = defineProps<{ stack: StackItem[]; names: string[]; you: number; teams?: number[]; neutral?: boolean }>()
+
+function stackSide(controller: number) {
+  if (!props.teams || props.teams.length < 3) return controller === props.you ? '我方' : '对方'
+  const allied = props.teams[controller] === props.teams[props.you]
+  const side = props.neutral ? (allied ? '下方' : '上方') : (allied ? '我方' : '对方')
+  return side + '·' + (props.names[controller] || '玩家 ' + (controller + 1))
+}
 
 const rows = computed(() => props.stack.map((item, index) => ({
   key: item.stackItemId || `${item.sourceInstanceId}-${index}`,
@@ -14,7 +21,7 @@ const rows = computed(() => props.stack.map((item, index) => ({
   trigger: item.trigger === 'response-negate' ? '无效响应' : item.trigger || '',
   text: item.text || '',
   negated: Boolean(item.negated),
-  side: item.controller === props.you ? '我方' : '对方',
+  side: stackSide(item.controller),
 })))
 // The engine takes EffectStack[^1]. Preserve the original layer numbers when expanded.
 const expanded = ref(false)

@@ -5,6 +5,10 @@ export function diceValuesFromEventText(text: string, names: readonly string[] =
     const single = text.match(/(?:掷骰结果为|^结果为|^点数[：:]?)\s*([1-6])点?(?=[，,。；;]|$)/)
     return single ? [Number(single[1])] : []
   }
+  if (names.length === 3 || names.length === 4) {
+    const teams = roll.match(/^第一队 ([1-6])，第二队 ([1-6])，最低队伍依次选择执行者$/)
+    if (teams) return [Number(teams[1]), Number(teams[2])]
+  }
   const single = roll.match(/^([1-6])点?。?$/)
   if (single) return [Number(single[1])]
   const bare = roll.match(/^([1-6])\s*[,，]\s*([1-6])。?$/)
@@ -26,12 +30,14 @@ export function presentDice(text: string, names: readonly string[], you: number,
   const values = diceValuesFromEventText(text, names)
   if (values.length !== 2) return { values, labels: [], outcome: '' }
   const labels = neutral ? ['下方', '上方'] : ['我方', '对方']
-  if (you === 1) values.reverse()
+  const teamRoll = names.length > 2 && text.endsWith('，最低队伍依次选择执行者')
+  if (teamRoll ? you >= (names.length === 4 ? 2 : 1) : you === 1) values.reverse()
   if (values[0] !== values[1]) {
     const lowest = values[0] < values[1] ? 0 : 1
     return { values, labels, outcome: labels[lowest] + '最低' }
   }
 
+  if (teamRoll) return { values, labels, outcome: '同为最低，双方依次选择执行者' }
   // 不能用当前快照的回合方倒推历史顺序。同名时只给出可确认的规则。
   let order = '当前回合玩家先处理'
   if (names[0] && names[1] && names[0] !== names[1]) {

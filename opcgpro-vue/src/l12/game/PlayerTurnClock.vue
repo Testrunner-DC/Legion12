@@ -6,6 +6,7 @@ const props = defineProps<{
   playerIndex: number
   side: 'my' | 'opponent'
   active: boolean
+  teamTurn?: boolean
   phase: GameState['phase']
   rankedClock?: RankedClockView | null
 }>()
@@ -35,6 +36,7 @@ const clock = computed(() => {
   }
 })
 const clockStatus = computed(() => {
+  if (!clock.value && props.teamTurn && props.active) return '队伍回合'
   if (!clock.value) return props.active ? '回合玩家' : '等待回合'
   const actor = props.side === 'my' ? '我方' : '对方'
   return clock.value.acting

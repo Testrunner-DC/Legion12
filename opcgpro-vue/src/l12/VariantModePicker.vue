@@ -76,7 +76,7 @@ function select(m: ModeOption) {
 .variant-picker { box-sizing: border-box; width: 100%; max-width: 100%; padding: 10px; background: #0c2424; border: 1px solid #b9964e; border-radius: 4px; color: #e6f0ea; font-size: 13px; }
 .modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .mode { min-width: 0; padding: 8px 6px; border: 1px solid #b9964e; border-radius: 0; background: #123332; color: #f0dfb8; font: inherit; line-height: 1.3; overflow-wrap: anywhere; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
-.mode:hover:not(:disabled) { background: #1a4542; border-color: #e4c477; }
+.mode:hover:not(:disabled):not(.selected) { background: #1a4542; border-color: #e4c477; }
 .mode:focus-visible { outline: 2px solid #f2d27e; outline-offset: 2px; }
 .mode.selected { background: #c9a45c; border-color: #f0d18a; color: #102220; font-weight: 700; }
 .mode:disabled { opacity: .45; cursor: not-allowed; }

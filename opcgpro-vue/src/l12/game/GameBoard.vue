@@ -1735,7 +1735,7 @@ watch(recentEventSequence, () => {
   for (const event of fresh) {
     if (event.sequence <= lastDiceSequence.value) continue
     lastDiceSequence.value = event.sequence
-    const roll = presentDice(event.text, props.game.players.map(player => player.name), props.game.you, neutralLogView.value)
+    const roll = presentDice(event.text, logPlayerNames.value, viewMe.value.playerIndex, neutralLogView.value)
     if (!roll.values.length) continue
     const text = roll.labels.length ? event.text.match(/^〈[^〉]+〉/)?.[0] ?? '掷骰' : event.text
     diceRevealQueue.push({ sequence: event.sequence, ...roll, text })
@@ -2500,6 +2500,7 @@ function statusTexts(card: Card) {
 
 <template>
   <VariantBoardBar v-if="game.variant && variantWide" class="variant-stage-bar"
+    :class="{ 'with-gm-toggle': (variantSandbox || l12State.gmEnabled) && !gmPanelOpen, 'with-gm-panel': gmPanelOpen }"
     :game="game" :team="boardInteractionSuspended ? null : team" :seat="controlledPlayerIndex" :read-only="readOnly"
     :sandbox="variantSandbox" :can-act="((teamMain && !hasBlockingPrompt) || !!game.prompts?.some(p => p.playerIndex === game.you && p.kind === 'response')) && !boardInteractionSuspended && !l12State.pendingAction"
     @seat="switchSandboxSeat" @city="(cardInstanceId, ability) => freeCommand('activateAbility', { cardInstanceId, ability })"
@@ -2621,7 +2622,7 @@ function statusTexts(card: Card) {
           <HandArea :short-cards="shortCards" v-else class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" hidden :count="viewEnemy.handCount || 0" :player-index="viewEnemy.playerIndex" />
           <div class="board-status-lane opponent-status-lane" data-ui-contract="shared-external-clock-track">
             <PlayerTurnClock class="board-player-clock opponent-player-clock" ref="passiveWaitClock" :player-index="viewEnemy.playerIndex" side="opponent"
-              :active="game.activePlayer === viewEnemy.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
+              :active="playersShareTurn(game.activePlayer, viewEnemy.playerIndex)" :team-turn="game.players.length > 2" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
           <div class="felt-board" data-l12-game-board data-ui-contract="persistent-board-safe-layout">
             <span class="presentation-zone-anchor" data-l12-zone="resolving" aria-hidden="true" />
@@ -2641,7 +2642,7 @@ function statusTexts(card: Card) {
               :playback-speed="replayPlaybackSpeed" :sequence-coordinator="cardPresentationCoordinator" />
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
-              :active="game.activePlayer === viewEnemy.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
+              :active="playersShareTurn(game.activePlayer, viewEnemy.playerIndex) && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :master-open="masterPlayerIndex !== null"
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
@@ -2763,7 +2764,7 @@ function statusTexts(card: Card) {
               class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false"><template v-if="masterDefense">恢复抵挡 · {{ defenseIds.length }} 张</template><template v-else>恢复支援 · {{ supportIds.length }} 个</template></button></BattleDockPortal>
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
-              :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
+              :active="playersShareTurn(game.activePlayer, viewMe.playerIndex) && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
               :master-open="masterPlayerIndex !== null"
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
@@ -2794,7 +2795,7 @@ function statusTexts(card: Card) {
           </div>
           <div class="board-status-lane my-status-lane" data-ui-contract="shared-external-clock-track">
             <PlayerTurnClock class="board-player-clock my-player-clock" :player-index="viewMe.playerIndex" side="my"
-              :active="game.activePlayer === viewMe.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
+              :active="playersShareTurn(game.activePlayer, viewMe.playerIndex)" :team-turn="game.players.length > 2" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
           <MobileHandDrawer ref="handDrawer" v-if="expandableHand && !showMoraleDecision" :key="controlledPlayerIndex" :cards="me.hand ?? []"
             :selected="selectedHandIdsFor(controlledPlayerIndex)" :playable="playableHandIdsFor(controlledPlayerIndex)"
@@ -2847,11 +2848,11 @@ function statusTexts(card: Card) {
             class="mobile-timed-clocks" aria-label="当前对局计时">
             <PlayerTurnClock class="mobile-rail-clock" :player-index="mobileClockSeat"
               :side="mobileClockSeat === viewMe.playerIndex ? 'my' : 'opponent'"
-              :active="game.activePlayer === mobileClockSeat" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
+              :active="playersShareTurn(game.activePlayer, mobileClockSeat)" :team-turn="game.players.length > 2" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </section></BattleDockPortal>
-          <BattleStackBar v-if="!mobileLandscapeViewport && !activeCounter" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
+          <BattleStackBar v-if="!mobileLandscapeViewport && !activeCounter" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="viewMe.playerIndex" :teams="game.variant?.seats" :neutral="neutralLogView" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="viewMe.playerIndex" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
             <BattleDockPortal lane="context">
               <div ref="passiveWaitTarget" class="passive-wait-slot" data-ui-contract="passive-wait-slot" />
             </BattleDockPortal>
@@ -2864,7 +2865,7 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeCompactDrawers)" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="viewMe.playerIndex" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>
@@ -3144,6 +3145,8 @@ function statusTexts(card: Card) {
 
 <style scoped>
 .variant-stage-bar{position:fixed!important;inset:52px 0 auto;height:60px;z-index:46!important}
+.variant-stage-bar.with-gm-toggle{right:68px}
+.variant-stage-bar.with-gm-panel{--variant-gm-inset:344px}
 .board-viewport[data-variant]{top:112px!important}
 
 .board-stage{aspect-ratio:16/9}

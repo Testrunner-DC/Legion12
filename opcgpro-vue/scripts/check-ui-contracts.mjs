@@ -557,7 +557,10 @@ const contracts = [
     '主页和资讯分享必须由服务端基于已发布快照注入完整OG信息，正式服与测试路径都要接入动态HTML且由部署流程启用'],
   [(board.match(/data-ui-contract="shared-external-clock-track"/g) ?? []).length === 2
     && board.includes('opponent-player-clock') && board.includes('my-player-clock')
-    && board.includes(':active="game.activePlayer === viewEnemy.playerIndex"') && board.includes(':active="game.activePlayer === viewMe.playerIndex"')
+    && ['viewEnemy.playerIndex', 'viewMe.playerIndex', 'mobileClockSeat'].every(seat =>
+      board.includes(':active="playersShareTurn(game.activePlayer, ' + seat + ')"'))
+    && (board.match(/:you="viewMe.playerIndex" :names="logPlayerNames"/g) ?? []).length === 2
+    && playerTurnClock.includes('props.teamTurn && props.active')
     && board.includes('--l12-clock-track-width:196px')
     && board.includes('grid-template-columns:minmax(0,1fr);grid-template-rows:var(--l12-hand-lane-height) minmax(0,1fr) var(--l12-hand-lane-height)')
     && board.includes('.board-center>.l12-hand,.board-center>.felt-board{grid-column:1}.board-center>.board-status-lane{grid-column:1;width:var(--l12-clock-track-width);justify-self:end}')
@@ -1397,11 +1400,19 @@ const contracts = [
   [l12Net.includes('leavingRoom: false') && l12Net.includes("if (l12State.leavingRoom) return") && l12Net.includes("socket.send(JSON.stringify({ type: 'leaveRoom' }))")
     && gameReentry.includes('!snapshot.leavingRoom') && l12Net.includes('gameReentry.requestExit(l12State.game?.matchId)'), '退出观战必须屏蔽迟到快照与自动路由，并在断线重连后优先重发退出请求'],
   [sandbox.includes('createSandbox') && sandbox.includes('沙盒不会进入个人对局记录或排位统计') && sandbox.includes('router-link v-if="!platformState.account" to="/me"') && !sandbox.includes('to="/profile"') && !sandbox.includes('沙盒服务器适配器尚未接入'), '单人测试沙盒必须连接正式规则内核且明确隔离正式记录；未登录入口必须直达实际账号页，不得回退为占位页或失效路由'],
+  [lobby.includes('teamDeckConflict.value || l12State.room?.started')
+    && lobby.includes('id="team-deck-conflict"') && lobby.includes(':disabled="!me?.ready && (modeActionPending')
+    && lobby.includes('await syncCurrentRoomDeck() && !variantReadyBlocked.value'), '同队冲突须在准备处可读，禁新准备，保留取消准备，异步验牌后复核'],
+  [read('../src/l12/VariantModePicker.vue').includes('.mode:hover:not(:disabled):not(.selected)'),
+    '好友房和沙盒的已选模式不能套用未选中按钮的深色悬浮底'],
   [gamePage.includes('<GmPanel v-if="l12State.gmEnabled || l12State.room?.sandbox === true"')
     && gamePage.includes(':sandbox-mode="l12State.room?.sandbox === true"')
     && l12Net.includes('gmEnabled: false'), 'GM 面板必须只在服务端授权的沙盒快照中显示'],
   [gamePage.includes(':gm-panel-open="gmPanelOpen"') && gamePage.includes('@open-change="gmPanelOpen = $event"')
     && gmPanel.includes("openChange: [open: boolean]") && board.includes("'gm-panel-docked': gmPanelOpen && !compactViewport")
+    && board.includes('.variant-stage-bar.with-gm-panel{--variant-gm-inset:344px}')
+    && read('../src/l12/game/VariantBoardBar.vue').includes('right:var(--variant-gm-inset, 0px)')
+    && board.includes('.variant-stage-bar.with-gm-toggle{right:68px}') && gmPanel.includes('.gm-panel.variant-gm{top:120px}')
     && board.includes('.board-viewport.gm-panel-docked{right:344px}'), '展开 GM 调试面板时必须为其保留独立停靠区并重算棋盘缩放，禁止覆盖计时、玩家信息或结束回合操作'],
   [gmPanel.includes("send({ type: 'gmAction'") || (gmPanel.includes('gmAction(') && l12Net.includes("pendingActionEnvelope = { type: 'gmAction', requestId: createActionRequestId(), command }")), 'GM 操作必须走独立 gmAction 消息，不得伪装成普通 gameAction'],
   [gmPanel.includes('导出可复现 JSON') && gmPanel.includes('/api/matches/'), 'GM 面板必须保留可复现记录导出入口'],
