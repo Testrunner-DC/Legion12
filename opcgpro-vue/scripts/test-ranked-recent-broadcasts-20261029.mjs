@@ -67,6 +67,10 @@ function mount(options={}){
       SELECTED_DECK_KEY:'qa',validateDeck:()=>''},
     './rankedBroadcastPlayback':{rankedBroadcastPlayback:playback},
     '@/l12/gameEntryAssets':{warmGameAssets(){assert.fail('Reading broadcasts must not preload a game')}},
+    '../bannerImages':{bannerImageUrl(id){
+      assert.match(id,/^Match_[1-4]_[wm]$/)
+      return options.optimizedBanners ? '/assets/l12/banners/'+id+'-0123456789abcdef0123.webp' : ''
+    }},
     './maintenanceCountdown':{maintenanceCountdown:()=>null},
     '@/l12/directorAccess':{useDirectorAccess:()=>({wide:vue.ref(true)})},
     '@/l12/variantAccess':{variantsOpen:true},
@@ -79,6 +83,7 @@ function mount(options={}){
   new Function('require','module','exports',code)(id=>{
     if(id in deps)return deps[id]
     if(id.endsWith('.vue'))return{__esModule:true,default:stub}
+    if(/^@\/assets\/l12\/battle\/Match_[1-4]_[wm]\.png$/.test(id))return{__esModule:true,default:id.split('/').at(-1)}
     if(id.startsWith('@/assets/'))return{__esModule:true,default:'fixture-art.png'}
     throw Error('Unexpected product dependency '+id)
   },module,module.exports)
@@ -147,6 +152,19 @@ await test('unmount rejects late data and new claims do not resurrect the compon
 })
 await test('unmount before the queued first read starts prevents network initiation',async()=>{
   const f=mount();f.app.unmount();await settle();equal(f.calls,[])
+})
+await test('mode artwork fallback does not reload broadcasts or preload a game',async()=>{
+  const f=mount({optimizedBanners:true});await settle()
+  for(const [slot,index] of [['match',1],['friendly',2],['watch',4],['tutorial',3]]){
+    const button=walk(f.root).find(target=>target.props['data-lobby-art-slot']===slot)
+    const picture=walk(button), image=picture.find(target=>target.tag==='img'), mobile=picture.find(target=>target.tag==='source')
+    const base='Match_'+index+'_'
+    for(const [value,size] of [[image.props.src,'w'],[mobile.props.srcset,'m']])
+      equal(value,'/assets/l12/banners/'+base+size+'-0123456789abcdef0123.webp')
+    image.props.onError();await settle()
+    equal([image.props.src,mobile.props.srcset],[base+'w.png',base+'m.png'])
+  }
+  equal(f.calls,[5]);equal(f.items().length,5);f.app.unmount();equal(f.timers.size,0)
 })
 await test('no visibility-triggered reads or additional polling timers',async()=>{
   const f=mount();await settle();equal(f.timers.size,1,'only the preexisting maintenance clock remains')
