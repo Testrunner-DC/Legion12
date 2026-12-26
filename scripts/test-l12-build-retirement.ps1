@@ -80,6 +80,12 @@ function New-FixtureBuild([string]$name,[int]$age) {
     $receipt
 }
 function Get-CimInstance { [pscustomobject]@{ProcessId=-1;Name=$script:processName;CommandLine='fixture'} }
+$script:available=10GB
+function Get-L12BuildFreeBytes {
+    if ($script:available -eq 'unknown') { throw 'unreadable' }
+    if ($script:available -eq 'recover') { $script:available=10GB; return 9GB }
+    $script:available
+}
 $script:processName='dotnet.exe'
 foreach ($case in 'clean','cardchanged','tainted','guarded','linked','marked','changed','reused','locked','unknown') {
     $proof = New-FixtureBuild $case 16
@@ -127,6 +133,25 @@ try {
     $second = @(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
     Assert-Case ($second.Count -eq 2 -and (Test-Path "$cache/oldest-fresh/bin")) 'minimum age or retirement count'
     Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired').Count -eq 0) 'repeat retirement'
+    foreach ($size in @(-1L, 'unknown', '0', 10GB, (10GB + 1))) {
+        $script:available=$size
+        Assert-Case ((Get-L12BuildRetentionHours) -eq 168) 'normal or uncertain capacity'
+    }
+    $script:available=10GB - 1
+    $low=@(Invoke-L12BuildRetirement -Root $fixture | Where-Object status -eq 'eligible')
+    Assert-Case ($low.Count -eq 1 -and $low[0].path -eq (Join-Path $cache 'oldest-fresh/bin') -and
+        $low[0].retentionHours -eq 24) 'low-space preview and latest two'
+    $script:available='recover'
+    Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired').Count -eq 0) 'capacity recovered before removal'
+    $script:available=0L
+    $null=New-FixtureBuild 'under-a-day' 0
+    $null=New-FixtureBuild 'hot-one' 0
+    $null=New-FixtureBuild 'hot-two' 0
+    $low=@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
+    Assert-Case ($low.Count -eq 3 -and $low[0].path -eq (Join-Path $cache 'oldest-fresh/bin') -and
+        (Test-Path "$cache/under-a-day/bin") -and (Test-Path "$cache/oldest-fresh/obj")) 'low-space oldest-first scope'
+    Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture | Where-Object status -eq 'eligible').Count -eq 0) 'repeat after low space'
+    Write-Host '[STORE-02F] Low space, capacity recovery, hot builds, newest two, oldest-first and repeat passed.'
 } finally {
     $lock.Dispose()
     if ($link.FullName -eq (Join-Path $cache 'linked/bin/redirect') -and $link.LinkType -eq 'Junction') { $link.Delete() }

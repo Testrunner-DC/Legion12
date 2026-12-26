@@ -136,13 +136,28 @@ function Assert-L12BuildIdle {
     }
 }
 
+function Get-L12BuildFreeBytes {
+    [IO.DriveInfo]::new('D').AvailableFreeSpace
+}
+
+function Get-L12BuildRetentionHours {
+    # Unreadable or malformed capacity must never shorten retention.
+    try {
+        $free = Get-L12BuildFreeBytes
+        if (($free -is [long] -or $free -is [int]) -and $free -ge 0 -and $free -lt 10GB) { return 24 }
+    } catch { return 168 }
+    return 168
+}
+
 function Invoke-L12BuildRetirement {
     [CmdletBinding()]
     param([string]$Root='D:\GPT\Legion12',[switch]$Apply)
     $ErrorActionPreference = 'Stop'
     $index = Get-L12BuildIndex $Root
     if (!(Test-Path -LiteralPath $index)) { return }
-    $cutoff = [DateTime]::UtcNow.AddDays(-7)
+    $asOf = [DateTime]::UtcNow
+    $hours = Get-L12BuildRetentionHours
+    $cutoff = $asOf.AddHours(-$hours)
     $eligible = foreach ($file in Get-ChildItem -LiteralPath $index -Filter 'test-*.json' -File -Force) {
         if ($file.BaseName -cnotmatch '^test-[a-f0-9]{32}$' -or (Test-Path -LiteralPath "$($file.FullName).retired")) { continue }
         try {
@@ -168,20 +183,24 @@ function Invoke-L12BuildRetirement {
             [pscustomobject]@{file=$file;entry=$null;reason='invalid-or-missing'}
         }
     }
-    $count = 0
     $protected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $valid = @($eligible | Where-Object { $null -ne $_.entry } | Sort-Object utc -Descending)
     foreach ($item in $eligible) {
         if ($null -eq $item.entry) { [pscustomobject]@{path=$item.file.FullName;status='protected';reason=$item.reason;bytes=0L} }
     }
+    # Protect the two newest distinct builds before visiting older ones.
     foreach ($item in $valid) {
+        [void]$protected.Add($item.bin)
+        if ($protected.Count -eq 2) { break }
+    }
+    foreach ($item in ($valid | Sort-Object utc)) {
         $entry = $item.entry
         $file = $item.file
         $bin = $item.bin
         $row = [ordered]@{path=$bin;status='protected';reason='recent';bytes=0L}
         try {
-            if ($protected.Add($bin)) { $count++ }
-            if ($count -le 2 -or $item.utc -ge $cutoff -or $file.LastWriteTimeUtc -ge $cutoff) { continue }
+            $row['retentionHours'] = $hours
+            if ($protected.Contains($bin) -or $item.utc -ge $cutoff -or $file.LastWriteTimeUtc -ge $cutoff) { continue }
             if (@($valid | Where-Object bin -eq $bin).Count -ne 1) { $row.reason='duplicate'; continue }
             $row.reason='busy-or-unknown'
             Assert-L12BuildIdle $entry.build
@@ -200,6 +219,19 @@ function Invoke-L12BuildRetirement {
             $proof = Get-L12BuildProof $Root $entry.build $entry.receipt
             if ((Test-Path -LiteralPath "$($file.FullName).reused") -or $proof.hash -cne $entry.hash -or (Resolve-Path -LiteralPath $bin).Path -ine $bin -or
                 (Get-Item -LiteralPath $file.FullName).LastWriteTimeUtc -ne $file.LastWriteTimeUtc) { throw 'changed' }
+            # A run can tighten its cutoff, never expand its deletion scope.
+            if ($hours -eq 24 -and (Get-L12BuildRetentionHours) -ne 24) {
+                $hours = 168
+                $cutoff = $asOf.AddHours(-$hours)
+                $row.retentionHours = $hours
+                if ($item.utc -ge $cutoff -or $file.LastWriteTimeUtc -ge $cutoff -or
+                    @($snapshot.tree | Where-Object LastWriteTimeUtc -GE $cutoff).Count) {
+                    $row.status='protected'
+                    $row.reason='recent'
+                    $row.bytes=0L
+                    continue
+                }
+            }
             # Never recursively remove a directory. A late addition must survive.
             $row.status='retiring'
             foreach ($node in $snapshot.tree | Sort-Object { $_.FullName.Length } -Descending) {
