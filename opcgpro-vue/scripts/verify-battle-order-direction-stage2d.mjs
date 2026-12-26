@@ -26,20 +26,20 @@ if (reloadOnly || geometryOnly) {
 }
 
 async function assertPlacementGeometry(page, panel, item, mode) {
-  const body = panel.locator('.prompt-choice-body')
+  const body = panel.locator('.prompt-choice-body,.order-layout')
   await body.evaluate(node => { node.scrollTop = 0 })
   const facts = await panel.evaluate(node => {
     const rect = element => {
       const r = element.getBoundingClientRect()
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
     }
-    const body = node.querySelector('.prompt-choice-body')
+    const body = node.querySelector('.prompt-choice-body,.order-layout')
     const workspace = node.querySelector('.all-placement-workspace,.placement-workspace')
     const cards = [...workspace.querySelectorAll('.prompt-card-candidate')].map(element => {
-      const card = rect(element), strip = rect(element.closest('.prompt-card-strip'))
+      const card = rect(element), strip = rect(element.closest('.prompt-card-strip,.all-placement-row'))
       return { ...card, visibleLeft: Math.max(card.left, strip.left), visibleRight: Math.min(card.right, strip.right) }
     })
-    const text = [...body.querySelectorAll('.prompt-task-context,.prompt-instruction,.placement-direction-hint,.placement-edge,.placement-workspace>section>header')]
+    const text = [...body.querySelectorAll('.prompt-task-context,.prompt-instruction,.order-layout>header,.placement-direction-hint,.placement-edge,.placement-workspace>section>header')]
       .map(element => ({ text: element.textContent.trim(), rect: rect(element) }))
     const overlaps = []
     for (const [index, card] of cards.entries()) for (const copy of text)
@@ -54,11 +54,11 @@ async function assertPlacementGeometry(page, panel, item, mode) {
   assert.deepEqual(facts.overlaps, [], `${item.name}/${mode}: sorting cards overlap authoritative operation/direction text`)
   assert.ok(facts.cards.every(card => card.top >= facts.workspace.top - 1 && card.bottom <= facts.workspace.bottom + 1),
     `${item.name}/${mode}: fixed-height cards escape their sorting workspace`)
-  for (const target of await panel.locator('.prompt-actor,.prompt-selection-range,.prompt-instruction,.placement-direction-hint,.placement-edge,.placement-workspace>section>header').all()) {
+  for (const target of await panel.locator('.prompt-actor,.prompt-selection-range,.prompt-instruction,.order-layout>header,.placement-direction-hint,.placement-edge,.placement-workspace>section>header').all()) {
     if (!await target.isVisible()) continue
     await target.scrollIntoViewIfNeeded()
     const reached = await target.evaluate(element => {
-      const r = element.getBoundingClientRect(), body = element.closest('.prompt-choice-body'), clip = body.getBoundingClientRect()
+      const r = element.getBoundingClientRect(), body = element.closest('.prompt-choice-body,.order-layout'), clip = body.getBoundingClientRect()
       const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y)
       return { text: element.textContent.trim(), centreOwned: Boolean(hit && element.contains(hit)),
         centreInBody: x >= clip.left && x <= clip.right && y >= clip.top && y <= clip.bottom,
@@ -66,12 +66,16 @@ async function assertPlacementGeometry(page, panel, item, mode) {
     })
     geometry.reached.push(reached)
     assert.ok(reached.centreOwned && reached.centreInBody, `${item.name}/${mode}: text is not reachable/centre-owned ${JSON.stringify(reached)}`)
-    if (item.viewport.width === 844 && /最终相对牌序/.test(reached.text)) {
+    if (item.viewport.width === 844 && /最终相对牌序|左侧先抽/.test(reached.text)) {
       const screenshot = `${item.name}-${mode}-direction.png`
       await page.screenshot({ path: path.join(output, screenshot) }); item.screenshots.push(screenshot)
     }
   }
-  if (item.viewport.width === 844) {
+  if (mode !== 'split-top-bottom') {
+    assert.ok(facts.scrollHeight <= facts.clientHeight+1, 'the single row must fit without vertical scrolling')
+    assert.ok(facts.cards.every(card => card.visibleRight-card.visibleLeft >= card.width-1),
+      'all three cards must fit horizontally')
+  } else if (item.viewport.width === 844) {
     assert.ok(facts.scrollHeight > facts.clientHeight, `${item.name}/${mode}: short sorting body must own vertical overflow`)
     await body.evaluate(node => { node.scrollTop = 0 })
     const box = await body.boundingBox(); assert.ok(box && box.height > 35)
@@ -112,8 +116,13 @@ async function view(page, profile, mode) {
   await page.goto(`${origin}?canvas=1&${profile.mobile ? 'mobile=1&' : ''}hand=6&order-direction-fixture=${mode}`, { waitUntil: 'domcontentloaded' })
   if (profile.safe) await page.addStyleTag({ content: 'html { --l12-viewport-left:44px !important; --l12-viewport-width:756px !important; --l12-viewport-height:369px !important; }' })
   if (profile.font) await page.addStyleTag({ content: '.l12-prompt-overlay { --l12-board-copy: 16px !important; --l12-board-micro: 12px !important; }' })
-  const panel = page.locator('.prompt-choice-panel:visible')
+  const panel = page.locator(':is(.prompt-choice-panel,.order-stage):visible')
   await panel.waitFor()
+  // Measure hover movement only after the entry transition and fonts settle.
+  await panel.evaluate(async node => {
+    await document.fonts.ready
+    await Promise.allSettled(node.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished))
+  })
   return panel
 }
 async function assertPanel(page, panel, label) {
@@ -150,7 +159,9 @@ async function assertHoverStable(page, panel, cards, label) {
     label, inspectorReservedBefore, originalCenterStillHitsCard,
     cardDelta: delta(before.card, after.card), footerDelta: delta(before.footer, after.footer),
   }
-  assert.equal(inspectorReservedBefore, 1, `${label}: placement inspector space was not reserved before hover ${JSON.stringify(evidence)}`)
+  if (await panel.evaluate(el => el.classList.contains('order-stage'))) {
+    assert.equal(await panel.locator('.prompt-choice-detail').count(), 0, 'single row uses the full stage')
+  } else assert.equal(inspectorReservedBefore, 1, `${label}: placement inspector space was not reserved before hover ${JSON.stringify(evidence)}`)
   assert.equal(originalCenterStillHitsCard, true, `${label}: original card center was intercepted after hover`)
   assert.ok(evidence.cardDelta.x <= 1 && evidence.cardDelta.y <= 1, `${label}: card moved after hover ${JSON.stringify(evidence)}`)
   assert.ok(evidence.footerDelta.x <= 1 && evidence.footerDelta.y <= 1, `${label}: action button moved after hover ${JSON.stringify(evidence)}`)
@@ -184,10 +195,10 @@ async function verifyReloadOnly() {
     const page = await context.newPage()
     page.setDefaultTimeout(9000)
     const item = { name: profile.name, viewport: { width: profile.width, height: profile.height },
-      dragInput: 'Playwright native HTML5 mouse drag (not finger drag or physical-device certification)',
+      dragInput: 'Playwright native pointer drag (not finger drag or physical-device certification)',
       confirmInput: profile.mobile ? 'two browser touchscreen taps' : 'native mouse double click',
       errors: [], blockedExternalRequests: [], failedRequests: [], httpErrors: [], screenshots: [] }
-    const loadedFiles = ['game/PromptOverlay.vue', 'game/GameBoard.vue', 'game/PromptCardCandidate.vue', 'CardImage.vue']
+    const loadedFiles = ['game/PromptOverlay.vue', 'game/LibraryOrder.vue', 'game/GameBoard.vue', 'game/PromptCardCandidate.vue', 'CardImage.vue']
     const sourceReads = []
     if (geometryOnly) {
       item.sourceInputs = Object.fromEntries(loadedFiles.map(file => [file, sha256(path.join(appRoot, 'src/l12', file))]))
@@ -216,6 +227,7 @@ async function verifyReloadOnly() {
       return route.abort()
     })
     await page.route('**/card-assets/card-assets.manifest.json*', route => route.fulfill({ contentType: 'application/json', body: manifest }))
+    await page.route('**/api/alternate-arts*', route => route.fulfill({ json: [] }))
     await page.route('**/api/ranked/broadcasts/settings', route => route.fulfill({ json: broadcastSettings }))
     await page.route('**/__l12_battle_preview__.js', async route => {
       const response = await route.fetch()
@@ -225,10 +237,10 @@ async function verifyReloadOnly() {
     })
     await page.addInitScript(() => {
       window.__orderReloadEvents = []
-      for (const type of ['dragstart', 'drop', 'touchstart', 'click']) document.addEventListener(type, event => {
-        if (event.target instanceof Element && event.target.closest('.prompt-choice-panel'))
+      for (const type of ['pointerdown', 'pointerup', 'touchstart', 'click']) document.addEventListener(type, event => {
+        if (event.target instanceof Element && event.target.closest('.prompt-choice-panel,.order-stage'))
           window.__orderReloadEvents.push({ type, trusted: event.isTrusted,
-            card: event.target.closest('.prompt-card-candidate')?.querySelector('.prompt-card-candidate__name')?.textContent ?? null })
+            card: (type === 'pointerup' ? document.elementFromPoint(event.clientX, event.clientY) : event.target)?.closest('.prompt-card-candidate')?.querySelector('.prompt-card-candidate__name')?.textContent ?? null })
       }, true)
     })
     const promptFacts = () => page.evaluate(() => {
@@ -297,12 +309,12 @@ async function verifyReloadOnly() {
       await assertPanel(page, panel, `${profile.name}-before-reload`)
       item.artworkAfterFirstDrag = await visibleArtwork(cards, `${profile.name}-first-drag`)
       item.eventsBeforeReload = await page.evaluate(() => window.__orderReloadEvents)
-      assert.ok(item.eventsBeforeReload.some(e => e.type === 'dragstart' && e.trusted && e.card === expectedNames[0])
-        && item.eventsBeforeReload.some(e => e.type === 'drop' && e.trusted && e.card === '甲号测试卡'), 'first reorder must use trusted native drag/drop on the intended cards')
+      assert.ok(item.eventsBeforeReload.some(e => e.type === 'pointerdown' && e.trusted && e.card === expectedNames[0])
+        && item.eventsBeforeReload.some(e => e.type === 'pointerup' && e.trusted && e.card === '甲号测试卡'), 'first reorder must use trusted pointer drag/drop on the intended cards')
       item.screenshots.push(`${profile.name}-before-reload.png`)
       await page.screenshot({ path: path.join(output, item.screenshots.at(-1)) })
       await page.reload({ waitUntil: 'domcontentloaded' })
-      panel = page.locator('.prompt-choice-panel:visible'); await panel.waitFor()
+      panel = page.locator(':is(.prompt-choice-panel,.order-stage):visible'); await panel.waitFor()
       cards = panel.locator('.all-placement-row .prompt-card-candidate')
       item.promptRestored = await promptFacts()
       assert.deepEqual(item.promptRestored, item.promptBefore, 'reload must restore the same prompt identity and candidates')
@@ -317,12 +329,13 @@ async function verifyReloadOnly() {
       await cards.nth(dragIndex).hover()
       await cards.nth(dragIndex).dragTo(cards.nth(0))
       assert.deepEqual(await names(cards), expectedNames)
-      assert.match(await panel.locator('.prompt-action-footer .order-final-preview').innerText(), new RegExp(expectedNames.join('.*')))
+      assert.equal(await panel.locator('.order-final-preview').count(), 0)
+      assert.match(await panel.locator('.placement-direction-hint').innerText(), /左侧先抽/)
       item.artworkReordered = await visibleArtwork(cards, `${profile.name}-reordered`)
       await assertPanel(page, panel, `${profile.name}-reordered`)
       item.screenshots.push(`${profile.name}-reordered.png`)
       await page.screenshot({ path: path.join(output, item.screenshots.at(-1)) })
-      const confirm = panel.getByRole('button', { name: '全部放回顶部' })
+      const confirm = panel.getByRole('button', { name: '全部放回牌库顶' })
       if (profile.mobile) {
         const box = await confirm.boundingBox(); assert.ok(box)
         await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
@@ -338,8 +351,8 @@ async function verifyReloadOnly() {
       assert.deepEqual(command.topCardInstanceIds, expectedIds)
       assert.deepEqual(command.bottomCardInstanceIds, [])
       item.eventsRestored = await page.evaluate(() => window.__orderReloadEvents)
-      assert.ok(item.eventsRestored.some(e => e.type === 'dragstart' && e.trusted && e.card === expectedNames[0])
-        && item.eventsRestored.some(e => e.type === 'drop' && e.trusted && e.card === '甲号测试卡'), 'restored reorder must use trusted native drag/drop on the intended cards')
+      assert.ok(item.eventsRestored.some(e => e.type === 'pointerdown' && e.trusted && e.card === expectedNames[0])
+        && item.eventsRestored.some(e => e.type === 'pointerup' && e.trusted && e.card === '甲号测试卡'), 'restored reorder must use trusted pointer drag/drop on the intended cards')
       if (profile.mobile) assert.equal(item.eventsRestored.filter(e => e.type === 'touchstart' && e.trusted).length, 2)
       if (geometryOnly) {
         await Promise.all(sourceReads)
@@ -405,7 +418,7 @@ try {
       ['丙号测试卡', '甲号测试卡', '乙号测试卡'])
     assert.equal(await page.evaluate(() => window.__sentCommands.length), 0,
       'native drag must not submit before explicit confirmation')
-    await panel.getByRole('button', { name: '全部放回顶部' }).click()
+    await panel.getByRole('button', { name: '全部放回牌库顶' }).click()
     assert.equal(await page.evaluate(() => window.__sentCommands.length), 1,
       'native drag confirmation must submit exactly one command')
     assert.deepEqual((await submitted(page)).topCardInstanceIds,
@@ -440,12 +453,11 @@ try {
       assert.deepEqual(await cards.locator('.prompt-card-candidate__name').allInnerTexts(),
         ['丙号测试卡', '乙号测试卡', '甲号测试卡'])
       assert.deepEqual(await cards.locator('.prompt-card-candidate__order').allInnerTexts(), ['1', '2', '3'])
-      assert.match(await panel.locator('.placement-direction-hint').innerText(), /放回顶部时左侧最靠牌库顶.*先抽完牌库中的其他牌/)
-      assert.match(await panel.locator('.prompt-action-footer .order-final-preview').innerText(),
-        /丙号测试卡.*乙号测试卡.*甲号测试卡/)
+      assert.match(await panel.locator('.placement-direction-hint').innerText(), /左侧先抽/)
+      assert.equal(await panel.locator('.order-final-preview').count(), 0)
       await assertPanel(page, panel, `${profile.name}-${mode}-${destination}`)
       await page.screenshot({ path: path.join(output, `${profile.name}-${mode}-${destination}.png`) })
-      await panel.getByRole('button', { name: destination === 'top' ? '全部放回顶部' : '全部放回底部' }).click()
+      await panel.getByRole('button', { name: destination === 'top' ? '全部放回牌库顶' : mode === 'all-bottom' ? '放回牌库底' : '全部放回牌库底' }).click()
       const command = await submitted(page)
       assert.deepEqual(command.topCardInstanceIds, destination === 'top' ? ['0-hand-showcase-2', '0-hand-showcase-1', '0-hand-showcase-0'] : [])
       assert.deepEqual(command.bottomCardInstanceIds, destination === 'bottom' ? ['0-hand-showcase-2', '0-hand-showcase-1', '0-hand-showcase-0'] : [])

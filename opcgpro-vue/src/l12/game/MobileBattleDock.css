@@ -84,21 +84,24 @@ html[data-l12-mobile=true],
 }
 #l12-landscape-teleports .mobile-battle-dock :is(.card-context-actions,.l12-actions) { grid-template-columns:minmax(0,1fr); }
 #l12-landscape-teleports .mobile-battle-dock :is(.board-target-controls,.board-mode-hint) { grid-template-columns:minmax(0,1fr); }
-#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) {
+#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded),.no-target:not(.folded))) {
   /* Expanded direct choices own the context lane. The record entry returns as
      soon as the task is minimized, so no action has to start outside the clip. */
   padding-top:0;
 }
-#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-record-trigger {
+#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded),.no-target:not(.folded))) > .mobile-record-trigger {
   display:none !important;
 }
-#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-battle-dock__primary .action-actor-badge {
+#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded),.no-target:not(.folded))) > .mobile-battle-dock__primary .action-actor-badge {
   /* A direct choice already communicates whose action it is. Releasing only
      this repeated label keeps the primary action itself available. */
   display:none !important;
 }
-#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded))) > .mobile-battle-dock__primary:not(:has(button)) {
+#l12-landscape-teleports .mobile-battle-dock:has(> .mobile-battle-dock__context > :is(.board-target-controls,.card-context-actions,.counter-dock:not(.folded),.no-target:not(.folded))) > .mobile-battle-dock__primary:not(:has(button)) {
   display:none;
+}
+#l12-landscape-teleports .mobile-battle-dock .no-target .continue {
+  background:linear-gradient(#97e5df,#64c7c6);color:#0c292c;border-color:#a6ece7;
 }
 #l12-landscape-teleports .mobile-battle-dock .board-target-controls {
   grid-template-columns:repeat(2,minmax(0,1fr)) !important;

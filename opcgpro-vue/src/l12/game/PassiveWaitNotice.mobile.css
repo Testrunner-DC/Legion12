@@ -1,0 +1,9 @@
+@container passive-wait (max-width:200px){
+  .passive-wait-notice{gap:4px;padding:6px;border-top-width:2px}
+  .passive-wait-source{font-size:11px;flex-direction:column}
+  .passive-wait-source span+span::before{content:none}
+  .passive-wait-title{font-size:13px}
+  .passive-wait-progress{gap:5px;min-height:10px;padding-top:4px}
+  .passive-wait-progress time{font-size:13px}
+  .passive-wait-progress span{width:4px;height:4px}
+}

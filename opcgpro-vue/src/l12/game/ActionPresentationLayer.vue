@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import TurnHandoff, { type TurnCue } from './TurnHandoff.vue'
+import { l12AnimationDuration } from '../audioPreferences'
 import type { ActionEvent } from '../types'
 import {
   actionPresentationDurations,
@@ -14,10 +16,15 @@ const props = withDefaults(defineProps<{
   matchId: string
   playerNames?: string[]
   paused?: boolean
+  synchronizing?: boolean
+  turn?: TurnCue
+  turnBlocked?: boolean
 }>(), { playerNames: () => [], paused: false })
 
-const active = ref<ActionPresentation | null>(null)
-const queue: ActionPresentation[] = []
+type Cue = ActionPresentation & { turn?: TurnCue }
+const active = ref<Cue | null>(null)
+const queue: Cue[] = []
+const bannerDuration = computed(() => l12AnimationDuration(1280, 700))
 let lastSequence = 0
 let initialized = false
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -42,8 +49,13 @@ const actionSymbol = computed(() => active.value?.kind === 'turn-start' ? '启'
   : active.value?.kind === 'turn-end' ? '终'
     : active.value?.kind === 'cavalry-move' ? '骑' : '主')
 
+function currentTurn(turn: TurnCue) {
+  return !props.turnBlocked && props.turn?.player === turn.player
+    && props.turn.round === turn.round && props.turn.serial === turn.serial
+}
 function showNext() {
   if (active.value || props.paused || !queue.length) return
+  while (queue[0]?.turn && !currentTurn(queue[0].turn)) queue.shift()
   active.value = queue.shift() ?? null
   if (!active.value) return
   playL12ActionSound(active.value.kind)
@@ -52,14 +64,19 @@ function showNext() {
     active.value = null
     timer = null
     showNext()
-  }, actionPresentationDurations[active.value.kind])
+  }, active.value.turn ? bannerDuration.value : actionPresentationDurations[active.value.kind])
 }
 
-watch(() => props.matchId, resetPresentation, { flush: 'sync' })
+// Reconnecting and changing tables give us a baseline, never a new cue.
+watch([() => props.matchId, () => props.synchronizing], () => {
+  resetPresentation()
+  lastSequence = Math.max(0, ...props.events.map(event => event.sequence))
+  initialized = true
+})
 
 watch(() => props.events.map(event => event.sequence).join(','), () => {
   const highest = Math.max(0, ...props.events.map(event => event.sequence))
-  if (!initialized) {
+  if (!initialized || props.synchronizing) {
     lastSequence = highest
     initialized = true
     return
@@ -71,7 +88,14 @@ watch(() => props.events.map(event => event.sequence).join(','), () => {
     if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
       console.debug('[l12-action] claim', { type: event.type, seq: event.sequence, ok: Boolean(presentation),
         paused: props.paused })
-    if (presentation) queue.push(presentation)
+    // A single packet can include several automatic turns. Only the current
+    // public turn may cross the board, never a queued or hidden decision.
+    if (presentation?.kind === 'turn-start' && props.turn) {
+      const turn = props.turn
+      if (!props.turnBlocked && !props.paused && turn.player === presentation.playerIndex
+        && (!event.playerLogGroupId || turn.serial == null || event.playerLogGroupId === 'turn:' + turn.serial))
+        queue.push({ ...presentation, turn })
+    } else if (presentation) queue.push(presentation)
     lastSequence = event.sequence
   }
   showNext()
@@ -86,6 +110,17 @@ watch(() => props.paused, paused => {
   if (!paused) showNext()
 })
 
+watch([() => props.turnBlocked, () => props.turn, () => props.paused], () => {
+  if (props.paused || props.turnBlocked) {
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i]?.turn) queue.splice(i, 1)
+  }
+  if (active.value?.turn && !currentTurn(active.value.turn)) {
+    if (timer) clearTimeout(timer)
+    timer = null
+    active.value = null
+    showNext()
+  }
+})
 let cancelAudioPreparation: (() => void) | undefined
 onMounted(() => {
   cancelAudioPreparation = scheduleL12ActionAudio()
@@ -102,9 +137,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <TurnHandoff v-if="active?.turn" :key="active.sequence" :cue="active.turn" :duration="bannerDuration" />
   <Teleport :to="landscapeTeleportTarget()">
     <Transition name="l12-action-presentation" mode="out-in">
-      <div v-if="active" :key="active.sequence" class="l12-action-presentation" :class="`kind-${active.kind}`"
+      <div v-if="active && !active.turn" :key="active.sequence" class="l12-action-presentation" :class="`kind-${active.kind}`"
         data-ui-contract="authoritative-action-presentation" aria-live="polite">
         <i class="action-flare" aria-hidden="true" />
         <div class="action-symbol" aria-hidden="true"><span>{{ actionSymbol }}</span></div>

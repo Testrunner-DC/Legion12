@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import BattleSessionDialog from './game/BattleSessionDialog.vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 interface TeamNotice {
   sender: number
@@ -37,8 +38,6 @@ const emit = defineEmits<{
 
 const uid = useId()
 const signalPanelId = `${uid}-signals`
-const offerTitleId = `${uid}-offer-title`
-const offerDescId = `${uid}-offer-desc`
 
 type SignalCode = 'wait' | 'go' | 'defend' | 'pass' | 'thanks'
 type SignalOperation = `signal:${SignalCode}`
@@ -265,7 +264,10 @@ const offerButtonTitle = computed(() => {
   return '向队友发起投降，需要队友明确同意'
 })
 
+const offering = ref(false)
+watch([offerButtonDisabled, () => props.me, () => props.teammate], () => { offering.value = false })
 function sendOffer(): void {
+  offering.value = false
   if (props.disabled || offerPending.value) return
   emit('operate', 'offer', props.state.revision)
 }
@@ -307,10 +309,6 @@ const canRespondToOffer = computed(() => {
   return respondedOfferKey.value !== offer.key
 })
 
-const dialogOfferKey = computed(() =>
-  canRespondToOffer.value && incomingOffer.value ? incomingOffer.value.key : '',
-)
-
 const validNotice = computed(() => {
   const notice = props.state.notice
   if (!notice) return null
@@ -330,7 +328,6 @@ const validNotice = computed(() => {
 })
 
 const signalsOpen = ref(false)
-const offerDialog = ref<HTMLDialogElement | null>(null)
 
 function toggleSignals(): void {
   if (props.disabled) return
@@ -343,74 +340,23 @@ function sendSignal(signal: SignalDef): void {
   emit('operate', signal.operation, props.state.revision)
 }
 
-function openOfferDialog(): void {
-  const dialog = offerDialog.value
-  if (!dialog || dialog.open || !dialog.isConnected) return
-  if (typeof dialog.showModal === 'function') {
-    dialog.showModal()
-  } else {
-    dialog.setAttribute('open', '')
-  }
-}
-
-function closeOfferDialog(): void {
-  const dialog = offerDialog.value
-  if (!dialog) return
-  if (dialog.open) {
-    if (typeof dialog.close === 'function') {
-      dialog.close()
-    } else {
-      dialog.removeAttribute('open')
-    }
-  } else if (dialog.hasAttribute('open')) {
-    dialog.removeAttribute('open')
-  }
-}
-
 function respondToOffer(operation: 'accept' | 'decline'): void {
   const offer = incomingOffer.value
-  if (!offer) {
-    closeOfferDialog()
-    return
-  }
+  if (!offer) return
 
   // 点击/按 Esc 时再用实时服务端时间校验一次，绝不同意已过期提议。
   const freshNow = serverNow()
   now.value = freshNow
   if (freshNow >= offer.deadline) {
     checkExpiries()
-    closeOfferDialog()
     return
   }
   if (props.disabled) return
   if (respondedOfferKey.value === offer.key) return
 
   respondedOfferKey.value = offer.key
-  closeOfferDialog()
   emit('operate', operation, props.state.revision)
 }
-
-function onOfferDialogCancel(): void {
-  if (incomingOffer.value) {
-    respondToOffer('decline')
-  } else {
-    closeOfferDialog()
-  }
-}
-
-watch(
-  dialogOfferKey,
-  async (key) => {
-    if (!key) {
-      closeOfferDialog()
-      return
-    }
-    await nextTick()
-    if (dialogOfferKey.value !== key) return
-    openOfferDialog()
-  },
-  { immediate: true, flush: 'post' },
-)
 
 watch(
   () => [
@@ -430,10 +376,7 @@ watch(
 onMounted(syncClock)
 defineExpose({ ownerCountdown })
 
-onBeforeUnmount(() => {
-  stopTimer()
-  closeOfferDialog()
-})
+onBeforeUnmount(stopTimer)
 </script>
 
 <template>
@@ -471,7 +414,7 @@ onBeforeUnmount(() => {
         :disabled="offerButtonDisabled"
         :title="offerButtonTitle"
         aria-label="发起投降"
-        @click="sendOffer"
+        @click="offering = true"
       >
         发起投降
       </button>
@@ -548,55 +491,13 @@ onBeforeUnmount(() => {
       <span class="received-label">{{ validNotice.label }}</span>
     </div>
 
-    <dialog
-      ref="offerDialog"
-      class="offer-dialog"
-      :aria-labelledby="offerTitleId"
-      :aria-describedby="offerDescId"
-      @cancel.prevent="onOfferDialogCancel"
-    >
-      <div v-if="incomingOffer && canRespondToOffer" class="dialog-inner">
-        <h2 :id="offerTitleId" class="dialog-title">投降提议</h2>
-        <p :id="offerDescId" class="dialog-desc">
-          <strong class="dialog-sender" :title="incomingOffer.senderName">{{ incomingOffer.senderName }}</strong>
-          发起了投降，需要你明确同意。
-        </p>
-        <p class="dialog-timer">
-          <span>剩余时间</span>
-          <span
-            class="countdown dialog-countdown"
-            role="timer"
-            :aria-label="`投降提议剩余 ${offerCountdown.text}`"
-          >
-            {{ offerCountdown.text }}
-          </span>
-        </p>
-        <div class="dialog-actions">
-          <button
-            type="button"
-            class="dialog-btn dialog-accept"
-            :disabled="!canRespondToOffer"
-            title="明确同意投降（accept）"
-            aria-label="明确同意投降，accept"
-            @click="respondToOffer('accept')"
-          >
-            同意
-          </button>
-          <button
-            type="button"
-            class="dialog-btn dialog-decline"
-            :disabled="!canRespondToOffer"
-            autofocus
-            title="拒绝投降（decline）；按 Esc 也可拒绝"
-            aria-label="拒绝投降，decline；按 Esc 也可拒绝"
-            @click="respondToOffer('decline')"
-          >
-            拒绝
-          </button>
-        </div>
-        <p class="dialog-hint">按 Esc 拒绝。到时未回应将取消提议。</p>
-      </div>
-    </dialog>
+    <BattleSessionDialog v-if="incomingOffer && canRespondToOffer" :key="incomingOffer.key"
+      title="同意投降？" :detail="incomingOffer.senderName + ' 提议投降'" danger
+      :countdown="offerCountdown" accept="同意投降" cancel="拒绝"
+      @accept="respondToOffer('accept')" @cancel="respondToOffer('decline')" />
+    <BattleSessionDialog v-else-if="offering && !offerButtonDisabled"
+      title="发起投降？" detail="需要队友同意" danger accept="发起投降" cancel="继续对局"
+      @accept="sendOffer" @cancel="offering = false" />
   </section>
 </template>
 
@@ -740,16 +641,14 @@ onBeforeUnmount(() => {
 
 .ta-btn:focus-visible,
 .signal-toggle:focus-visible,
-.signal-button:focus-visible,
-.dialog-btn:focus-visible {
+.signal-button:focus-visible {
   outline: 2px solid var(--ta-focus);
   outline-offset: 2px;
 }
 
 .ta-btn:disabled,
 .signal-toggle:disabled,
-.signal-button:disabled,
-.dialog-btn:disabled {
+.signal-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -1021,126 +920,6 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.offer-dialog {
-  width: min(420px, calc(100vw - 28px));
-  max-width: calc(100vw - 28px);
-  margin: auto;
-  border: 1px solid var(--ta-gold-bright);
-  border-radius: 0;
-  padding: 0;
-  background: #0a2226;
-  color: var(--ta-text);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
-  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.offer-dialog::backdrop {
-  background: rgba(1, 7, 9, 0.8);
-}
-
-.dialog-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px 12px;
-  background: linear-gradient(180deg, #0e2d31 0%, #081d20 100%);
-}
-
-.dialog-title {
-  margin: 0;
-  color: var(--ta-gold-bright);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: 0.04em;
-}
-
-.dialog-desc {
-  margin: 0;
-  color: var(--ta-text);
-  font-size: 13.5px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.dialog-sender {
-  color: #fff3d2;
-  font-weight: 700;
-}
-
-.dialog-timer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-  border: 1px solid var(--ta-line);
-  border-radius: 0;
-  padding: 6px 8px;
-  background: rgba(1, 10, 12, 0.52);
-  color: var(--ta-muted);
-  font-size: 12.5px;
-}
-
-.dialog-countdown {
-  font-size: 13px;
-}
-
-.dialog-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.dialog-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  flex: 1 1 0;
-  min-height: 36px;
-  border: 1px solid var(--ta-line-strong);
-  border-radius: 0;
-  padding: 7px 12px;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dialog-accept {
-  border-color: var(--ta-gold-bright);
-  background: var(--ta-gold);
-  color: #171102;
-}
-
-.dialog-accept:hover:not(:disabled) {
-  border-color: #f1d596;
-  background: #e4c37a;
-}
-
-.dialog-decline {
-  border-color: #a45850;
-  background: #1a2b2e;
-  color: #f4d9d4;
-}
-
-.dialog-decline:hover:not(:disabled) {
-  border-color: #dc8a80;
-  background: #2a2425;
-  color: #fff0ec;
-}
-
-.dialog-hint {
-  margin: 0;
-  color: var(--ta-muted);
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
 @media (max-width: 520px) {
   .team-actions {
     padding: 9px 10px 10px;
@@ -1152,15 +931,6 @@ onBeforeUnmount(() => {
 
   .signal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dialog-actions {
-    flex-direction: column;
-  }
-
-  .dialog-btn {
-    flex-basis: auto;
-    width: 100%;
   }
 }
 </style>

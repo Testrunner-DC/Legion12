@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-16-23",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "对战中的牌序、回合与操作提示",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "调整牌序时可直接拖动，或点两张牌交换位置。收起再展开后，刚排好的顺序会保留。没有可选军团时，操作栏会说明条件，并保留可用的结算选项。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/LibraryOrder.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/NoTargetDock.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/tutorialResponseGuidance.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "回合切换时显示回合数与行动方。等待对方响应时，提示移到战场旁，能确认效果来源时会显示卡名和触发时机。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ActionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/BattleEventLog.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PassiveWaitNotice.mobile.css",
+        "opcgpro-vue/src/l12/game/PassiveWaitNotice.vue",
+        "opcgpro-vue/src/l12/game/PlayerTurnClock.vue",
+        "opcgpro-vue/src/l12/game/TurnHandoff.vue",
+        "opcgpro-vue/src/l12/game/board/passiveWaitClock.ts",
+        "opcgpro-vue/src/l12/game/board/responseDecision.ts"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "投降、队伍表决和离开对局分别提示操作后果。断线时暂停操作，恢复连接后再核对对局状态。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/TeamActions.vue",
+        "opcgpro-vue/src/l12/game/BattleSessionDialog.vue"
+      ]
+    }
+  ]
+}

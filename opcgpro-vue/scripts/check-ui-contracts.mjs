@@ -123,6 +123,7 @@ const globalStyle = read('../src/style.css')
 const siteUiSystem = read('../src/l12/site/uiSystem.css')
 const openingFaceoff = read('../src/l12/game/OpeningFaceoff.vue')
 const prompt = read('../src/l12/game/PromptOverlay.vue')
+const libraryOrder = read('../src/l12/game/LibraryOrder.vue')
 const promptPlayerCopy = read('../src/l12/game/promptPlayerCopy.ts')
 const promptCardCandidate = read('../src/l12/game/PromptCardCandidate.vue')
 const matchRecords = read('../src/l12/MatchRecords.vue')
@@ -819,10 +820,11 @@ const contracts = [
     && prompt.includes('data-ui-contract="trigger-order-lifo-hint"')
     && prompt.includes('后选择的效果先结算')
     && prompt.includes('确认前的实际结算顺序'), '同一时点触发排序必须同时显示发动与逆序结算序号，并在确认前展示实际结算顺序'],
-  [prompt.includes('placement-direction-hint')
-    && prompt.includes('从左到右是最终相对牌序')
+  [libraryOrder.includes('placement-direction-hint')
+    && libraryOrder.includes('左侧先抽')
+    && libraryOrder.includes('prompt-card-candidate__order')
     && prompt.includes('底部待其他牌抽完后')
-    && prompt.includes('其他牌抽完后依次抽到')
+    && prompt.includes('其他牌抽完后，从左到右依次抽到')
     && prompt.includes(':selection-order="index + 1"')
     && promptCardCandidate.includes('本组相对顺序第 ${props.selectionOrder} 张'), '牌库顶部和底部排序必须显示最终相对方向、分组顺序与确认前预览'],
   [prompt.includes("responsePassOnly(p) && p.data?.choiceMode === 'instant'")
@@ -835,11 +837,12 @@ const contracts = [
   [battleStackSource.includes('rows.value.slice(-1)') && battleStackSource.includes(':aria-expanded="expanded"')
     && gameActions.includes('me.playerIndex === game.you && me.nextLegionChargeMaxCost != null'),
   '结算先显示栈顶，临时冲锋条件只对自己可见'],
-  [prompt.replace(/\s/g, '').includes('.all-placement-row>:first-child{margin-inline-start:auto}')
-    && prompt.replace(/\s/g, '').includes('.all-placement-row>:last-child{margin-inline-end:auto}')
+  [libraryOrder.replace(/\s/g, '').includes('.all-placement-row>:first-child{margin-inline-start:auto}')
+    && libraryOrder.replace(/\s/g, '').includes('.all-placement-row>:last-child{margin-inline-end:auto}')
     && prompt.includes('reservePlacementDetailSpace') && prompt.includes('placement-detail-reserved')
-    && prompt.includes('@drop.stop.prevent="reorderAll(choice)"') && prompt.includes('@select="selectSwapChoice(choice)"'),
-  '共用整组排序行必须以首尾自动留白实现少牌居中及溢出首尾可达；悬停预留详情、拖拽和点击换序入口均不得丢失'],
+    && prompt.includes('@move="reorderAll"') && prompt.includes('@swap="selectSwapChoice"')
+    && libraryOrder.includes('@pointerup="finish"') && libraryOrder.includes('@pointercancel="clear"'),
+  '整组排序少牌居中，多牌可滚动，支持拖动和点选交换，分组放置保留详情'],
   [gamePage.includes('data-ui-contract="manual-game-over-exit"')
     && gamePage.includes("{{ tutorial?.lessonId === 'finale' && tutorial.status === 'completed' ? '完成教学' : tutorial ? '返回教学' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅' }}")
     && !gamePage.includes('点击返回后才离开本局')

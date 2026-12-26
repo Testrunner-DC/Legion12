@@ -84,7 +84,7 @@ function currentInteractionAnchor(step: string, facts: ResponseTutorialFacts): T
   const prompt = currentInteractionPrompt(step, facts)
   if (!prompt) return null
   return step === 'response-search-order'
-    ? { selector: `${promptSelector(prompt)} ${tutorialActionSelector('place-all-top')}`, label: '全部放回顶部', unavailable: '请恢复当前牌序面板。' }
+    ? { selector: `${promptSelector(prompt)} ${tutorialActionSelector('place-all-top')}`, label: '全部放回牌库顶', unavailable: '请恢复当前牌序面板。' }
     : { selector: promptChoice(prompt, facts.legionId!), label: '当前可选的聂隐娘', unavailable: '请恢复当前手牌选择面板。' }
 }
 
@@ -165,7 +165,7 @@ export function responseTutorialAction(step: string, facts: ResponseTutorialFact
     '这是本场练习的选择，并非总应放弃抵挡。', '伤害结算后再响应。', { selector: tutorialActionSelector('decline-defense'), label: '不抵挡', unavailable: '请恢复抵挡面板。' })
   if (step === 'response-position' && (!prompt || prompt.kind === 'slot')) return page('response-position-action', '选择前排空位', '推荐前排，点空格提交。',
     '效果给出的登场位置仍须合法。', '等待军团实际登场。', { selector: `${fieldSelector(facts.self.playerIndex, 0)}.available`, label: '合法前排', unavailable: '请恢复位置选择。', multiple: true })
-  if (step === 'response-search-order') return page('response-order-action', '安排返回牌库的顺序', '选择「全部放回顶部」。',
+  if (step === 'response-search-order') return page('response-order-action', '安排返回牌库的顺序', '选择「全部放回牌库顶」。',
     '其余牌不会凭空消失。', '返回后继续覆盖反击。', currentInteractionAnchor(step, facts))
   const id = step === 'response-search-cost' ? facts.discard?.instanceId
     : step === 'response-search-pick' || step === 'response-summon' ? facts.legionId

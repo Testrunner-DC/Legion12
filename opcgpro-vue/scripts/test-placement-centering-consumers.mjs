@@ -30,6 +30,7 @@ const fileSha256 = filename => sha256(fs.readFileSync(filename))
 const runGit = args => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } }).trim()
 const currentHead = runGit(['rev-parse', 'HEAD'])
 const promptOverlayPath = path.join(appRoot, 'src/l12/game/PromptOverlay.vue')
+const orderSource = fs.readFileSync(path.join(appRoot,'src/l12/game/LibraryOrder.vue'),'utf8')
 const promptOverlaySource = fs.readFileSync(promptOverlayPath, 'utf8')
 
 const productionIndexHtml = fs.readFileSync(path.join(appRoot, 'index.html'), 'utf8')
@@ -88,7 +89,7 @@ const viewports = [
   { id: 'portrait-390x844', width: 390, height: 844 },
 ]
 const placementModes = ['all-bottom', 'all-top-bottom']
-const expectedViewportMeta = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'
+const expectedViewportMeta = 'width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover'
 const cases = []
 const pageErrors = []
 const blockedExternalRequests = []
@@ -121,7 +122,7 @@ const rowGeometry = row => row.evaluate(element => {
 })
 const frameGeometry = page => page.evaluate(() => {
   const rect = selector => { const value = document.querySelector(selector)?.getBoundingClientRect(); return value ? { left: value.left, top: value.top, width: value.width, height: value.height } : null }
-  return { panel: rect('.prompt-choice-panel'), workspace: rect('.all-placement-workspace'), row: rect('.all-placement-row') }
+  return { panel: rect('.order-stage'), workspace: rect('.all-placement-workspace'), row: rect('.all-placement-row') }
 })
 const maxFrameDelta = (before, after) => Math.max(...Object.keys(before).flatMap(key => Object.keys(before[key] ?? {}).map(field => Math.abs((before[key]?.[field] ?? 0) - (after[key]?.[field] ?? 0)))))
 const framePartDelta = (before, after, key) => Math.max(...Object.keys(before[key] ?? {}).map(field => Math.abs((before[key]?.[field] ?? 0) - (after[key]?.[field] ?? 0))))
@@ -162,7 +163,7 @@ async function runShortCase(page, viewport, mode, baseUrl) {
     assert.equal(await page.evaluate(() => window.__sentCommands.length), 0, 'native swap must not submit early')
     await page.screenshot({ path: path.join(phaseRoot, `${id}.png`) })
     const destination = mode === 'all-top-bottom' ? 'top' : 'bottom'
-    const buttonName = destination === 'top' ? '全部放回顶部' : '全部放回底部'
+    const buttonName = destination === 'top' ? '全部放回牌库顶' : '放回牌库底'
     const confirm = page.locator('.prompt-action-footer').getByRole('button', { name: buttonName, exact: true })
     result.clicks.push({ step: `confirm-${destination}`, ...(await physicalCenterClick(page, confirm, `${id} ${buttonName}`)) })
     await page.waitForFunction(() => window.__sentCommands.length === 1)
@@ -276,10 +277,10 @@ const report = {
     fixture: 'real GamePage and PromptOverlay mounted in the production viewport document and landscape surface',
     placementModes, viewports, shortCardCount: 2, overflowCardCount: 12, centeredTolerancePx: 2, hoverFrameTolerancePx: 1,
     sourceLayoutMarkers: {
-      sharedWorkspace: promptOverlaySource.includes("placementMode === 'all-top-bottom' || placementMode === 'all-bottom'"),
-      sharedRow: promptOverlaySource.includes('class="prompt-card-strip all-placement-row"'),
-      allTopBottomConfirm: promptOverlaySource.includes("placementMode === 'all-top-bottom'"),
-      allBottomConfirm: promptOverlaySource.includes("placementMode === 'all-bottom'"),
+      sharedWorkspace: promptOverlaySource.includes("['all-top-bottom', 'all-bottom'].includes(placementMode.value)"),
+      sharedRow: orderSource.includes('class="all-placement-row"'),
+      allTopBottomConfirm: orderSource.includes('data-tutorial-action="place-all-top"'),
+      allBottomConfirm: orderSource.includes('data-tutorial-action="place-all-bottom"'),
     },
   },
   placementSourceEvidence,

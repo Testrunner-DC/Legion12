@@ -9,7 +9,7 @@ export type LogReadingPosition = {
   combats: number[]
   actions: number[]
 }
-const props = defineProps<{ resume?: LogReadingPosition; events: ActionEvent[]; you: number; names: string[]; neutralView?: boolean; firstPlayer?: number; pendingCombatId?: string }>()
+const props = defineProps<{ resume?: LogReadingPosition; events: ActionEvent[]; you: number; names: string[]; neutralView?: boolean; firstPlayer?: number; pendingCombatId?: string; isAlliedTurn?: (actor: number) => boolean }>()
 const emit = defineEmits<{ focus: [card: Card] }>()
 const list = ref<HTMLElement | null>(null)
 const content = ref<HTMLElement | null>(null)
@@ -28,6 +28,17 @@ function display(text: string) {
     .replace(/抽取\s*(\d+)\s*张牌(?![库])/g, '摸$1张')
     .replace(/[，、]\s*$/, '')
 }
+// A team turn belongs to the side. Individual actions keep their seat labels.
+const teamTurns = computed(() => {
+  if (!props.isAlliedTurn) return
+  const labels = new Map<number, string>()
+  for (const event of props.events) {
+    if (event.type !== 'turn-start' || event.playerIndex == null) continue
+    const allied = props.isAlliedTurn(event.playerIndex)
+    labels.set(event.sequence, props.neutralView ? (allied ? '下方' : '上方') : (allied ? '我方' : '对方'))
+  }
+  return labels
+})
 const projected = computed(() => projectLog(props.events, props.you, props.names, props.neutralView ?? false, props.firstPlayer, props.pendingCombatId))
 // Group the full event stream before windowing. Otherwise a combat or chain
 // whose opening event is outside the window would lose its details.
@@ -208,7 +219,7 @@ onBeforeUnmount(() => {
       <div ref="content" class="event-content">
       <template v-for="row in visible" :key="`${row.kind}:${row.sequence}`">
         <h4 v-if="row.kind === 'turn'" class="turn-divider" :data-event-sequence="row.sequence">
-          {{ row.round ? `第 ${row.round} 回合` : '回合开始' }} · {{ row.side }}回合
+          {{ row.round ? `第 ${row.round} 回合` : '回合开始' }} · {{ teamTurns?.get(row.sequence) ?? row.side }}回合
         </h4>
         <article v-else-if="row.kind === 'combat'" class="combat-summary" :data-event-sequence="row.sequence">
           <div class="combat-main">

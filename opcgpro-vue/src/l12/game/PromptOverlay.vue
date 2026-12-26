@@ -7,6 +7,8 @@ const mobileDock = useMobileBattleDock()
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Card, DisasterCardView, GameState, Prompt } from '../types'
 import { isHorizontalCardType } from '../cardPresentation'
+import NoTargetDock from './NoTargetDock.vue'
+import LibraryOrder from './LibraryOrder.vue'
 import DisasterDraft from './DisasterDraft.vue'
 import OpeningFaceoff from './OpeningFaceoff.vue'
 import { openingKey, openingIntroDurationMs, openingProgress } from '../openingChannel'
@@ -24,6 +26,7 @@ import { librarySelection } from './librarySearch'
 import TopCardReveal from './TopCardReveal.vue'
 import { decisionKey } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
+import PassiveWaitNotice from './PassiveWaitNotice.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
 import { openingDiceLayout } from './openingDiceLayout'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -133,6 +136,28 @@ function currentValidSelection(values = selected.value) {
 }
 const activeSelected = computed(() => currentValidSelection())
 const counterHost = computed(() => props.mobileLayout ? mobileDock?.context : props.dockHost)
+// Only shorten an explicit, forced no-target continuation. Optional declines,
+// zero legal response timers and prompts with another real option stay intact.
+const noTarget = computed(() => {
+  const p = prompt.value
+  if (!counterHost.value || !visible.value || props.readOnly || !p || p.playerIndex !== sandboxActorIndex.value
+    || !['option','active-target'].includes(p.kind) || p.minChoose !== 1 || p.maxChoose !== 1
+    || !p.validChoices.includes('mode:none') || p.validChoices.some(id => id !== 'mode:none' && id !== 'skip')
+    || p.autoClose || p.data?.placementMode) return
+  const text = p.choiceLabels?.['mode:none'] || p.data?.['mode:none'] || ''
+  if (!['没有合法目标，继续结算', '没有其他合法目标，继续结算', '没有费用为0的合法军团，继续结算'].includes(text)) return
+  const situation = p.presentation?.situation || p.text || ''
+  const troops = situation.match(/兵力不高于(\d+)/)?.[1]
+  const constraint = troops ? '敌方兵力≤' + troops : text.includes('费用为0') ? '敌方费用为 0' : ''
+  return {
+    constraint, payment:p.presentation?.paymentStatus === 'pending' ? '费用待支付' : p.presentation?.paymentStatus === 'paid' ? '费用已支付' : '',
+    source:p.data?.sourceName || p.presentation?.title || '效果结算',
+    cancelLabel:p.validChoices.includes('skip') ? (p.choiceLabels?.skip || p.data?.skip || '取消发动') : '',
+  }
+})
+function resolveNoTarget(id:'mode:none'|'skip') {
+  if (noTarget.value && !props.busy && !l12State.pendingAction) resolveChoice(id)
+}
 const counter = computed(() => {
   const p = prompt.value
   if (!counterHost.value || !visible.value || !p || props.readOnly || p.playerIndex !== sandboxActorIndex.value
@@ -167,7 +192,7 @@ watch(minimized, folded => {
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value || minimized.value) return
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.order-stage,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
     // the dialog only keeps Tab from escaping to the page behind it.
@@ -188,20 +213,20 @@ let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
   minimized.value = true
   await nextTick()
-  if (counter.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore')?.focus()
+  if (counter.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore,.no-target .resume')?.focus()
   else expandButton.value?.focus()
 }
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
-  if (counter.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold')?.focus()
+  if (counter.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold,.no-target header button')?.focus()
   document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold,.reveal-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
 watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () => {
   if (!visible.value || minimized.value || (!prompt.value && !isMulligan.value && !isDraft.value) || typeof document === 'undefined') return
   await nextTick()
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.order-stage,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
   if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
     panel.focus({ preventScroll: true })
 }, { immediate: true })
@@ -472,6 +497,7 @@ watch(responseTargetIds, ids => emit('responseTargetsChange', ids), { immediate:
 onBeforeUnmount(() => emit('responseTargetsChange', []))
 
 function sendAction(command: Record<string, unknown>, actingPlayerIndex = prompt.value?.playerIndex ?? sandboxActorIndex.value) {
+  if (props.busy) return
   if (l12State.gmEnabled) sandboxAction(actingPlayerIndex, command)
   else gameAction(command)
 }
@@ -972,8 +998,19 @@ const supplementalChoices = computed(() => currentChoices.value
   .filter(id => !primaryChoices.value.includes(id)))
 const isCardSelectionPrompt = computed(() => prompt.value?.data?.cardSelection === 'true')
 const placementMode = computed(() => prompt.value?.data?.placementMode ?? '')
+const orderModel = computed(() => {
+  const p = prompt.value
+  if (!p || !['all-top-bottom', 'all-bottom'].includes(placementMode.value)) return
+  const source = p.data?.sourceName || cardFor(p.sourceInstanceId || p.data?.sourceInstanceId || '')?.name
+    || props.game.effectStack?.find(item => item.sourceInstanceId === p.sourceInstanceId)?.sourceName
+  return {
+    source: source || p.presentation?.title || '牌库',
+    cards: placementOrder.value.map(id => ({ id, name:cardName(id), cardId:cardIdFor(id), image:imageFor(id),
+      horizontal:isHorizontalCardType(detailFor(id)?.cardType) })),
+  }
+})
 const reservePlacementDetailSpace = computed(() => !props.mobileLayout
-  && ['split-top-bottom', 'all-top-bottom', 'all-bottom'].includes(placementMode.value))
+  && placementMode.value === 'split-top-bottom')
 const reserveMulliganDetailSpace = computed(() => !props.mobileLayout && isMulliganPhase.value)
 const currentSelected = computed(() => isMulligan.value ? props.mulliganSelectedIds : ['split-top-bottom', 'all-top-bottom', 'all-bottom'].includes(placementMode.value) ? (placementSelected.value ? [placementSelected.value] : []) : activeSelected.value)
 const hasCardChoices = computed(() => displayCardIds.value.length > 0 || (!isEffectDecision.value
@@ -1171,6 +1208,7 @@ watch(() => props.dockHost, (host, _, cleanup) => {
 }, { immediate: true, flush: 'post' })
 onMounted(measurePromptDock)
 const minimizedTask = computed(() => {
+  if (orderModel.value) return '调整牌序'
   if (isDraft.value) return !prompt.value ? waitingText() : prompt.value.kind === 'disaster-reveal'
     ? '随机公开天灾' : (prompt.value.kind === 'disaster-ban' ? '禁用' : '选用') + ' · 已选 ' + activeSelected.value.length + '/' + prompt.value.maxChoose
   if (!prompt.value) return isMulligan.value
@@ -1193,7 +1231,7 @@ const minimizedMobileLabel = computed(() => {
   if (current.minChoose === 0) return `至多\n${current.maxChoose}项`
   return `选择\n${current.minChoose}-${current.maxChoose}项`
 })
-const minimizedButtonText = computed(() => topReveal.value
+const minimizedButtonText = computed(() => orderModel.value ? '继续排序' : topReveal.value
   ? '展开牌库顶' : graveSearch.value
   ? `展开墓地 · ${selectedActionChoices.value.length}/${prompt.value?.maxChoose}`
   : librarySearch.value
@@ -1314,15 +1352,18 @@ function confirmSplitPlacement() {
     topCardInstanceIds: [...placementTop.value], bottomCardInstanceIds: [...placementBottom.value],
   }), p.playerIndex)
 }
-function reorderAll(beforeId: string) {
-  const id = draggedChoice.value
-  if (!id || id === beforeId) return
-  placementOrder.value = placementOrder.value.filter(choice => choice !== id)
-  const index = placementOrder.value.indexOf(beforeId)
-  placementOrder.value.splice(index < 0 ? placementOrder.value.length : index, 0, id)
-  draggedChoice.value = null
+function reorderAll(id: string, target: string) {
+  const next = [...placementOrder.value]
+  const from = next.indexOf(id), to = next.indexOf(target)
+  if (from < 0 || to < 0 || from === to || props.busy || l12State.pendingAction) return
+  next.splice(from,1)
+  next.splice(to,0,id)
+  placementOrder.value = next
+  placementSelected.value = null
+  focusChoice(id)
 }
 function selectSwapChoice(id: string) {
+  if (props.busy || l12State.pendingAction || !placementOrder.value.includes(id)) return
   focusChoice(id)
   if (!placementSelected.value) { placementSelected.value = id; return }
   if (placementSelected.value === id) { placementSelected.value = null; return }
@@ -1337,7 +1378,10 @@ function selectSwapChoice(id: string) {
 }
 function confirmAllPlacement(destination: 'top' | 'bottom') {
   const p = prompt.value
-  if (!p || placementOrder.value.length !== p.validChoices.length) return
+  if (!p || !placementOrder.value.length || placementOrder.value.length !== p.validChoices.length
+    || new Set(placementOrder.value).size !== p.validChoices.length
+    || !placementOrder.value.every(id => p.validChoices.includes(id))
+    || (destination === 'top' && p.data.placementMode !== 'all-top-bottom')) return
   sendAction(withPromptBinding(p, {
     topCardInstanceIds: destination === 'top' ? [...placementOrder.value] : [],
     bottomCardInstanceIds: destination === 'bottom' ? [...placementOrder.value] : [],
@@ -1416,6 +1460,11 @@ function kindLabel() {
       <div v-if="initiativeResolutionMessage" class="initiative-resolution-message" role="status" aria-live="polite">{{ initiativeResolutionMessage }}</div>
     </Transition>
   </Teleport>
+  <Teleport v-if="noTarget && counterHost && prompt" :to="counterHost">
+    <NoTargetDock :key="decisionKey(prompt)" v-bind="noTarget" :mobile="!!mobileLayout"
+      :folded="minimized" @fold="minimizePrompt" @restore="expandPrompt"
+      :busy="busy || l12State.pendingAction" @choose="resolveNoTarget" />
+  </Teleport>
   <Teleport v-if="counter && counterHost && prompt" :to="counterHost">
     <CounterDock :key="decisionKey(prompt)" :model="counter" :prompt="prompt" :mobile="!!mobileLayout"
       :folded="minimized" :busy="busy || l12State.pendingAction" @fold="minimizePrompt" @restore="expandPrompt"
@@ -1423,11 +1472,16 @@ function kindLabel() {
   </Teleport>
   <Teleport :to="mobileLayout && minimized && mobileDock?.context && !passiveWaiting ? mobileDock.context : passiveWaiting && passiveWaitTarget ? passiveWaitTarget : landscapeTeleportTarget()">
     <Transition name="decision" @before-leave="retireDecision">
-    <div v-if="visible && !counter" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
+    <div v-if="visible && !counter && !noTarget" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'draft-open': isDraft && !minimized, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
-      <template v-if="isDraft || librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
+      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': orderModel || librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'draft-open': isDraft && !minimized, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      <template v-if="isDraft || orderModel || librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
+        <LibraryOrder v-if="orderModel && prompt" v-show="!minimized" :key="decisionKey(prompt)"
+          :cards="orderModel.cards" :source="orderModel.source" :bottom-only="placementMode === 'all-bottom'"
+          :busy="!!readOnly || busy || l12State.pendingAction || prompt.playerIndex !== sandboxActorIndex"
+          :selected="placementSelected" @minimize="minimizePrompt" @inspect="focusChoice"
+          @swap="selectSwapChoice" @move="reorderAll" @place="confirmAllPlacement" />
         <DisasterDraft v-if="isDraft" v-show="!minimized"
           :key="JSON.stringify([game.matchId, sandboxActorIndex, decisionKey(prompt), displayKind, waitingPrompt?.playerIndex, readOnly])"
           :game="game" :viewer="sandboxActorIndex" :kind="displayKind" :prompt="prompt" :selected="activeSelected"
@@ -1563,20 +1617,7 @@ function kindLabel() {
             :name="cardName(previewCardId)" :meta="cardMeta(previewCardId)" :horizontal="isHorizontalCardType(detailFor(previewCardId)?.cardType)"
             intent="detail" size="featured" @focus="focusChoice(previewCardId)" @select="focusChoice(previewCardId)"/>
         </div>
-        <div v-if="placementMode === 'all-top-bottom' || placementMode === 'all-bottom'" class="all-placement-workspace">
-          <strong class="placement-edge top-edge">左侧先抽到</strong>
-          <div v-horizontal-scroll-arrows="'卡牌排序'" class="prompt-card-strip all-placement-row">
-            <PromptCardCandidate v-for="(choice, index) in placementOrder" :key="choice"
-              :card-id="cardIdFor(choice)" :legacy-url="imageFor(choice)" :name="cardName(choice)" :meta="cardMeta(choice)"
-              :horizontal="isHorizontalCardType(detailFor(choice)?.cardType)" :selected="placementSelected === choice"
-              :selection-order="index + 1"
-              draggable="true" @dragstart="draggedChoice = choice" @dragover.prevent @drop.stop.prevent="reorderAll(choice)"
-              @focus="focusChoice(choice)" @select="selectSwapChoice(choice)"/>
-          </div>
-          <strong class="placement-edge bottom-edge">右侧后抽到</strong>
-          <p class="placement-direction-hint">从左到右是最终相对牌序。放回顶部时左侧最靠牌库顶；放回底部时须先抽完牌库中的其他牌，之后才从左侧依次抽到。</p>
-        </div>
-        <div v-else-if="placementMode === 'split-top-bottom'" class="placement-workspace">
+        <div v-if="placementMode === 'split-top-bottom'" class="placement-workspace">
           <section class="placement-destination top" @dragover.prevent @drop="dropPlacement('top')">
             <header><strong>放回顶部</strong><small>从左到右：左侧最靠顶，也最先抽到</small></header>
             <div v-horizontal-scroll-arrows="'牌库放置卡牌'" class="prompt-card-strip placement-row">
@@ -1688,15 +1729,6 @@ function kindLabel() {
               {{ l12State.pendingAction ? '处理中…' : '确认排列' }}
             </button>
           </template>
-          <template v-else-if="placementMode === 'all-top-bottom'">
-            <span class="order-final-preview">最终相对牌序（左侧先抽到）：{{ placementOrder.map(cardName).join(' → ') }}。再选择全部放回顶部或底部。</span>
-            <button data-tutorial-action="place-all-top" :disabled="l12State.pendingAction" @click="confirmAllPlacement('top')">全部放回顶部</button>
-            <button class="primary" :disabled="l12State.pendingAction" @click="confirmAllPlacement('bottom')">全部放回底部</button>
-          </template>
-          <template v-else-if="placementMode === 'all-bottom'">
-            <span class="order-final-preview">其他牌抽完后依次抽到：{{ placementOrder.map(cardName).join(' → ') }}。可依次点击两张牌交换位置。</span>
-            <button class="primary" :disabled="l12State.pendingAction" @click="confirmAllPlacement('bottom')">全部放回底部</button>
-          </template>
           <template v-else-if="prompt.data?.choiceMode === 'optional-add'">
             <span>选择后，将在下一步排列其余展示牌返回牌库底部的顺序</span>
             <button :disabled="l12State.pendingAction" @click="resolveChoice('skip')">不发动</button>
@@ -1760,11 +1792,14 @@ function kindLabel() {
             </button><p v-if="!group.entries.length">等待本阶段结果</p></div>
           </section>
         </div>
-        <small>{{ isMulliganPhase ? '调度' : waitingDefense ? '进攻结算' : '对方操作' }}</small>
-        <h2>{{ isMulliganPhase ? overlayTitle : waitingText() }}</h2>
-        <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
-          :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
-        <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
+        <PassiveWaitNotice v-if="passiveWaiting" :game="game" :title="waitingText()" :defense="waitingDefense" />
+        <template v-else>
+          <small>{{ isMulliganPhase ? '调度' : waitingDefense ? '进攻结算' : '对方操作' }}</small>
+          <h2>{{ isMulliganPhase ? overlayTitle : waitingText() }}</h2>
+          <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
+            :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
+          <i aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/>
+        </template>
       </section>
     </div>
     </Transition>
@@ -1821,7 +1856,7 @@ function kindLabel() {
   padding:0!important;background:radial-gradient(ellipse at center,#10282bd9,#03080ef5 78%)!important;
   backdrop-filter:blur(5px);
 }
-.l12-prompt-overlay.collection-overlay:not(.mobile-safe-overlay):has(.reveal-stage) {z-index:3150!important}
+.l12-prompt-overlay.collection-overlay:not(.mobile-safe-overlay):has(.reveal-stage,.order-stage) {z-index:3150!important}
 .collection-overlay.minimized .prompt-minimized-task {display:none}
 .collection-overlay.minimized .prompt-minimized-bar button {white-space:normal}
 </style>
@@ -2176,13 +2211,13 @@ function kindLabel() {
 :global(#l12-landscape-teleports .mobile-battle-dock__context) .l12-prompt-overlay.mobile-safe-overlay.minimized{max-height:min(100%,calc(var(--l12-viewport-height,100vh) - var(--l12-viewport-top,0px) - 8px))!important;overflow:auto!important}
 :global(#l12-landscape-teleports .mobile-battle-dock__context) .l12-prompt-overlay.mobile-safe-overlay.minimized .prompt-minimized-bar{max-width:100%}
 :global(#l12-landscape-teleports .mobile-battle-dock__context) .l12-prompt-overlay.mobile-safe-overlay.minimized .prompt-minimized-bar button{min-height:44px!important}
-.placement-direction-hint{grid-column:1/-1;margin:0;color:#d2dbd6;font-size:var(--l12-board-copy,13px);line-height:1.4;overflow-wrap:anywhere}
 .trigger-resolution-preview{margin:8px 3px;padding:8px 10px;border:1px solid #a58a46;background:#211c0e;color:#f7ead0;font-size:var(--l12-board-copy,13px);line-height:1.45}
 .trigger-resolution-preview ol{display:flex;flex-wrap:wrap;gap:4px 18px;margin:5px 0 0;padding-left:23px}
 .trigger-resolution-preview li{max-width:100%;overflow-wrap:anywhere}
 .prompt-action-footer>.order-final-preview{max-height:4.4em;overflow:auto;line-height:1.4;overflow-wrap:anywhere}
-.l12-prompt-overlay.passive-waiting{position:absolute!important;inset:0!important;box-sizing:border-box;width:var(--l12-passive-wait-width,220px)!important;height:var(--l12-passive-wait-height,128px)!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;padding:0!important;overflow:hidden;background:transparent!important;backdrop-filter:none;pointer-events:none}
-.l12-prompt-overlay.passive-waiting .waiting-panel{position:absolute!important;inset:0!important;box-sizing:border-box;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:13px 12px;overflow:hidden;border:1px solid rgba(113,215,223,.62);background:linear-gradient(135deg,rgba(13,22,23,.94),rgba(5,9,10,.9));box-shadow:inset 3px 0 #70d7df,0 7px 18px rgba(0,0,0,.48);pointer-events:none}.l12-prompt-overlay.passive-waiting .waiting-panel small{font-size:var(--l12-board-micro,9px)}.l12-prompt-overlay.passive-waiting .waiting-panel h2{margin:6px 0;font-size:max(16px,var(--l12-board-copy,13px));line-height:1.25}.l12-prompt-overlay.passive-waiting .waiting-panel i{width:5px;height:5px;margin:4px 3px 0}
+/* Release the fade layer after entry so the scaled board renders the text sharply. */
+.l12-prompt-overlay.passive-waiting{animation-fill-mode:backwards;position:relative!important;inset:auto!important;display:block!important;box-sizing:border-box;width:100%!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible;background:transparent!important;backdrop-filter:none;pointer-events:none}
+.l12-prompt-overlay.passive-waiting .waiting-panel{position:relative!important;inset:auto!important;display:block!important;box-sizing:border-box;width:100%!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible;border:0;background:transparent;box-shadow:none;pointer-events:none}
 /* 桌面卡效面板覆盖记录，保留记录的原始滚动位置。3100 是浮动详情层。 */
 .l12-prompt-overlay.dock-left {
   z-index:3101!important;

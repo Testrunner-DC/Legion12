@@ -9,6 +9,7 @@ import GameBoard from './game/GameBoard.vue'
 import VariantViewport from './game/VariantViewport.vue'
 import { sideOf, opposingSeat } from './variantAccess'
 import BattleResult from './game/BattleResult.vue'
+import BattleSessionDialog from './game/BattleSessionDialog.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
 import { runTarget } from './tutorial/g01Session'
@@ -395,10 +396,46 @@ const gmPlacement = ref<{
   cardType: string
   triggerEffects: boolean
 } | null>(null)
-function surrender() {
-  if (!game.value || game.value.phase === 'GameOver' || !window.confirm('确定要投降并结束本局对战吗？')) return
-  gameAction({ type: 'surrender' })
+type RouteDecision = 'leave' | 'surrender'
+const routeDecision = ref<RouteDecision | null>(null)
+const team = computed(() => game.value?.variant && l12State.teamFrame?.matchId === game.value.matchId
+  ? l12State.teamFrame : null)
+const surrenderDisabled = computed(() => l12State.pendingAction || l12State.leavingRoom
+  || l12State.status !== 'online' || !['idle', 'snapshot-acknowledged'].includes(l12State.recoveryPhase)
+  || team.value?.state.offerBy != null)
+const exitLabel = computed(() => tutorial.value || l12State.room?.tutorial ? '返回教学主线'
+  : l12State.room?.sandbox ? '返回测试沙盒' : l12State.room?.tournamentCode ? '返回赛事' : '返回大厅')
+const confirmation = computed(() => {
+  if (routeDecision.value === 'surrender') return team.value
+    ? { title: '发起投降？', detail: '需要队友同意', cancel: '继续对局', accept: '发起投降', danger: true }
+    : { title: '确定投降？', detail: '本局将判负', cancel: '继续对局', accept: '确认投降', danger: true }
+  if (routeDecision.value === 'leave') return l12State.spectating
+    ? { title: '结束观战？', detail: '本场比赛仍在进行', cancel: '继续观战', accept: exitLabel.value }
+    : { title: exitLabel.value + '？', detail: '对局仍在进行', cancel: '继续对局', accept: exitLabel.value }
+  return null
+})
+function requestExit() {
+  // Completed games, lessons and practice tools have their own navigation.
+  if (!game.value || game.value.phase === 'GameOver' || tutorial.value || tutorialTransition.value
+    || l12State.room?.tutorial || l12State.room?.sandbox) return returnToLobby()
+  routeDecision.value = 'leave'
 }
+function confirmRouteDecision() {
+  const action = routeDecision.value
+  routeDecision.value = null
+  if (!game.value || game.value.phase === 'GameOver') return
+  if (action === 'leave') return returnToLobby()
+  if (action === 'surrender' && !l12State.spectating && !sample.value && !surrenderDisabled.value)
+    gameAction({ type: 'surrender' })
+}
+// Do not apply a stale confirmation to a successor room, seat, offer or session.
+watch([() => game.value?.matchId, () => game.value?.you, () => game.value?.phase === 'GameOver',
+  () => l12State.connectionGeneration, () => l12State.room?.roomCode, () => l12State.spectating,
+  () => l12State.director, () => l12State.leavingRoom, exitLabel, () => team.value?.me,
+  () => team.value?.state.offerBy], () => { routeDecision.value = null }, { flush: 'sync' })
+watch(surrenderDisabled, disabled => {
+  if (disabled && routeDecision.value === 'surrender') routeDecision.value = null
+}, { flush: 'sync' })
 const practiceSnapshot = computed(() => {
   const account = platformState.account
   if (!authState.verified || !platformState.token || !account || account.disabled || account.deleted
@@ -470,9 +507,14 @@ async function retryGameLoad() {
       <button v-else-if="practice" class="balanced-copy-button" :aria-label="practice.label" @click="returnToLobby">
         <span class="route-label"><span>返回</span><span>{{ practice.origin === 'solo' ? '挑战' : practice.source === '快速入门' ? '入门' : practice.source }}</span></span>
       </button>
-      <button v-else class="balanced-copy-button" :aria-label="tutorial ? '返回教学主线' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅'" @click="returnToLobby"><span class="route-label" aria-hidden="true"><span>返回</span><span>{{ tutorial ? '教学' : l12State.room?.sandbox ? '沙盒' : '大厅' }}</span></span></button>
-      <button v-if="!sample && !l12State.spectating && game.phase !== 'GameOver'" class="surrender" @click="surrender">投降</button>
+      <button v-else-if="exitLabel === '返回赛事'" class="balanced-copy-button" :aria-label="exitLabel" @click="requestExit">
+        <span class="route-label" aria-hidden="true"><span>返回</span><span>赛事</span></span>
+      </button>
+      <button v-else class="balanced-copy-button" :aria-label="tutorial ? '返回教学主线' : l12State.room?.sandbox ? '返回测试沙盒' : '返回大厅'" @click="requestExit"><span class="route-label" aria-hidden="true"><span>返回</span><span>{{ tutorial ? '教学' : l12State.room?.sandbox ? '沙盒' : '大厅' }}</span></span></button>
+      <button v-if="!sample && !l12State.spectating && game.phase !== 'GameOver'" class="surrender"
+        :disabled="surrenderDisabled" @click="routeDecision = 'surrender'">投降</button>
     </div></BattleDockPortal>
+    <BattleSessionDialog v-if="confirmation" v-bind="confirmation" @cancel="routeDecision = null" @accept="confirmRouteDecision" />
     <VariantViewport :variant="!!game.variant">
       <GameBoard :key="game.matchId" :game="game" :read-only="l12State.spectating" :spectator-live-view="l12State.spectating" :referee-live-view="l12State.spectating && l12State.observerView === 'referee'" :gm-placement="gmPlacement" :gm-panel-open="gmPanelOpen"
         @gm-placement-resolved="gmPlacement = null" @settings="openBattleSettings"

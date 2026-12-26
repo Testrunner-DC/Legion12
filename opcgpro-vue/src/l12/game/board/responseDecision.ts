@@ -8,6 +8,10 @@ const timings: Record<string,string> = {
   'response-negate':'无效响应', reaction:'反击', 's2-reaction':'反击', disaster:'天灾效果',
 }
 
+export function publicResponseTiming(trigger: string) {
+  return Object.prototype.hasOwnProperty.call(timings, trigger) ? timings[trigger] : undefined
+}
+
 // Only route choices which can be matched in full to this recipient's projection.
 // The server, not the stack order, determines which effect a card can answer.
 export function responseDecision(game: GameState, p: Prompt, selected?: string) {
@@ -31,7 +35,7 @@ export function responseDecision(game: GameState, p: Prompt, selected?: string) 
   const layers = stack.flatMap((item,index) => {
     const id = item.stackItemId
     if (targeting && !ids.includes(id)) return []
-    const timing = Object.prototype.hasOwnProperty.call(timings,item.trigger) ? timings[item.trigger] : (/^[\u4e00-\u9fff]+$/.test(item.trigger) ? item.trigger : '效果')
+    const timing = publicResponseTiming(item.trigger) ?? (/^[\u4e00-\u9fff]+$/.test(item.trigger) ? item.trigger : '效果')
     const face = game.players.flatMap(owner => owner.field.flat())
       .find(c => c && !c.hidden && c.instanceId === item.sourceInstanceId && c.cardId === item.sourceCardId && canShowCardFace(c))
     return [{id, face, number:index+1, side:item.controller === p.playerIndex ? '我方' : '对方',

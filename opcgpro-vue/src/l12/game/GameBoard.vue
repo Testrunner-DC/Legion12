@@ -58,6 +58,7 @@ import PhaseTrack from './PhaseTrack.vue'
 import { battlePlayerConnection } from './battlePlayerConnection'
 import PlayerMat from './PlayerMat.vue'
 import PlayerTurnClock from './PlayerTurnClock.vue'
+import { providePassiveWaitClock } from './board/passiveWaitClock'
 import OperationDeadlineNotice from './OperationDeadlineNotice.vue'
 import BattlePlayerIdentity from './BattlePlayerIdentity.vue'
 import PhasePlayback from './PhasePlayback.vue'
@@ -176,6 +177,7 @@ watch(mobileRecordOpen, async open => {
     document.querySelector<HTMLElement>(mobileRecordMinimized.value ? '.mobile-record-restore' : '.mobile-record-trigger')?.focus()
 })
 const passiveWaitTarget = ref<HTMLElement | null>(null)
+const passiveWaitClock = providePassiveWaitClock()
 const mobileMoralePickerOpen = ref(false)
 const mobileMoralePickerMinimized = ref(false)
 const mobileMoraleReason = ref('')
@@ -1224,6 +1226,23 @@ const modalPresentationPaused = computed(() => Boolean(
   || Boolean(mobileTrialAbilityCard.value && !mobileTrialAbilityMinimized.value)
   || modalInspectorVisible.value,
 ))
+// The visible seat stays fixed even if a response transfers the controls.
+function isAlliedTurn(actor: number) { return playersShareTurn(actor, viewMe.value.playerIndex) }
+const mySideActive = computed(() => isAlliedTurn(props.game.activePlayer))
+const turnHandoff = computed(() => {
+  if (props.replayPlaybackSpeed != null) return
+  const { activePlayer, players, round, turnSerial } = props.game
+  const actor = players[activePlayer]
+  if (!actor) return
+  const side = props.readOnly ? 'neutral' : mySideActive.value ? 'mine' : 'opponent'
+  const label = props.readOnly ? actor.name || ('玩家 ' + (activePlayer + 1)) : mySideActive.value ? '我方' : '对方'
+  return { player: activePlayer, round, serial: turnSerial, faction: actor.faction, side, label } as const
+})
+const turnHandoffBlocked = computed(() => Boolean(
+  hasBlockingPrompt.value || props.game.pendingDefense || combatPresentationBusy.value
+  || (mobileLandscapeViewport.value && mobileInspectorOpen.value) || selectedId.value || props.game.winner != null
+  || ['Initiative', 'DisasterPreparation', 'Mulligan', 'GameOver', 'Defense'].includes(props.game.phase),
+))
 const passivePresentationPaused = computed(() => Boolean(
   publicReveal.value || diceReveal.value || hiddenRevealCard.value || modalPresentationPaused.value,
 ))
@@ -1785,15 +1804,15 @@ const mobileClockSeat = computed(() => {
 const mobileTurn = computed(() => {
   const { phase, activePlayer, you, prompts, waitingPrompt, pendingDefense, effectStack } = props.game
   if (!mobileLandscapeViewport.value || props.readOnly || ['Initiative','Mulligan','DisasterPreparation','GameOver'].includes(phase)) return null
-  const side = (seat: number) => seat === you ? '我方' : '对方'
+  const side = (seat: number) => seat === you ? '我方' : playersShareTurn(seat, you) ? '队友' : '对方'
   const promptSeat = prompts?.[0]?.playerIndex ?? waitingPrompt?.playerIndex
   const seat = promptSeat ?? (pendingDefense?.stage === 'DefenseChoice'
     ? otherSide(pendingDefense.attackerPlayer)
     : phase === 'Main' && !pendingDefense && !effectStack?.length ? activePlayer : undefined)
   return {
-    title: side(activePlayer) + '回合',
+    title: mySideActive.value ? '我方回合' : '对方回合',
     label: seat != null ? side(seat) + '操作' : pendingDefense ? combatStageLabel.value : '处理中',
-    state: seat == null ? 'neutral' : seat === you ? 'mine' : 'opponent',
+    state: seat == null ? 'neutral' : playersShareTurn(seat, you) ? 'mine' : 'opponent',
   }
 })
 const eligibleSupportIds = computed(() => {
@@ -2481,7 +2500,7 @@ function statusTexts(card: Card) {
 
 <template>
   <VariantBoardBar v-if="game.variant && variantWide" class="variant-stage-bar"
-    :game="game" :team="team" :seat="controlledPlayerIndex" :read-only="readOnly"
+    :game="game" :team="boardInteractionSuspended ? null : team" :seat="controlledPlayerIndex" :read-only="readOnly"
     :sandbox="variantSandbox" :can-act="((teamMain && !hasBlockingPrompt) || !!game.prompts?.some(p => p.playerIndex === game.you && p.kind === 'response')) && !boardInteractionSuspended && !l12State.pendingAction"
     @seat="switchSandboxSeat" @city="(cardInstanceId, ability) => freeCommand('activateAbility', { cardInstanceId, ability })"
     @operate="teamAction" @refresh="teamAction('refresh', team?.state.revision ?? 0)">
@@ -2490,15 +2509,16 @@ function statusTexts(card: Card) {
   <div class="board-viewport" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
-    <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
-      <div class="recovery-message" :class="{ syncing: l12State.recoveryPhase === 'snapshot-mismatch' }">
-        <p class="l12-waiting">{{ l12State.recoveryPhase === 'snapshot-mismatch' ? '正在同步对局' : '正在恢复连接' }}</p>
-        <small v-if="l12State.pendingAction">上次操作尚未确认，恢复后将核对结果。</small>
-        <small v-else-if="inlineInfoPrompt">之前的选择已失效，恢复后请重新选择。</small>
-        <small v-else>操作已暂停<span v-if="l12State.retryCount && l12State.recoveryPhase !== 'snapshot-mismatch'"> · 第 {{ l12State.retryCount }} 次重连</span></small>
-      </div>
-    </div>
     <Teleport :to="landscapeTeleportTarget()">
+      <div v-if="boardInteractionSuspended && game.phase !== 'GameOver'" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
+        <div class="recovery-message"
+          :class="{ syncing: l12State.recoveryPhase === 'snapshot-mismatch' || l12State.recoveryPhase === 'snapshot-received' || l12State.recoveryPhase === 'session-claimed' }">
+          <p><span class="recovery-spinner" aria-hidden="true"></span>{{ ['snapshot-mismatch', 'snapshot-received', 'session-claimed'].includes(l12State.recoveryPhase) ? '正在同步对局' : '正在恢复连接' }}</p>
+          <small v-if="l12State.pendingAction">上次操作尚未确认，恢复后将核对</small>
+          <small v-else-if="inlineInfoPrompt">之前的选择已失效，恢复后请重新选择。</small>
+          <small v-else>操作已暂停<span v-if="l12State.retryCount && !['snapshot-mismatch', 'snapshot-received', 'session-claimed'].includes(l12State.recoveryPhase)"> · 第 {{ l12State.retryCount }} 次重连</span></small>
+        </div>
+      </div>
       <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '展开卡牌详情' }}</button>
     </Teleport>
     <div v-bind="boardStageBindings">
@@ -2586,7 +2606,7 @@ function statusTexts(card: Card) {
 
         <section class="grand-panel phase-column" aria-label="回合阶段">
           <span class="phase-disaster-value" data-ui-contract="phase-disaster-value"><img src="/assets/l12/disaster-icon-source.png" alt="天灾值"/><b>{{ game.disasterValue }}</b></span>
-          <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="game.activePlayer === game.you ? 'my' : 'opponent'" />
+          <PhaseTrack vertical :phase="phasePlaybackPhase ?? game.phase" :round="game.round" :active-side="mySideActive ? 'my' : 'opponent'" />
         </section>
 
         <main class="board-center" :class="{ 'choosing-morale': mobileLandscapeViewport && showMoraleDecision, 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
@@ -2600,12 +2620,11 @@ function statusTexts(card: Card) {
             @select="selectHandFor(viewEnemy.playerIndex, $event)" @play="playFromHandFor(viewEnemy.playerIndex, $event)" @focus="focusCard = $event" />
           <HandArea :short-cards="shortCards" v-else class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" hidden :count="viewEnemy.handCount || 0" :player-index="viewEnemy.playerIndex" />
           <div class="board-status-lane opponent-status-lane" data-ui-contract="shared-external-clock-track">
-            <PlayerTurnClock class="board-player-clock opponent-player-clock" :player-index="viewEnemy.playerIndex" side="opponent"
+            <PlayerTurnClock class="board-player-clock opponent-player-clock" ref="passiveWaitClock" :player-index="viewEnemy.playerIndex" side="opponent"
               :active="game.activePlayer === viewEnemy.playerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
           </div>
           <div class="felt-board" data-l12-game-board data-ui-contract="persistent-board-safe-layout">
             <span class="presentation-zone-anchor" data-l12-zone="resolving" aria-hidden="true" />
-            <div ref="passiveWaitTarget" class="passive-wait-slot" data-ui-contract="passive-wait-slot" />
             <!-- Capture the previous physical faces before Vue patches either seat. -->
             <ZoneMovementPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId"
               :players="game.players" :prompts="game.prompts ?? []" :revision="game.revision"
@@ -2656,6 +2675,8 @@ function statusTexts(card: Card) {
             </div>
             <PhasePlayback :events="game.recentEvents ?? []" @phase-change="phasePlaybackPhase = $event" />
             <ActionPresentationLayer :events="game.recentEvents ?? []" :match-id="game.matchId" :player-names="boardPlayerNames"
+              :turn="turnHandoff" :turn-blocked="turnHandoffBlocked"
+              :synchronizing="synchronizingAuthoritySnapshot || boardInteractionSuspended"
               :paused="passivePresentationPaused" />
             <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
             <BoardTargetLine v-if="targetLineVisible && targetSource && lastTarget"
@@ -2830,7 +2851,10 @@ function statusTexts(card: Card) {
           </section></BattleDockPortal>
           <BattleStackBar v-if="!mobileLandscapeViewport && !activeCounter" :stack="game.effectStack ?? []" :names="logPlayerNames" :you="game.you" />
           <section ref="recordPanel" class="grand-panel log-panel record-log"><h3>对局记录</h3>
-            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+            <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" :key="logPerspective" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
+            <BattleDockPortal lane="context">
+              <div ref="passiveWaitTarget" class="passive-wait-slot" data-ui-contract="passive-wait-slot" />
+            </BattleDockPortal>
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2840,7 +2864,7 @@ function statusTexts(card: Card) {
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeCompactDrawers)" role="dialog" aria-modal="true" aria-label="对局记录">
           <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
-          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" @focus="focusCard = $event" />
+          <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="game.you" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
         </section>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && mobileRecordMinimized" class="mobile-record-restore" type="button" @click="mobileRecordOpen = true; mobileRecordMinimized = false">恢复对局记录</button></BattleDockPortal>
@@ -3110,7 +3134,7 @@ function statusTexts(card: Card) {
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
-      <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
+      <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="decisionLocked" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
@@ -3156,7 +3180,8 @@ function statusTexts(card: Card) {
   justify-self:center;
   align-items:stretch;
 }
-.passive-wait-slot{--l12-passive-wait-width:220px;--l12-passive-wait-height:128px;position:absolute;z-index:34;right:8px;top:50%;box-sizing:border-box;width:var(--l12-passive-wait-width);height:var(--l12-passive-wait-height);transform:translateY(-50%);pointer-events:none}
+.passive-wait-slot{position:relative;box-sizing:border-box;flex:none;min-width:0;width:100%;margin-top:auto;container:passive-wait / inline-size;pointer-events:none}
+.passive-wait-slot:not(:has(> .passive-waiting)){display:none!important}
 .presentation-zone-anchor{position:absolute;z-index:-1;left:50%;top:50%;width:72px;height:101px;transform:translate(-50%,-50%);visibility:hidden;pointer-events:none}
 .board-status-lane{position:relative;z-index:38;display:flex;box-sizing:border-box;height:auto;min-height:0;justify-content:flex-end;overflow:hidden;pointer-events:none}.board-player-clock{position:relative;right:auto;top:auto;bottom:auto;width:100%;max-width:var(--l12-clock-track-width);transform:none}.opponent-status-lane{grid-row:1;align-self:stretch;align-items:flex-end}.my-status-lane{grid-row:3;align-self:stretch;align-items:flex-start}.opponent-status-lane,.my-status-lane{order:0}
 .player-panel{display:grid;box-sizing:border-box;height:auto!important;min-height:0;flex:none;gap:8px;overflow:hidden!important}.player-panel :deep(.battle-player-identity){padding:2px}.player-panel :deep(.battle-player-identity__facts>div){grid-template-columns:64px minmax(0,1fr)}.player-panel :deep(.battle-player-identity__name>strong){font-size:max(14px,calc(var(--l12-board-copy,13px) - 1px))}.player-panel :deep(.battle-player-identity dd){font-size:calc(var(--l12-board-copy,13px) - 1px)}.player-panel :deep(.battle-player-identity .ranked-identity-badge){max-width:100%}.player-panel :deep(.battle-player-identity .ranked-identity-badge>span){min-width:0;overflow-wrap:anywhere;white-space:normal}
@@ -3347,7 +3372,7 @@ function statusTexts(card: Card) {
    move their pixels. Interaction is withdrawn from the layout only, so the
    authority lease bookkeeping and the pending-action retry contract are untouched. */
 .board-unavailable .stage-layout{pointer-events:none}
-.board-unavailable-veil{position:absolute;inset:0;z-index:960;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:not-allowed;background:rgba(8,7,13,.58);backdrop-filter:grayscale(1) saturate(.35);-webkit-backdrop-filter:grayscale(1) saturate(.35)}
+.board-unavailable-veil{position:fixed;inset:0;z-index:calc(var(--l12-battle-victory-layer,5050) - 1);pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:not-allowed;background:rgba(8,7,13,.58);backdrop-filter:grayscale(1) saturate(.35);-webkit-backdrop-filter:grayscale(1) saturate(.35)}
 .board-unavailable-veil p{margin:0;color:#f0e6d2;font-size:var(--l12-board-copy,15px);font-weight:900}
 .board-unavailable-veil small{color:rgba(240,230,210,.72);font-size:var(--l12-board-meta,12px)}
 
@@ -3401,17 +3426,33 @@ function statusTexts(card: Card) {
 .right-rail .record-log { background:linear-gradient(180deg,#0d171cdc,#080e12bd) }
 .right-rail .record-log > h3 { border:0; color:#c7d8db; letter-spacing:.08em }
 .board-unavailable-veil .recovery-message {
-  width:min(316px,86%);padding:16px 0;text-align:center;
-  background:linear-gradient(150deg,#142833f7,#08151cf7);
-  box-shadow:inset 0 2px #d7b574,0 10px 30px #0005;
+  --recovery-accent:#f1d195;
+  width:100%;padding:clamp(18px,5vmin,48px) 0;text-align:center;
+  background:linear-gradient(90deg,transparent,#0b1519fa 24% 76%,transparent)
 }
-.board-unavailable-veil .recovery-message.syncing { box-shadow:inset 0 2px #68cbc6,0 10px 30px #0005 }
-.board-unavailable-veil .recovery-message.syncing p { color:#a7efea }
-.board-unavailable-veil .recovery-message.syncing p::before {
-  background:linear-gradient(#eaffff,#5cbdb9);
+.board-unavailable-veil .recovery-message.syncing{--recovery-accent:#8ee4dc}
+.board-unavailable-veil .recovery-message p{
+  display:flex;align-items:center;justify-content:center;gap:.55em;line-height:1.4;
+  font-size:clamp(23px,4.3vmin,42px);color:#f7f6ef
 }
-.board-unavailable-veil .recovery-message p { font-size:18px; color:#f5d693 }
-.board-unavailable-veil .recovery-message small { display:block;margin-top:5px;font-size:13px;color:#d0dcdd }
+.board-unavailable-veil .recovery-message small{
+  display:block;margin-top:.6em;font-size:clamp(13px,2vmin,20px);color:#d0dcdd
+}
+.recovery-spinner {
+  display:grid;place-items:center;position:relative;width:1.16em;height:1.16em;
+  border:2px solid #73d6cd44;border-inline-color:var(--recovery-accent);border-radius:50%
+}
+.recovery-spinner::before{
+  content:'';position:absolute;inset:15%;border:1px solid #7bccbf69;border-top-color:#f2d295;border-radius:50%
+}
+.recovery-spinner::after{
+  content:'';width:.26em;height:.26em;transform:rotate(45deg);background:#8ee4dc;box-shadow:0 0 10px #84dace
+}
+@keyframes battle-recovery-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-l12-animation="off"]) .recovery-spinner{animation:battle-recovery-spin calc(2s * var(--l12-animation-scale,1)) linear infinite}
+  html:not([data-l12-animation="off"]) .recovery-spinner::before{animation:battle-recovery-spin calc(1.4s * var(--l12-animation-scale,1)) linear reverse infinite}
+}
 .card-inspector :deep(.archive-tags span) { border:0;background:none;padding-inline:0;margin-right:6px;color:#9dc6c7 }
 .card-inspector :deep(.card-detail-copy dl) { border-inline:0 }
 .card-inspector :deep(.card-detail-copy :is(dt,dd)) { border-inline:0;text-align:left;background:none }

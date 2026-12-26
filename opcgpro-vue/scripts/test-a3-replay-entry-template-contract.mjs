@@ -208,8 +208,8 @@ reject('inspector handle wrong handler', 'boardInspectorHandle', changed('gameBo
 reject('inspector handle wrong model', 'boardInspectorHandle', changed('gameBoard',
   ':aria-expanded="mobileInspectorOpen"', ':aria-expanded="mobileRecordOpen"'))
 reject('inspector handle hidden host', 'boardInspectorHandle', changed('gameBoard',
-  '<Teleport :to="landscapeTeleportTarget()">\n      <button v-if="mobileLandscapeViewport"',
-  '<Teleport v-show="false" :to="landscapeTeleportTarget()">\n      <button v-if="mobileLandscapeViewport"'))
+  '<Teleport :to="landscapeTeleportTarget()">\n      <div v-if="boardInteractionSuspended',
+  '<Teleport v-show="false" :to="landscapeTeleportTarget()">\n      <div v-if="boardInteractionSuspended'))
 reject('duplicate inspector handle entry', 'boardInspectorHandle', changed('gameBoard',
   '<button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global"',
   '<button v-if="mobileLandscapeViewport" class="mobile-card-inspector-handle mobile-card-inspector-handle-global">借位</button><button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global"'))

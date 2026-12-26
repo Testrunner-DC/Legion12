@@ -46,6 +46,16 @@ function formatClock(value: number) {
   const seconds = Math.max(0, Math.ceil(value / 1000))
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
 }
+// A passive notice in the log can read this seat's current operation time
+// without another timer or a per-second update of the entire board.
+function operationFor(seat: number) {
+  const snapshot = props.rankedClock
+  const view = clock.value
+  if (seat !== props.playerIndex || !snapshot || snapshot.paused || snapshot.operationLimitMs <= 0
+    || !view?.acting || !view.connected || view.preparation) return
+  return formatClock(view.operation)
+}
+defineExpose({ operationFor })
 </script>
 
 <template>

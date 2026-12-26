@@ -15,15 +15,17 @@ const browserVerify = read('scripts/verify-waiting-master-layout-20261024.mjs')
 
 assert.match(board, /const passiveWaitTarget = ref<HTMLElement \| null>\(null\)/,
   'the board must own the passive-wait anchor')
-assert.match(board, /ref="passiveWaitTarget" class="passive-wait-slot"/,
-  'the passive-wait anchor must live inside the felt board')
+assert.match(board, /<section ref="recordPanel"[^>]+>\s*<h3>对局记录<\/h3>\s*<BattleEventLog [^\n]+\/>\s*<BattleDockPortal lane="context">\s*<div ref="passiveWaitTarget" class="passive-wait-slot"/,
+  'the passive-wait anchor must follow the desktop log and use the mobile context lane')
 assert.match(board, /:passive-wait-target="passiveWaitTarget"/,
   'PromptOverlay must receive the board-local passive-wait anchor')
-assert.match(board, /\.passive-wait-slot\{[^}]*right:8px;[^}]*top:50%;[^}]*pointer-events:none/,
-  'the passive-wait anchor must occupy the right centre safe gap without taking input')
+assert.match(board, /\.passive-wait-slot\{[^}]*flex:none;[^}]*container:passive-wait \/ inline-size;[^}]*pointer-events:none/,
+  'the passive-wait anchor must size to its lane without taking input')
 
 assert.match(overlay, /passiveWaitTarget\?: HTMLElement \| null/,
   'PromptOverlay must accept the board-local passive-wait target')
+assert.match(overlay, /<PassiveWaitNotice v-if="passiveWaiting" :game="game" :title="waitingText\(\)"/,
+  'keep the authoritative waiting summary in the read-only notice')
 assert.match(overlay, /const passiveWaiting = computed\(/,
   'pure waiting must be classified separately from actionable prompts')
 assert.match(overlay, /!prompt\.value[^\n]*!isDisasterPreparation\.value[^\n]*!isMulliganPhase\.value/,
