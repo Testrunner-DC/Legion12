@@ -79,6 +79,7 @@ check(()=>assert.throws(()=>rebaseFrozenWorkloadSource(original,normalUrl,{mode:
 const attributes=fs.readFileSync(path.join(process.env.L12_QA_SOURCE_REPO||REPO,'.gitattributes'),'utf8')
 check(()=>assert.ok(attributes.split(/\r?\n/).includes('/ops/qa/workload/** -text')))
 const manifest=JSON.parse(fs.readFileSync(path.join(REPO,'ops/qa/toolchain-sources.json')))
+check(()=>assert.ok(manifest.sources.includes('opcgpro-vue/scripts/pressure-client-source.mjs')))
 check(()=>{assert.equal(manifest.legacyExecutableInputs.length,0);assert.equal(manifest.completeLegacyCodeClosure,true)
  for(const row of OWNED_WORKLOAD_SOURCES){assert.ok(manifest.sources.includes(row.path))
   assert.ok(manifest.immutableEvidenceInputs.some(item=>item.path===row.originalPath&&item.sha256===row.originalSha256&&!Object.hasOwn(item,'execution')))}})
@@ -87,7 +88,19 @@ check(()=>{assert.equal(manifest.legacyExecutableInputs.length,0);assert.equal(m
 // including R6's top-level ledger/selector/TypeScript hashes. Deny historical
 // executable files and all transport/process starts. This is deliberately not
 // an online workload, credentials check or application build.
+// Only this candidate's registered pressure client is a generated import.
+function boundPressureClient(name,repo) {
+ const root=repo.replaceAll('\\','/')
+ return /\/frontend-work-[^/]+$/.test(root)&&name===root+'/opcgpro-vue/scripts/pressure-client-source.mjs'
+}
+const candidateRoot='D:/fixtures/artifacts/frontend-work-candidate'
+const clientLeaf='/opcgpro-vue/scripts/pressure-client-source.mjs'
+check(()=>assert.equal(boundPressureClient(candidateRoot+clientLeaf,candidateRoot),true))
+for(const other of [candidateRoot+'-other'+clientLeaf,candidateRoot+clientLeaf+'.bak',candidateRoot+'/external'+clientLeaf,'D:/artifacts/old'+clientLeaf])
+ check(()=>assert.equal(boundPressureClient(other,candidateRoot),false))
+check(()=>assert.equal(boundPressureClient('D:/artifacts/old'+clientLeaf,'D:/artifacts/old'),false))
 const childProgram=String.raw`
+${boundPressureClient.toString()}
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -106,7 +119,7 @@ const deny=value=>{let name=value instanceof URL?fileURLToPath(value):String(val
  const isGeneratedCandidateSource = /\/frontend-work-[^/]+\/(?:opcgpro-vue\/)?ops\/qa\/workload(?:\/|$)/.test(name)
  const isGeneratedSourceTest = /\/source-test-[0-9a-f-]{36}\/(?:normal-prepared|normal-executable|local)\.mjs$/.test(name)
  const isGeneratedSupportSource = /\/frontend-work-[^/]+\/(?:opcgpro-vue\/)?(?:scripts\/(?:lib\/l12-pressure-checkpoint|ws-burst-observer|testrun-pressure-protocol|local-pressure-protocol|testrun-pressure-execution|local-pressure-wire-cost|property-frame-source-module|owned-workload-sources)\.mjs|ops\/qa\/ledger\/account-ledger-client-r2\.mjs)$/.test(name)
- if((name.includes('/artifacts/')&&/\.(mjs|ps1|py)$/.test(name)&&!isGeneratedCandidateSource&&!isGeneratedSourceTest&&!isGeneratedSupportSource)||name.includes('/ledger-r5/')){
+ if((name.includes('/artifacts/')&&/\.(mjs|ps1|py)$/.test(name)&&!isGeneratedCandidateSource&&!isGeneratedSourceTest&&!isGeneratedSupportSource&&!boundPressureClient(name,repo))||name.includes('/ledger-r5/')){
   legacyReads++;throw new Error('LEGACY_EXECUTABLE_READ_FORBIDDEN')}
  if(name.includes('/.ssh/')||name.endsWith('.dpapi'))throw new Error('PRIVATE_INPUT_READ_FORBIDDEN')
  sourceReads++

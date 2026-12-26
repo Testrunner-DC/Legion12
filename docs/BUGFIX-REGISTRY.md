@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## RELEASE-20261227-OWNED-CLIENT｜正式发布误判当前候选的压测依赖
+
+- 状态：本地和正式发布隔离目录复现后修复，完整发布另验。
+- 现象：70932d08 构建时 test-owned-workload-sources.mjs 报 LEGACY_EXECUTABLE_READ_FORBIDDEN，未切换。
+- 根因：独立导入检查未识别工具清单已登记的 pressure-client-source.mjs。本地源码不在 artifacts 下，普通验证没有走到该条件。
+- 同型扫描：复核本地和测试环境的协议模块、ops/qa/toolchain-sources.json、隔离复制及三个新进程导入分支。
+- 改动：仅接受当前隔离候选下精确的 opcgpro-vue/scripts/pressure-client-source.mjs 路径，另验来源清单。保持外部脚本、历史证据和网络调用禁用。
+- 回归：校验当前候选、相邻候选、历史目录、额外子目录、错误后缀与非候选根。
+- 验证：原出错隔离目录及本地各通过 95 项，三个实际导入均无历史代码读取、网络调用或子进程。见 artifacts/prod-1227-x135。
+- 回滚：回退该测试文件，维持来源校验，异常时中止发布。
+
 ## STORE-20261227-BUILD-STAMP｜独立构建刚登记后复核结果不一致
 
 - 状态：本机新建输出通过，旧登记保持原样。
