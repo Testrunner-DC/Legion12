@@ -1077,6 +1077,11 @@ export function connect(): Promise<void> {
       }
       else if (message.type === 'resourceVersions') {
         const epoch = String(message.epoch || '')
+        // The policy frame precedes resourceVersions in the authenticated
+        // handshake. Require its epoch and a raw numeric zero. Missing, reset,
+        // null and coerced versions never authorize coalescing.
+        const zeroIntegrityBaseline = typeof message.epoch === 'string' && !!epoch
+          && epoch === l12State.resourceEpoch && message.revisions?.rankedIntegrity === 0
         if (epoch && epoch !== l12State.resourceEpoch) {
           l12State.resourceEpoch = epoch
           l12State.resourceRevisions = {}
@@ -1084,7 +1089,10 @@ export function connect(): Promise<void> {
         }
         for (const [resource, revision] of Object.entries(message.revisions || {}))
           l12State.resourceRevisions[resource] = Number(revision || 0)
-        resourceNames.forEach(resource => dispatchResourceChange(resource, { fullSync: true }))
+        resourceNames.forEach(resource => dispatchResourceChange(resource,
+          resource === 'rankedIntegrity' && zeroIntegrityBaseline
+            ? { fullSync: true, integrityBaselineEpoch: epoch }
+            : { fullSync: true }))
       }
       else if (message.type === 'resourceChanged') {
         const resource = String(message.resource || '')

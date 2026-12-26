@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { l12State } from '../net'
 import { platformState } from '../platform'
 import { integrityApi, integrityLabel, type IntegrityNotification } from '../rankedIntegrity'
 import RankedAppealForm from './RankedAppealForm.vue'
@@ -10,25 +11,45 @@ const route = useRoute()
 const items = ref<IntegrityNotification[]>([])
 const current = computed(() => items.value[0])
 const busy = ref(false); const error = ref(''); const appealing = ref(false)
-let generation = 0; let reading = false; let dirty = false
+let generation = 0
+let reading: { socket: WebSocket | null; baseline: string; dirty: boolean } | null = null
+let resumePending = false
+
 async function refresh() {
   const account = platformState.account?.id
-  if (!account || platformState.account?.mustChangePassword || platformState.account?.mustChangeUsername || busy.value || document.hidden) return
-  if (reading) { dirty = true; return }
-  const version = generation; reading = true
-  dirty = false
+  if (!account || !platformState.token || platformState.account?.mustChangePassword || platformState.account?.mustChangeUsername || busy.value) return
+  if (document.hidden) { resumePending = true; return }
+  resumePending = false
+  if (reading) { reading.dirty = true; return }
+  // Only an in-flight initial read can cover a first, unchanged socket baseline.
+  // Never reuse a finished response or carry a read over a reconnect.
+  const socket = l12State.status === 'connecting' && !l12State.connectionGeneration && !l12State.resourceEpoch
+    ? l12State.socket : null
+  const read = { socket, baseline: '', dirty: false }
+  reading = read
+  let empty = false
   try {
     const page = await integrityApi.notifications(undefined, true)
-    if (version === generation && account === platformState.account?.id) items.value = page.items
+    if (reading === read && Array.isArray(page.items)) {
+      items.value = page.items
+      empty = !page.items.length
+    }
   } catch { /* Preserve unacknowledged notice on transient failures. */ }
   finally {
-    reading = false
-    if (dirty && version === generation && account === platformState.account?.id && !document.hidden) void refresh()
+    if (reading === read) {
+      reading = null
+      // Acknowledgements do not advance the revision. Reconcile nonempty
+      // replies, failures, later invalidations and any change in ownership.
+      if (read.dirty || (read.baseline && (!empty || read.socket !== l12State.socket
+        || read.socket?.readyState !== WebSocket.OPEN || l12State.accountId !== account
+        || l12State.resourceEpoch !== read.baseline || l12State.resourceRevisions.rankedIntegrity !== 0))) void refresh()
+    }
   }
 }
 async function acknowledge() {
   const item = current.value; const account = platformState.account?.id; const version = generation
   if (!item || busy.value) return
+  reading = null
   busy.value = true; error.value = ''
   try {
     await integrityApi.acknowledge(item.id)
@@ -36,13 +57,47 @@ async function acknowledge() {
     items.value = items.value.filter(row => row.id !== item.id); appealing.value = false
     window.dispatchEvent(new Event('l12-integrity-changed'))
   } catch (cause) { if (version === generation) error.value = cause instanceof Error ? cause.message : '确认失败，请重试' }
-  finally { busy.value = false; void refresh() }
+  finally { if (version === generation) { busy.value = false; void refresh() } }
 }
-watch(() => platformState.account?.id, () => { generation++; items.value = []; error.value = ''; appealing.value = false; void refresh() })
+function retire() {
+  generation++
+  reading = null
+  resumePending = false
+  items.value = []
+  busy.value = false
+  error.value = ''
+  appealing.value = false
+}
+watch([() => platformState.account?.id, () => platformState.token,
+  () => platformState.account?.mustChangePassword, () => platformState.account?.mustChangeUsername], () => {
+  retire()
+  const owner = generation
+  // Account and token are assigned separately in the same synchronous login.
+  void nextTick(() => { if (generation === owner) void refresh() })
+}, { flush: 'sync' })
 watch(() => current.value?.id, () => { appealing.value = false })
-function changed() { void refresh() }
-onMounted(() => { void refresh(); window.addEventListener('l12-resource-rankedIntegrity', changed); window.addEventListener('l12-integrity-changed', changed) })
-onBeforeUnmount(() => { generation++; window.removeEventListener('l12-resource-rankedIntegrity', changed); window.removeEventListener('l12-integrity-changed', changed) })
+function changed(event: Event) {
+  const baseline = (event as CustomEvent).detail?.integrityBaselineEpoch
+  if (reading?.socket && reading.socket === l12State.socket && !reading.baseline
+    && baseline && baseline === l12State.resourceEpoch && l12State.accountId === platformState.account?.id) {
+    reading.baseline = baseline
+    return
+  }
+  void refresh()
+}
+function visibility() { if (resumePending && !document.hidden) void refresh() }
+onMounted(() => {
+  void refresh()
+  window.addEventListener('l12-resource-rankedIntegrity', changed)
+  window.addEventListener('l12-integrity-changed', changed)
+  document.addEventListener('visibilitychange', visibility)
+})
+onBeforeUnmount(() => {
+  retire()
+  window.removeEventListener('l12-resource-rankedIntegrity', changed)
+  window.removeEventListener('l12-integrity-changed', changed)
+  document.removeEventListener('visibilitychange', visibility)
+})
 </script>
 <template>
   <Teleport :to="notificationTarget()"><section v-if="current" class="integrity-notice" :class="{ 'ui-state-scope': usesSiteUiStates(route.meta) }" role="dialog" aria-modal="false" aria-labelledby="integrity-notice-title" data-ui-contract="ranked-integrity-result-notice">

@@ -15,6 +15,34 @@ import {platformState,authState} from '/src/l12/platform.ts';import {l12State} f
 platformState.account={id:'qa-owner',username:'对方测试长昵称十二军团',role:'admin',permissions:['admin.audit.read','admin.match-governance.write']};platformState.token='fixture-only';authState.verified=true;
 l12State.endpoint=location.origin.replace('http','ws')+'/ws';window.qaAccount=(id)=>platformState.account={id,username:id,role:'player',permissions:[]};
 const mode=new URLSearchParams(location.search).get('mode');const router=createRouter({history:createMemoryHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});
+if (mode === 'readCases') {
+  const { integrityApi } = await import('/src/l12/rankedIntegrity.ts')
+  const reads = []
+  integrityApi.notifications = () => new Promise((resolve, reject) => reads.push({ resolve, reject }))
+  function start() {
+    l12State.socket = { readyState: WebSocket.OPEN }
+    l12State.status = 'connecting'
+    l12State.connectionGeneration = 0
+    l12State.resourceEpoch = ''
+    l12State.resourceRevisions = {}
+  }
+  start()
+  integrityApi.acknowledge = () => new Promise(resolve => { window.qaIntegrity.completeAck = resolve })
+  window.qaIntegrity = {
+    changeEpoch() { l12State.resourceEpoch = 'new-process' },
+    reads,
+    renew(token) { start(); platformState.token = token },
+    sync(revision = 0, epoch = 'first') {
+      l12State.accountId = platformState.account.id
+      l12State.resourceEpoch = epoch
+      l12State.resourceRevisions.rankedIntegrity = revision
+      window.dispatchEvent(new CustomEvent('l12-resource-rankedIntegrity', {
+        detail: { fullSync: true, integrityBaselineEpoch: revision === 0 ? epoch : undefined },
+      }))
+    },
+    reconnect() { start(); this.sync() },
+  }
+}
 createApp({render:()=>h(mode==='admin'?Admin:mode==='history'?History:Notice)}).use(router).mount('#app');`
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'integrity-test-fixture', resolveId(id) { if (id === '/__integrity__.js') return id }, load(id) { if (id === '/__integrity__.js') return entry }, configureServer(s) { s.middlewares.use((req, res, next) => { if (req.url?.startsWith('/__integrity__?')) { res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/__integrity__.js"></script>'); return } next() }) } }] })
 const effect = { accountId: 'qa-owner', username: '对方测试长昵称十二军团', scoreDelta: -240, restrictionUntil: '2026-09-24T02:00:00+08:00', rewardOutcome: '撤销已确认违规对局的收益' }
@@ -41,6 +69,48 @@ try {
     return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) })
   })
   const base = `http://127.0.0.1:${server.httpServer.address().port}/__integrity__?mode=`
+  await page.goto(base + 'readCases')
+  await page.waitForFunction(() => window.qaIntegrity?.reads.length === 1)
+  const observed = await page.evaluate(async () => {
+    const qa = window.qaIntegrity
+    const counts = []
+    const tick = async () => { await new Promise(resolve => setTimeout(resolve, 0)); counts.push(qa.reads.length) }
+    const empty = i => qa.reads[i].resolve({ items: [] })
+    qa.sync(); empty(0); await tick() // unchanged, concurrent, empty
+    qa.sync(); await tick() // completed replies are never cached
+    qa.renew('second'); await tick() // same account, new credential while old request pending
+    qa.reads[1].resolve({ items: [{ id: 'retired', reason: 'retired' }] }); await tick()
+    if (document.querySelector('.integrity-notice')) throw Error('late reply crossed credential rotation')
+    qa.sync(); qa.reads[2].reject(Error('offline')); await tick() // retry the coalesced signal
+    qa.renew('third'); await tick()
+    qa.sync(2); empty(4); await tick() // positive revision must reread
+    qa.renew('fourth'); await tick()
+    qa.reconnect(); empty(6); await tick() // revised socket ownership
+    qa.renew('fifth'); await tick()
+    qa.sync(); qa.reads[8].resolve({ items: [{ id: 'live', reason: 'live' }] }); await tick()
+    if (!document.querySelector('.integrity-notice')) throw Error('nonempty notice delayed')
+    window.qaAccount('other'); await tick()
+    if (document.querySelector('.integrity-notice')) throw Error('previous notice leaked')
+    qa.reads[9].resolve({ items: [{ id: 'retired', reason: 'retired' }] }); await tick()
+    if (document.querySelector('.integrity-notice')) throw Error('late reply crossed accounts')
+    qa.sync(); window.dispatchEvent(new Event('l12-integrity-changed')); empty(10); await tick()
+    empty(11); await tick()
+    let hidden = true
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    window.dispatchEvent(new Event('l12-integrity-changed')); await tick()
+    hidden = false; document.dispatchEvent(new Event('visibilitychange')); await tick()
+    qa.reads[12].resolve({ items: [{ id: 'ack', reason: 'ack' }] }); await tick()
+    document.querySelector('.integrity-notice footer button').click()
+    if (!qa.completeAck) throw Error('ack did not start')
+    qa.renew('sixth'); await tick()
+    qa.completeAck(); await tick()
+    empty(13); await tick() // late ack must not invalidate the next session
+    qa.renew('seventh'); await tick()
+    qa.sync(); qa.changeEpoch(); empty(14); await tick()
+    return counts
+  })
+  assert.deepEqual(observed, [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 16])
+  console.log('Integrity reads passed: overlap, completed read, failure, revision, reconnect, notice, identity, invalidation, visibility, late ack and epoch')
   await page.goto(base + 'admin'); await page.getByText('选择此局', { exact: true }).click()
   assert.equal(requests.filter(r => /\/(decisions|appeals)$/.test(r.path)).length,0)
   await page.getByRole('button', {name:'处罚与处置记录'}).click()

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-integrity-first-sync",
+  "date": "2026-12-27",
+  "audience": "internal",
+  "reason": "仅当首次连接的排位处理通知同步基线与仍在读取的空列表相符时合并请求。切号和令牌更换后不等待上个会话的结果，保留通知失效和异常复核。",
+  "paths": [
+    "opcgpro-vue/src/l12/net.ts",
+    "opcgpro-vue/src/l12/site/RankedIntegrityNotice.vue"
+  ]
+}
