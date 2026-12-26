@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-session-disaster-icons",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "减少开局时的天灾图加载量",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "进入对局时，本局天灾的小图加载量更少，查看详情时仍显示完整卡面。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/specialAssets.ts"
+      ]
+    }
+  ]
+}

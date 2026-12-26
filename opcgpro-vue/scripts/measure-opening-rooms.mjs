@@ -2,7 +2,7 @@
 // testrun build. No traffic to a deployed service, no injected game state.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -22,6 +22,11 @@ assert.equal(tokens.length, 2)
 const origin = endpoint.replace(/^ws:/, 'http:').slice(0,-3)
 const reports = [{},{}]
 const cardRoot = env.L12_OPENING_CARD_ROOT && realpathSync(env.L12_OPENING_CARD_ROOT)
+// Older builds used a root mount, current builds use /testrun/card-assets/.
+// Normalize only this path prefix. The origin and realpath guards still apply.
+function cardPath(pathname) {
+  return pathname.replace(/^\/testrun(?=\/card-assets\/)/, '')
+}
 const media = []
 const hit = []
 // Count outstanding static responses at the local interception layer. This
@@ -83,11 +88,11 @@ try {
       if (url.origin !== origin) return route.abort()
       if (url.pathname.startsWith('/api/')) return route.continue()
       if (url.pathname === '/testrun/sandbox') return route.fulfill({contentType:'text/html',body:html})
-      const card = cardRoot && /^\/card-assets\/(?:card-assets\.manifest\.json|cards\/[\w./-]+\.(?:avif|webp))$/.test(url.pathname)
+      const card = cardRoot && /^\/card-assets\/(?:card-assets\.manifest\.json|cards\/[\w./-]+\.(?:avif|webp))$/.test(cardPath(url.pathname))
       if (!card && !/^\/testrun\/(?:assets|data|brand|images|emblems)\/[\w./-]+$/.test(url.pathname)) return route.abort()
       const root = card ? cardRoot : dist
       let file
-      try { file = realpathSync(path.join(root, url.pathname.slice(card ? '/card-assets/'.length : 9))) }
+      try { file = realpathSync(path.join(root, card ? cardPath(url.pathname).slice('/card-assets/'.length) : url.pathname.slice(9))) }
       catch { if (card) errors.push('missing card asset'); return route.abort() }
       if (!file.startsWith(root + path.sep)) return route.abort()
       if (cardRoot && stats.captureMedia && /\.(avif|webp|png|jpg|jpeg|svg)$/i.test(file)) {
@@ -167,7 +172,9 @@ try {
     await delay(1000)
     for (const report of reports) report.captureMedia = false
     pressure.combined = mediaSummary([...samples,...media])
+    const roundIcons = media.filter(r => /^static\/(?:S0[12]|ST)-DS\d{2}(?:-240-[a-f0-9]{20}\.webp|\.png)$/.test(r.kind))
     pressure.images = {
+      roundIcons:mediaSummary(roundIcons),
       beforeState:mediaSummary(media.filter(r => r.start < firstState[r.room])),
       iconLeadMs:reports.map((_,i) => {
         const icon = media.find(r => r.room === i && r.kind === 'static/disaster-icon-source.png')
@@ -182,17 +189,40 @@ try {
       byKind:Object.fromEntries([...new Set(media.map(r => r.kind))].map(kind =>
         [kind,mediaSummary(media.filter(r => r.kind === kind))])),
     }
+    // Compare the exact random draws with the retained circular source artwork.
+    // Never discount a PNG request just because the client eventually showed WebP.
+    const webps = roundIcons.filter(r => r.kind.endsWith('.webp'))
+    const roundFolder = path.join(dist, 'assets/l12/special/round')
+    const hasIcons = readdirSync(roundFolder).some(file => /-240-[a-f0-9]{20}\.webp$/.test(file))
+    if (hasIcons) {
+      assert.ok(webps.length > 0,'session icons were built but never used')
+      assert.equal(webps.length,roundIcons.length,'session icon also loaded its full PNG')
+      const sourceBytes = webps.reduce((total,r) => {
+        const source = realpathSync(r.key.replace(/-240-[a-f0-9]{20}\.webp$/, '.png'))
+        assert.ok(source.startsWith(dist + path.sep))
+        return total + statSync(source).size
+      },0)
+      pressure.images.roundIconSourceBytes = sourceBytes
+      assert.ok(pressure.images.roundIcons.fileBytes < sourceBytes)
+    }
     const manifest = JSON.parse(readFileSync(path.join(cardRoot,'card-assets.manifest.json'),'utf8'))
     pressure.images.assetVersion = manifest.assetVersion
     const expectedHand = env.L12_OPENING_HAND_ART === 'board' ? 'board-480.webp' : 'thumb-240.webp'
     // The sandbox exposes both hands. Check every face, including those
     // which might have fallen back to the generic back or never mounted.
     for (const {page,stats} of rooms) {
+      const indicators = await page.locator('.session-disaster-strip button img').evaluateAll(images =>
+        images.map(img => ({ ready:img.complete && img.naturalWidth > 0,
+          thumb:img.currentSrc.endsWith('.webp'), width:img.naturalWidth,
+          display:Math.ceil(img.getBoundingClientRect().width * devicePixelRatio) })))
+      assert.ok(indicators.length && indicators.every(img => img.ready && img.width >= img.display))
+      if (webps.length) assert.ok(indicators.every(img => img.thumb))
       const cards = page.locator('.l12-hand .hand-card-wrap .card-tile')
-      const faces = await cards.evaluateAll(nodes => nodes.map(node => {
+      const paths = await cards.evaluateAll(nodes => nodes.map(node => {
         const img = node.querySelector('picture img')
         return img?.complete && img.naturalWidth > 0 ? new URL(img.currentSrc).pathname : ''
       }))
+      const faces = paths.map(cardPath)
       assert.ok(faces.length > 0 && faces.every(url => url.startsWith('/card-assets/cards/')), 'missing hand face')
       const unique = new Set(faces)
       const matched = Object.values(manifest.cards).filter(c =>

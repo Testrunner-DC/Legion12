@@ -11,7 +11,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import type { ActionEvent, Card, DisasterCardView, GameState, Phase, Prompt } from '../types'
 import { moraleDecisionCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy } from './promptPlayerCopy'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType } from '../cardPresentation'
-import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
+import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDisasterIconUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
 import { plainMoraleDecision } from './board/moraleDecision'
@@ -1280,6 +1280,13 @@ const sessionDisasterSlots = computed<(DisasterCardView | null)[]>(() =>
   Array.from({ length: 4 }, (_, index) => sessionDisasters.value[index] ?? null),
 )
 const resolvedDisasterIds = computed(() => new Set((props.game.removedDisasters ?? []).map(card => card.instanceId)))
+// A 1x srcset candidate also serves denser displays. The source PNG stays
+// as the fallback for missing assets and clients without WebP support.
+function useOriginalDisasterImage(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  if (image.hasAttribute('srcset')) image.removeAttribute('srcset')
+}
+
 function sessionDisasterState(card: DisasterCardView | null) {
   return disasterSlotState(card, props.game.activeDisaster?.instanceId, resolvedDisasterIds.value)
 }
@@ -2549,7 +2556,8 @@ function statusTexts(card: Card) {
                   :class="[sessionDisasterState(card), { hidden: !card || card.hidden, replaceable: game.disasterMode === 'custom' && l12State.gmEnabled && index < 3 }]" :disabled="!card || card.hidden" :title="card && !card.hidden ? (game.disasterMode === 'custom' && l12State.gmEnabled && index < 3 ? `${card.name} · 点击更换` : card.name) : '未揭示天灾'"
                   @click="card && focusSessionDisaster(card, index)" @mouseenter="card && isVisibleDisasterCard(card) && (focusCard = card)">
                   <img v-if="!card || card.hidden" :src="destructionRoundBackUrl" alt="未揭示天灾"/>
-                  <img v-else :src="disasterRoundUrl(card.cardId, card.imageUrl)" :alt="card.name || '天灾'"/>
+                  <img v-else :srcset="sessionDisasterIconUrl(card.cardId)" :src="disasterRoundUrl(card.cardId, card.imageUrl)"
+                    :alt="card.name || '天灾'" @error="useOriginalDisasterImage"/>
                 </button>
               </div>
             </section>

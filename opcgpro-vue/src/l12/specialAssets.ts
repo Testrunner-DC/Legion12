@@ -80,6 +80,13 @@ export function roundCardUrl(cardId?: string, fallback?: string) {
   return asset ? `${assetRoot}/round/${asset}` : fallback
 }
 
+const sessionIcons: Record<string, string> | undefined = import.meta.env.L12_SESSION_DISASTER_ICONS
+
+export function sessionDisasterIconUrl(cardId?: string) {
+  const file = cardId && sessionIcons?.[cardId]
+  return file && typeof file === 'string' ? `${assetRoot}/round/${file}` : undefined
+}
+
 export function disasterRoundUrl(cardId?: string, fallback?: string) {
   const asset = cardId ? disasterRoundAssets[cardId] : undefined
   return asset ? `${assetRoot}/round/${asset}` : fallback
