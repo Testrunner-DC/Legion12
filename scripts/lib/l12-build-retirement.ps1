@@ -74,7 +74,7 @@ function Get-L12BuildSnapshot {
         # Only the two shipped data files in their MSBuild output locations.
         # Manifest ownership, link checks and the binary digest still apply.
         $knownCardCopy = [IO.Path]::GetRelativePath($bin,$item.FullName) -match
-            '^(GrandUMIServer|TwelveLegions(\.Platform)?\.Tests)\\(debug|release)\\TwelveLegions\\Data\\cards\.(s3|ex02)\.json$'
+            '^(?:(?:GrandUMIServer|TwelveLegions(?:\.Platform)?\.Tests)\\(?:debug|release)\\TwelveLegions|TwelveLegions\.Tests\\(?:debug|release))\\Data\\cards\.(s3|ex02)\.json$'
         if (!$owned.Contains($item.FullName) -or $item.LinkType -or
             (!$knownCardCopy -and $item.Name -notmatch '(\.(dll|exe|pdb|so|dylib|a)$|^(cards\.(st|s1|s2)|preset-decks\.s[12]|tutorial-decks\.v1|card-(archive-assets|product-inclusions)|morale-identities|atoms\.schema|architecture-p1-contracts(-prior-owner-protocols)?)\.json$|\.(deps|runtimeconfig|staticwebassets\.endpoints)\.json$|^README\.md$|^\.msCoverageSourceRootsMapping_TwelveLegions(\.Platform)?\.Tests$)')) { throw 'unknown-file' }
         if ($item.Name -match '^TwelveLegions(\.Platform)?\.Tests\.dll$') { $hasSuite=$true }

@@ -1,11 +1,26 @@
 # Legion12 Bug 修复记录
 
+## STORE-20261226-RULE-OUTPUT｜规则测试的两份链接数据导致构建登记遗漏
+
+- 状态：本地验证，未部署。
+- 现象：e261b63c 的规则测试成功后，构建登记以 unknown-file 拒绝 bin。
+- 根因：规则工程把 cards.s3.json、cards.ex02.json 同时链接到 Data，原先只识别 TwelveLegions/Data。
+- 同型扫描：核对服务端、规则和平台工程的构建清单与实际输出，只有规则工程的两个链接位置缺失。
+- 改动：只为 TwelveLegions.Tests 的 debug 和 release 输出增加这两个准确位置。未补登旧输出。
+- 回归：test-l12-build-retirement.ps1 覆盖缺清单、放错平台工程、任意位置、篡改及复用。
+- 验证：D 盘 artifacts/x118-space-1226。首轮完整规则测试 10,454 项通过，登记 115,758,995 字节。另在免编译发布试验发现，提前过滤依赖会使运行库元数据不完整。最终将筛选限制到物理复制阶段，10 组 MSBuild 用例及本地发布清单对照通过。
+- 回滚：回退这两条路径的识别后继续保留未识别输出，保留清单、位置、完整指纹及其余保护。
+
 ## UI-20261226-FIELD-ACTIONS｜军团行动资格与点击范围
 
+- 状态：本地合成局已验证，未部署。
 - 现象：第十一批本地模拟验收时，只有受限后排空位或仅能由移动军团自身支付时仍有移动按钮。敌区渗透者在主动方士气不足时仍显示击杀。横屏 780×360 的卡牌详情覆盖进攻按钮左侧，740×360 双方圆卡各两行时最下方与工具栏重叠。
 - 根因：普通移动仅检查总资源和相邻空位，敌区入口未检查操作者可支付资源。选目标时点击己方空位也会落入出牌分支。详情按整屏居中，紧凑侧栏未扣回合提示高度，最小化阵营层的点击属性被公共容器覆盖。
-- 同型与改动：比对 L12Actions.Move、L12RuleActions、L12GameEngine 投影及 L12S1ExtendedEffects。GameBoard.vue 与 PlayerMat.vue 在两个视角共用合法行和可用资源，排除自身，特殊位移仍取服务端目标。保留原进攻、试炼和多效果路径，阻止进攻时空格误提交。阵营和能力共用的最小化外层允许穿透。GameBoard.detail.css 与 GameBoard.mobile.css 在横屏给操作区和圆卡留位，不修改协议和规则。
-- 验证与防回退：test-l12-free-move-affordance 27 项、test-counter-tactic-replacement 160 组，verify-battle-inline-prompts 检查行动刷新、点击外部、Esc 和单次攻击，check-battle-button-hitboxes、verify-mobile-action-dock 实测缩放、详情、最小化和圆卡命中。手机专项依现行对手摘要、面板收起键及卡牌可见边缘校验。D:/GPT/Legion12/artifacts/decision-ui-11，合成局，未部署。
+- 同型扫描：比对 L12Actions.Move、L12RuleActions、L12GameEngine 投影及 L12S1ExtendedEffects。
+- 改动：GameBoard.vue 与 PlayerMat.vue 在两个视角共用合法行和可用资源，排除自身，特殊位移仍取服务端目标。保留原进攻、试炼和多效果路径，阻止进攻时空格误提交。阵营和能力共用的最小化外层允许穿透。GameBoard.detail.css 与 GameBoard.mobile.css 在横屏给操作区和圆卡留位，不修改协议和规则。
+- 回归：test-l12-free-move-affordance 27 项、test-counter-tactic-replacement 160 组。
+- 验证：verify-battle-inline-prompts 检查行动刷新、点击外部、Esc 和单次攻击，check-battle-button-hitboxes、verify-mobile-action-dock 实测缩放、详情、最小化和圆卡命中。手机专项依现行对手摘要、面板收起键及卡牌可见边缘校验。D:/GPT/Legion12/artifacts/decision-ui-11，合成局，未部署。
+- 回滚：按 DECISION-11 整批回退，保留行动费用、天灾限制及手机点击边界用例。
 
 ## ENGINE-20261226-PROMOTION｜晋升带入底座兵力变化，挑衅到期信息丢失
 

@@ -45,6 +45,26 @@ function New-FixtureBuild([string]$name,[int]$age) {
             try { $null = Get-L12BuildSnapshot $fixture $path } catch { $reason = $_.Exception.Message }
             Assert-Case ($reason -eq 'unknown-file') 'misplaced card copy must block registration'
             Remove-Item -LiteralPath $misplaced
+            # Only the rules suite links these same files directly into Data.
+            foreach ($suite in 'TwelveLegions.Platform.Tests','TwelveLegions.Tests') {
+                $linked = Join-Path $path "bin/$suite/release/Data"
+                $null = New-Item -ItemType Directory -Path $linked
+                foreach ($file in 'cards.s3.json','cards.ex02.json') {
+                    $copy = Join-Path $linked $file
+                    Set-Content -LiteralPath $copy -Value '{}'
+                    [IO.File]::SetLastWriteTimeUtc($copy,$timestamp.UtcDateTime)
+                    $reason = ''
+                    try { $null = Get-L12BuildSnapshot $fixture $path } catch { $reason = $_.Exception.Message }
+                    Assert-Case ($reason -eq 'unknown-file') 'unlisted linked copy must block registration'
+                    Add-Content -LiteralPath $manifest -Value $copy
+                    if ($suite -eq 'TwelveLegions.Platform.Tests') {
+                        $reason = ''
+                        try { $null = Get-L12BuildSnapshot $fixture $path } catch { $reason = $_.Exception.Message }
+                        Assert-Case ($reason -eq 'unknown-file') 'wrong linked suite must block registration'
+                        Remove-Item -LiteralPath $copy
+                    }
+                }
+            }
         }
         foreach ($directory in Get-ChildItem -LiteralPath "$path/bin" -Directory -Recurse) {
             [IO.Directory]::SetLastWriteTimeUtc($directory.FullName,$timestamp.UtcDateTime)
@@ -134,9 +154,40 @@ function Invoke-FixtureTest {
     Assert-Case ($registration.Count -eq 1) 'automatic registration'
     $null=Initialize-L12BuildTracking -ArtifactsPath $dest
     Assert-Case ((Get-ChildItem -LiteralPath $index -Filter '*.reused').Count -eq 2) 'reuse protection'
+    # Capture the supervisor's real CLI without invoking the SDK, the real
+    # registration index or an external runner.
+    function dotnet {
+        $received = @($args)
+        $flags = @($received -like '-p:L12WindowsTestArtifacts=*')
+        if ($expectBound) {
+            $flag = "-p:L12WindowsTestArtifacts=$dest"
+            Assert-Case ($flags.Count -eq 1 -and $flags[0] -ceq $flag -and
+                [array]::IndexOf($received,$flag) -lt [array]::IndexOf($received,'--')) 'missing or misplaced test asset flag'
+        } else {
+            Assert-Case (@($flags -ne '-p:L12WindowsTestArtifacts=').Count -eq 0) 'leaked test asset flag'
+        }
+        Invoke-FixtureTest -TestArgs $received
+    }
+    foreach ($case in 'rules','platform','unrelated','no-build','runtime','output','override','shared') {
+        $dest = Join-Path $cache "scope/first/sub/$case"
+        $suite = 'TwelveLegions.Tests.csproj'
+        $extra = @()
+        switch ($case) {
+            'platform' { $suite = 'dir/TwelveLegions.Platform.Tests.csproj' }
+            'unrelated' { $suite = 'Other.Tests.csproj' }
+            'no-build' { $extra = @('--no-build') }
+            'runtime' { $extra = @('--runtime','linux-x64') }
+            'output' { $extra = @('-o','elsewhere') }
+            'override' { $extra = @('-p:L12WindowsTestArtifacts=') }
+            'shared' { $dest = Join-Path $cache 'q/123456abcdef' }
+        }
+        $expectBound = $case -in 'rules','platform'
+        $cli = @('test',$suite,'--artifacts-path',$dest) + $extra + @('--','xUnit.ParallelizeTestCollections=false')
+        Invoke-L12TestRun -Executable dotnet -Arguments $cli -TemporaryBase "$fixture/test-temp" -EvidenceBase "$fixture/artifacts/supervised"
+    }
 }
 Assert-Case ((Resolve-Path -LiteralPath $fixture).Path -eq $fixture -and
     (Split-Path $fixture -Parent) -eq $base -and (Split-Path $fixture -Leaf) -match '^build-fixture-[0-9a-f]{32}$') 'cleanup scope'
 $null = @(Get-L12PlainTestTree $fixture)
 Remove-Item -LiteralPath $fixture -Recurse -Force
-Write-Host '[STORE-02B] 16 retention fixtures + supervisor registration passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
+Write-Host '[STORE-02B] 16 retention fixtures + linked card paths + supervisor registration and test asset scope passed. Success, retention, altered receipts, unknown data, process, junction, exclusive handle, reuse, repeat.'
