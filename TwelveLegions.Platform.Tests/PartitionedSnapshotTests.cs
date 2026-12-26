@@ -1172,6 +1172,62 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void EqualLengthHistoryCorrectionRepairsOtherBytesWithoutRewritingTheWholeBody()
+    {
+        using var f = new RankedIdentityFixture();
+        var user = f.CreateAccount("bodyrepair");
+        // Establish a two-digit volume before the full save so its serialized
+        // length stays fixed during the correction.
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.23));
+        SeedHistory(f.Store);
+        using var witness = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.ChangeExtension(f.Path, ".db"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
+        }.ToString());
+        witness.Open();
+        long Checkpoint()
+        {
+            using var command = witness.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(PASSIVE);";
+            using var reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(0, reader.GetInt64(0));
+            return reader.GetInt64(1);
+        }
+
+        // Damage a different region from the corrected command. Comparing just
+        // the changed object or trusting the header checksum would miss it.
+        long length;
+        using (var blob = new SqliteBlob(witness, "platform_state", "snapshot_json", 1))
+        {
+            length = blob.Length;
+            blob.Position = length / 2;
+            var original = blob.ReadByte();
+            blob.Position--;
+            blob.WriteByte((byte)(original ^ 1));
+        }
+        Checkpoint();
+        var row = Rows(f.Store, "AdminCommands")[0]!;
+        var property = row.GetType().GetProperty("PayloadJson")!;
+        var changed = JsonSerializer.Serialize(new string('b', 32768));
+        property.SetValue(row, changed);
+        f.Store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.42));
+        var frames = Checkpoint();
+        using var size = witness.CreateCommand();
+        size.CommandText = "PRAGMA page_size;";
+        var pageSize = (long)size.ExecuteScalar()!;
+        size.CommandText = "SELECT octet_length(snapshot_json) FROM platform_state;";
+        Assert.Equal(length, (long)size.ExecuteScalar()!);
+        Assert.Equal("history-changed", f.Store.LastSuffixOutcome);
+        Assert.InRange(frames, 1, length / pageSize / 2);
+        Assert.False(f.Store.LastSavePatchedCore || f.Store.LastSaveReusedHistory);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(changed, property.GetValue(Rows(fresh, "AdminCommands")[0]));
+        Assert.Equal(0.42, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+    }
+
+    [Fact]
     public void EqualLengthDifferentContentRequiresFullSaveAndRollbackRebuild()
     {
         using var f = new RankedIdentityFixture();

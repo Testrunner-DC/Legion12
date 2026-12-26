@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -24,7 +25,7 @@ public sealed partial class L12PlatformStore
         => snapshot.JsonValue is StreamedCoreSnapshot streamed ? streamed.ByteLength : snapshot.JsonValue;
 
     private static void WriteCoreSnapshotPayload(SqliteConnection connection, SqliteTransaction transaction,
-        CoreSnapshot snapshot)
+        CoreSnapshot snapshot, bool compareExisting = false)
     {
         // Full replacement follows the header CAS in the same transaction. For
         // the standard layout the header already contains the value/reservation.
@@ -48,7 +49,7 @@ public sealed partial class L12PlatformStore
         using var history = capacity > 0 ? new L12SegmentedWriteBuffer() : null;
         using var gzip = history is null ? null : new GZipStream(history, CompressionLevel.Fastest, leaveOpen: true);
         gzip?.WriteByte((byte)',');
-        using var writer = new CoreSnapshotHashStream(blob, gzip, streamed.ByteLength - capacity);
+        using var writer = new CoreSnapshotHashStream(blob, gzip, streamed.ByteLength - capacity, compareExisting);
         JsonSerializer.Serialize(writer, streamed.Data,
             streamed.ReservedSuffix ? TailOptions : CoreWriteOptions(streamed.Data));
         if (streamed.ReservedSuffix) writer.Write(SuffixReserve);
@@ -66,9 +67,11 @@ public sealed partial class L12PlatformStore
 
     private sealed class LargeCoreDetectedException : Exception { }
 
-    private sealed class CoreSnapshotHashStream(Stream? target = null, Stream? history = null, int historyEnd = 0) : Stream
+    private sealed class CoreSnapshotHashStream(Stream? target = null, Stream? history = null,
+        int historyEnd = 0, bool compareExisting = false) : Stream
     {
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        private byte[]? _prior = compareExisting ? ArrayPool<byte>.Shared.Rent(64 * 1024) : null;
         private long _length;
         private string? _checksum;
         internal bool StopAtLargeCore { get; init; }
@@ -87,7 +90,8 @@ public sealed partial class L12PlatformStore
             if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
             if (StopAtLargeCore && _length + buffer.Length >= LargeCoreBytes)
                 throw new LargeCoreDetectedException();
-            target?.Write(buffer);
+            if (_prior is not null && target is not null) WriteChanges(target, buffer, _prior);
+            else target?.Write(buffer);
             if (history is not null && _length < historyEnd && !buffer.IsEmpty)
             {
                 // Skip the outer opening brace. The comma before the mutable
@@ -98,6 +102,26 @@ public sealed partial class L12PlatformStore
             }
             AppendDigestOnly(buffer);
         }
+
+        // Skip only identical bytes. The hash and gzip member above always
+        // include the complete canonical stream, even if no page is dirtied.
+        private static void WriteChanges(Stream storage, ReadOnlySpan<byte> remaining, byte[] prior)
+        {
+            while (!remaining.IsEmpty)
+            {
+                var count = Math.Min(prior.Length, remaining.Length);
+                var previous = prior.AsSpan(0, count);
+                storage.ReadExactly(previous);
+                var next = remaining[..count];
+                if (!previous.SequenceEqual(next))
+                {
+                    storage.Position -= count;
+                    storage.Write(next);
+                }
+                remaining = remaining[count..];
+            }
+        }
+
         // At startup SQL and the gzip member share fields, but not their delimiters.
         internal void AppendDigestOnly(ReadOnlySpan<byte> buffer)
         {
@@ -109,7 +133,15 @@ public sealed partial class L12PlatformStore
             => _checksum ??= Convert.ToHexString(_hash.GetHashAndReset()).ToLowerInvariant();
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _hash.Dispose();
+            if (disposing)
+            {
+                if (_prior is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(_prior, clearArray: true);
+                    _prior = null;
+                }
+                _hash.Dispose();
+            }
             base.Dispose(disposing); // Do not dispose caller-owned SQLite handles.
         }
     }

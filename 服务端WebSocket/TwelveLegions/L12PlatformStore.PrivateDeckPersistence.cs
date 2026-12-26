@@ -349,10 +349,27 @@ public sealed partial class L12PlatformStore
         var baseRevision = FoldAudioRows(connection, transaction, expectedStorageRevision);
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.SnapshotWrite);
         phases.Start();
+        // Changed history needs a complete serialization and fresh rollback.
+        // Keep the existing TEXT allocation only when every byte can be checked
+        // in this transaction against the new stream of the same length.
+        var compareExisting = false;
+        if (phases.SuffixOutcome == "history-changed" && !SeparateSnapshotBody
+            && snapshot.JsonValue is StreamedCoreSnapshot { ReservedSuffix: true } next)
+        {
+            using var prior = connection.CreateCommand();
+            prior.Transaction = transaction;
+            prior.CommandText = """
+                SELECT 1 FROM platform_state WHERE singleton_id=1 AND storage_revision=$expected
+                    AND typeof(snapshot_json)='text' AND octet_length(snapshot_json)=$size;
+                """;
+            prior.Parameters.AddWithValue("$expected", baseRevision);
+            prior.Parameters.AddWithValue("$size", next.ByteLength);
+            compareExisting = prior.ExecuteScalar() is not null;
+        }
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = SeparateSnapshotBody ? SplitHeaderUpdate + " AND storage_revision=$expected;" : $"""
+            command.CommandText = (SeparateSnapshotBody || compareExisting) ? SplitHeaderUpdate + " AND storage_revision=$expected;" : $"""
                 UPDATE platform_state SET
                     schema_version=$schema,
                     storage_revision=$revision,
@@ -365,7 +382,7 @@ public sealed partial class L12PlatformStore
             command.Parameters.AddWithValue("$schema", PlatformStorageSchemaVersion);
             command.Parameters.AddWithValue("$revision", data.Version);
             command.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
-            if (!SeparateSnapshotBody) command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
+            if (!SeparateSnapshotBody && !compareExisting) command.Parameters.AddWithValue("$json", CoreSnapshotParameter(snapshot));
             command.Parameters.AddWithValue("$checksum", snapshotChecksum);
             command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToString("O"));
             command.Parameters.AddWithValue("$expected", baseRevision);
@@ -380,7 +397,7 @@ public sealed partial class L12PlatformStore
 
         phases.SqlWrite = phases.ElapsedMs();
         phases.Start();
-        WriteCoreSnapshotPayload(connection, transaction, snapshot);
+        WriteCoreSnapshotPayload(connection, transaction, snapshot, compareExisting);
         if (snapshot.JsonValue is StreamedCoreSnapshot) phases.Stream = phases.ElapsedMs();
     }
 
