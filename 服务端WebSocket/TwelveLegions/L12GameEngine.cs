@@ -129,8 +129,35 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         IReadOnlyDictionary<string, string>[]? alternateArtUrls = null,
         Func<DateTimeOffset>? utcNow = null,
         IReadOnlyList<string>? responseModes = null)
+        : this(catalog, matchId, roomCode, seed, playerNames, decks, null, skipPreparation, disasterMode,
+            autoPassEmptyResponses, concealHiddenResponseAvailability, operationsPolicy, stateFormatVersion,
+            effectPresentationSnapshot, alternateArtUrls, utcNow, responseModes) { }
+
+    internal L12GameEngine(
+        L12Catalog catalog,
+        string matchId,
+        string roomCode,
+        int seed,
+        string[] playerNames,
+        L12PresetDeckDefinition[] decks,
+        string? variantId,
+        bool skipPreparation = false,
+        string disasterMode = "all",
+        bool? autoPassEmptyResponses = null,
+        bool? concealHiddenResponseAvailability = null,
+        L12OperationsPolicySnapshot? operationsPolicy = null,
+        int stateFormatVersion = 0,
+        IReadOnlyList<L12FrozenEffectPresentation>? effectPresentationSnapshot = null,
+        IReadOnlyDictionary<string, string>[]? alternateArtUrls = null,
+        Func<DateTimeOffset>? utcNow = null,
+        IReadOnlyList<string>? responseModes = null)
     {
-        if (playerNames.Length != 2 || decks.Length != 2)
+        var variant = variantId is null ? null : L12VariantPolicy.For("friendly", variantId)
+            ?? throw new ArgumentException(L12VariantPolicy.InvalidVariantMessage, nameof(variantId));
+        int playerCount = variant?.Players ?? 2;
+        if (variant is not null && (playerNames.Length != playerCount || decks.Length != playerCount))
+            throw new ArgumentException("玩家人数或牌库数量与玩法不符");
+        if (playerNames.Length != playerCount || decks.Length != playerCount)
             throw new ArgumentException("十二军团对战需要两名玩家和两副牌库");
         _catalog = catalog;
         _random = stateFormatVersion >= L12PersistenceContract.MinimumCheckpointRecoveryVersion
@@ -138,9 +165,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             : new Random(seed);
         _autoPassEmptyResponses = autoPassEmptyResponses ?? AutoPassEmptyResponsesByDefault;
         _concealHiddenResponseAvailability = concealHiddenResponseAvailability ?? !skipPreparation;
-        _alternateArtUrls = alternateArtUrls is { Length: 2 }
+        _alternateArtUrls = alternateArtUrls?.Length == playerCount
             ? alternateArtUrls.Select(urls => urls ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)).ToArray()
-            : [new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)];
+            : Enumerable.Range(0, playerCount).Select(_ => (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)).ToArray();
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         State = new L12GameState
         {
@@ -168,18 +195,18 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 : null,
             ActivePlayer = 0,
             FirstPlayer = 0,
-            Players =
-            [
-                BuildPlayer(0, playerNames[0], decks[0], alternateArtUrls?.ElementAtOrDefault(0)),
-                BuildPlayer(1, playerNames[1], decks[1], alternateArtUrls?.ElementAtOrDefault(1)),
-            ],
-            PlayerResponseModes = responseModes is { Count: 2 }
+            Players = Enumerable.Range(0, playerCount).Select(i =>
+                BuildPlayer(i, playerNames[i], decks[i], alternateArtUrls?.ElementAtOrDefault(i))).ToArray(),
+            PlayerResponseModes = responseModes?.Count == playerCount
                 && responseModes.Any(mode => mode != DefaultResponseMode)
                 ? responseModes.Select(mode => IsValidResponseMode(mode) ? mode : DefaultResponseMode).ToArray()
                 : null,
         };
 
-        RollInitiative();
+        if (variant is not null) InitializeVariantSetup(variantId!);
+        if (variant?.FirstSideAlwaysStarts == true) State.DiceWinner = 0;
+        else RollInitiative();
+        if (variant is not null && State.DiceWinner == 1) State.DiceWinner = variant.FirstSeats;
         if (skipPreparation)
         {
             State.FirstPlayer = State.DiceWinner;
@@ -190,10 +217,16 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         }
         else
         {
-            if (State.DisasterMode != "none") BuildDisasterPool();
+            if (variant is not null || State.DisasterMode != "none") BuildDisasterPool();
+            if (variant?.FirstSideAlwaysStarts == true)
+            {
+                AddEvent("initiative", 0, "主神先攻");
+                BeginVariantDisasters();
+                return;
+            }
             State.Phase = L12Phase.Initiative;
             AddEvent("initiative", State.DiceWinner,
-                $"掷骰结果：{State.Players[0].Name} {State.InitiativeRolls[0]}，{State.Players[1].Name} {State.InitiativeRolls[1]}；{State.Players[State.DiceWinner].Name} 选择先后手");
+                $"掷骰结果：{State.Players[0].Name} {State.InitiativeRolls[0]}，{State.Players[variant?.FirstSeats ?? 1].Name} {State.InitiativeRolls[1]}；{State.Players[State.DiceWinner].Name} 选择先后手");
             CreatePrompt(State.DiceWinner, "initiative", "选择先攻或后攻", ["first", "second"], 1, 1,
                 "setup-initiative", isPrivate: false);
         }
@@ -210,9 +243,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         _cardFactSignalSequence = cardFactSignalSequence;
         _autoPassEmptyResponses = autoPassEmptyResponses;
         _concealHiddenResponseAvailability = concealHiddenResponseAvailability;
-        _alternateArtUrls = alternateArtUrls is { Length: 2 }
+        _alternateArtUrls = alternateArtUrls?.Length == state.Players.Length
             ? alternateArtUrls.Select(urls => urls ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)).ToArray()
-            : [new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)];
+            : Enumerable.Range(0, state.Players.Length).Select(_ => (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)).ToArray();
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
     }
 
@@ -238,7 +271,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate,
         }) ?? throw new InvalidDataException("对局检查点状态为空");
         L12PersistenceContract.EnsureCheckpointRecoverySupported(state.StateFormatVersion);
-        if (state.Players is null || state.Players.Length != 2 || state.Players.Any(player => player is null
+        if (state.Variant is not null) RestoreVariantLinks(catalog, state);
+        else if (state.Players is null || state.Players.Length != 2 || state.Players.Any(player => player is null
             || player.Field is null || player.Field.Length != 2
             || player.Field.Any(row => row is null || row.Length != 3)))
             throw new InvalidDataException("对局检查点战场结构无效，不能以空战场恢复");
@@ -256,7 +290,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             ValidateTroopsReductionCard(state, card);
             foreach (var modifier in card.TimedModifiers)
                 if (modifier.OwnerTurnEndExpiry is { } expiry
-                    && (!state.OwnerTurnEndModifierProtocolEnabled || expiry.Controller is < 0 or > 1
+                    && (!state.OwnerTurnEndModifierProtocolEnabled || (uint)expiry.Controller >= (uint)state.Players.Length
                         || expiry.GrantedTurnSerial < 0 || expiry.GrantedTurnSerial > state.TurnSerial))
                     throw new InvalidDataException("对局检查点的所属回合期限无效");
             if (!locations.TryAdd(card.InstanceId, zone))
@@ -275,9 +309,17 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             var prefix = $"player:{player.PlayerIndex}";
             foreach (var card in player.Library) Add(card, $"{prefix}:library");
             foreach (var card in player.Hand) Add(card, $"{prefix}:hand");
-            for (var row = 0; row < player.Field.Length; row++)
-            for (var slot = 0; slot < player.Field[row].Length; slot++)
-                if (player.Field[row][slot] is { } card) Add(card, $"{prefix}:field:{row}:{slot}");
+            if (state.Variant is { } setup)
+            {
+                if (setup.CityCards[player.PlayerIndex] is { } city) Add(city, $"{prefix}:city");
+                foreach (var armor in setup.CityArmors[player.PlayerIndex]) Add(armor, $"{prefix}:armor");
+            }
+            if (state.Variant is not { } v || Array.IndexOf(v.SeatSides, v.SeatSides[player.PlayerIndex]) == player.PlayerIndex)
+            {
+                for (var row = 0; row < player.Field.Length; row++)
+                for (var slot = 0; slot < player.Field[row].Length; slot++)
+                    if (player.Field[row][slot] is { } card) Add(card, $"{prefix}:field:{row}:{slot}");
+            }
             if (player.Relic is { } relic) Add(relic, $"{prefix}:relic");
             if (player.MasterLegionState is { } master) Add(master, $"{prefix}:master");
             foreach (var card in player.ExtraRelics) Add(card, $"{prefix}:extra-relic");
@@ -299,7 +341,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     public string ResponseModeFor(int playerIndex)
     {
-        if (playerIndex is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(playerIndex));
+        if ((uint)playerIndex >= (uint)State.Players.Length) throw new ArgumentOutOfRangeException(nameof(playerIndex));
         return State.PlayerResponseModes?.ElementAtOrDefault(playerIndex) is { } mode
                && IsValidResponseMode(mode) ? mode : DefaultResponseMode;
     }
@@ -309,12 +351,12 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private CommandResult ApplyResponsePreferenceCore(int playerIndex, string? mode)
     {
-        if (playerIndex is < 0 or > 1 || !IsValidResponseMode(mode))
+        if ((uint)playerIndex >= (uint)State.Players.Length || !IsValidResponseMode(mode))
             return CommandResult.Reject("响应设置无效");
         if (ResponseModeFor(playerIndex) == mode) return CommandResult.Ok();
-        var modes = State.PlayerResponseModes is { Length: 2 }
+        var modes = State.PlayerResponseModes?.Length == State.Players.Length
             ? [.. State.PlayerResponseModes]
-            : new[] { DefaultResponseMode, DefaultResponseMode };
+            : Enumerable.Repeat(DefaultResponseMode, State.Players.Length).ToArray();
         modes[playerIndex] = mode!;
         State.PlayerResponseModes = modes.All(item => item == DefaultResponseMode) ? null : modes;
         State.Revision++;
@@ -337,11 +379,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     }
 
     public CommandResult Handle(int playerIndex, L12Command command)
-        => ExecuteRecordedCommand(() => HandleCore(playerIndex, command));
+        => ExecuteRecordedCommand(() => State.Variant is null ? HandleCore(playerIndex, command) : HandleVariantCommand(playerIndex, command));
 
     private CommandResult HandleCore(int playerIndex, L12Command command)
     {
-        if (playerIndex is < 0 or > 1) return CommandResult.Reject("无效玩家");
+        if ((uint)playerIndex >= (uint)State.Players.Length) return CommandResult.Reject("无效玩家");
         if (State.Phase == L12Phase.GameOver) return CommandResult.Reject("对局已经结束");
         var ownedPromptBeforeReconcile = command.Type == "resolvePrompt"
             && !string.IsNullOrWhiteSpace(command.PromptId)
@@ -413,6 +455,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         });
         if (result.Accepted)
         {
+            if (State.Variant is { } variant && command.Type != "endTurn") variant.EndMask = 0;
             // Do not publish a main-phase boundary with no decision owner while
             // the last stack item has left trigger work behind.
             if (HasStrandedMainTriggers()) RequestStackProgress();
@@ -449,7 +492,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         var players = State.Players.Select((player, index) => !spectator && (index == viewer || visibility.DeckOrder)
             ? (object)new
             {
-                player.PlayerIndex, Name = ProjectedName(player), player.DeckName, player.Faction,
+                player.PlayerIndex, Name = ProjectedName(player), DeckName = State.Variant is null ? player.DeckName : string.Empty, player.Faction,
                 master = MasterSnapshot(player),
                 factionEffect = FactionEffectSnapshot(player),
                 libraryCount = player.Library.Count, libraryTop = L12ActiveDisasterRules.LibraryFlipped(State.ActiveDisaster?.CardId) ? player.Library.FirstOrDefault() : null,
@@ -510,6 +553,20 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             waitingPromptSource.Kind,
             waitingSummary = waitingPromptSource.Presentation?.WaitingSummary,
         };
+        if (State.Variant?.PendingChoice?.Prompt is { } required)
+        {
+            var visible = !spectator && (required.PlayerIndex == viewer || visibility.PrivatePrompts);
+            prompts = visible ? [new
+            {
+                required.PromptId, required.PlayerIndex, Kind = "choice", required.Text, required.ValidChoices,
+                MinChoose = 1, MaxChoose = 1, Data = new { choiceMode = "instant" }, ChoiceLabels = required.Labels
+            }] : [];
+            waitingPrompt = visible ? null : new
+            {
+                required.PlayerIndex, playerName = State.Players[required.PlayerIndex].Name,
+                Kind = "choice", waitingSummary = "正在选择"
+            };
+        }
         var stack = State.EffectStack.Select(item =>
         {
             var privateHandCard = item.Data.GetValueOrDefault("eventType") == "effect-hand-add";
@@ -564,6 +621,22 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             waitingPrompt, prompts, stack, State.PendingDefense?.ForSnapshot(viewer, visibility.BothHands), State.Winner, State.WinnerReason, players, lastAction,
             recentEvents, spectator || !visibility.LegalActions ? [] : BuildLegalAttackTargets(visibility.DeckOrder ? State.ActivePlayer : viewer), ComputeStateHash())
         {
+            Variant = State.Variant is not { } variant ? null : new
+            {
+                variant.VariantId, variant.EndMask,
+                seats = variant.SeatSides.ToArray(),
+                cities = variant.CityCards.Select(card => card?.CardId).ToArray(),
+                cityStates = variant.CityCards.Select((card, seat) => card is null ? null : new
+                {
+                    card.InstanceId, card.Name, card.Tapped, card.EffectText,
+                    abilities = !spectator && (viewer == seat || visibility.PrivatePrompts)
+                        ? BuildAbilityViews(State.Players[seat], card.CardId, card.InstanceId)
+                        : []
+                }).ToArray(),
+                armor = variant.CityArmors.Select(list => list.Select(card =>
+                    new { card.InstanceId, card.CardId }).ToArray()).ToArray(),
+                sharedAvailable = variant.VariantId == "deity" && !variant.SharedTapped,
+            },
             BattleReport = spectator ? null : FinalReport(),
             LegionPlacementRows = L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId)
                 ? [0] : [0, 1],
@@ -643,7 +716,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             || activation.DeclaredValues.GetValueOrDefault("volleyMode") is not ["mode:single"]) return prompt.Data;
 
         var result = new Dictionary<string, string>(prompt.Data, StringComparer.OrdinalIgnoreCase);
-        foreach (var row in State.Players[1 - viewer].Field)
+        foreach (var row in State.Players[OpposingLeader(viewer)].Field)
         foreach (var card in row)
         {
             if (card is null || card.Hidden || !prompt.ValidChoices.Contains(card.InstanceId)) continue;
@@ -669,7 +742,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     /// </summary>
     private void ApplyAlternateArtToProjection(L12CardInstance card)
     {
-        if (card.OwnerIndex is not { } owner || owner is < 0 or > 1) return;
+        if (card.OwnerIndex is not { } owner || (uint)owner >= (uint)_alternateArtUrls.Length) return;
         var map = _alternateArtUrls[owner];
         if (map is null || map.Count == 0) return;
         if (!_catalog.Cards.TryGetValue(card.CardId, out var definition)) return;
@@ -683,17 +756,17 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         var result = new Dictionary<string, string[]>();
         if (!CanAct(viewer)) return result;
         var player = State.Players[viewer];
-        var defender = State.Players[1 - viewer];
+        var defender = State.Players[OpposingLeader(viewer)];
         for (var row = 0; row < 2; row++)
-        for (var slot = 0; slot < 3; slot++)
+        for (var slot = 0; slot < player.Field[row].Length; slot++)
         {
             var attacker = player.Field[row][slot];
-            if (attacker is null || L12StructuredCardRules.CannotAttack(attacker, row)
+            if (attacker is null || !ControlsFieldCard(viewer, attacker) || L12StructuredCardRules.CannotAttack(attacker, row)
                 || attacker.Tapped || attacker.Hidden
                 || !CanAttackFromRow(attacker, row)) continue;
             var targets = new List<string>();
             for (var targetRow = 0; targetRow < 2; targetRow++)
-            for (var targetSlot = 0; targetSlot < 3; targetSlot++)
+            for (var targetSlot = 0; targetSlot < defender.Field[targetRow].Length; targetSlot++)
             {
                 var target = defender.Field[targetRow][targetSlot];
                 if (target is null) continue;
@@ -844,6 +917,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             ?? player.SpecialZones.Trials.FirstOrDefault(card => card.InstanceId == sourceInstanceId)
             ?? player.Graveyard.FirstOrDefault(card => card.InstanceId == sourceInstanceId)
             ?? OpenNezhaToken(player, sourceInstanceId)
+            ?? City(player.PlayerIndex, sourceInstanceId)
             ?? masterZoneSource
             ?? (sourceInstanceId == $"faction-{player.PlayerIndex}" ? CreateCard(cardId, sourceInstanceId) : null);
         if (cardId == "ST06-S1" && availabilitySource is { CardType: "trial" } skyCity)
@@ -861,6 +935,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
         return views.Select(view =>
         {
+            if (City(player.PlayerIndex, sourceInstanceId)?.Tapped == true)
+                return view with { Enabled = false, DisabledReason = "主城已休整" };
             if (view.TriggerOnly)
                 return view with { Enabled = false, DisabledReason = view.DisabledReason ?? "仅在符合触发时点时发动" };
             if (L12StructuredCardRules.RequiresReadySourceForActiveChoice(cardId)
@@ -948,7 +1024,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (NezhaUnavailable(player, source, ability) is { } unavailable) return unavailable;
         if (EvaluateSingleActiveSelection(player, source, ability) is { } selection)
             return selection.UnavailableReason;
-        var enemy = State.Players[1 - player.PlayerIndex];
+        var enemy = State.Players[OpposingLeader(player.PlayerIndex)];
         var emptySlotExists = EmptySlots(player).Any();
         var ownLegions = PublicLegions(player).ToArray();
 
@@ -1323,7 +1399,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private void ApplyAlternateArt(int controller, L12CardInstance card)
     {
-        if (controller is < 0 or > 1) return;
+        if ((uint)controller >= (uint)_alternateArtUrls.Length) return;
         card.ImageUrl = ResolveAlternateArtUrl(card.CardId, card.ImageUrl, _alternateArtUrls[controller]);
     }
 
@@ -1447,7 +1523,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         ShuffleLibrary(player, "调度后重洗牌库");
         player.MulliganDone = true;
         AddEvent("mulligan", playerIndex, $"{player.Name} 完成调度（{chosen.Count} 张）");
-        if (State.Players.All(candidate => candidate.MulliganDone)) RunAutomaticTurnStart();
+        if (State.Players.All(candidate => candidate.MulliganDone))
+        {
+            if (State.Variant is not null) RevealVariantArmor();
+            RunAutomaticTurnStart();
+        }
         return CommandResult.Ok();
     }
 
@@ -1486,6 +1566,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private void ContinueAutomaticTurnStart()
     {
+        if (State.Variant is not null)
+        {
+            ContinueTeamTurnStart();
+            return;
+        }
         var playerIndex = State.ActivePlayer;
         var player = State.Players[playerIndex];
         var playerLogGroupId = $"turn:{State.TurnSerial}";
@@ -1493,7 +1578,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
         State.Phase = L12Phase.Reset;
         var avalonTurnStartKey = $"trigger:avalon-turn-start:{State.TurnSerial}";
-        if (player.MasterId == "S02-06D1" && player.UsedAbilities.Add(avalonTurnStartKey))
+        if ((player.MasterId == "S02-06D1" || HasCity(player.PlayerIndex, "S02-06D1")) && player.UsedAbilities.Add(avalonTurnStartKey))
         {
             State.ResumeTurnStartAfterStack = true;
             QueueAvalonTurnStart(playerIndex);
@@ -1524,7 +1609,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         }
         else if (!Draw(player, 1))
         {
-            SetWinner(1 - playerIndex, "抽牌阶段牌库为空");
+            SetWinner(OpposingLeader(playerIndex), "抽牌阶段牌库为空");
             return;
         }
         else
@@ -1549,11 +1634,143 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (DisastersEnabled) BeginMainPhaseDisasterEffect();
     }
 
+    private void ContinueTeamTurnStart()
+    {
+        var variant = State.Variant;
+        if (variant is null || State.Phase == L12Phase.GameOver) return;
+        var captain = State.ActivePlayer;
+        var members = GetTeamMemberIndexes(captain);
+        var count = members.Count;
+        if (count == 0) return;
+        var playerLogGroupId = $"turn:{State.TurnSerial}";
+
+        while (true)
+        {
+            var cursor = variant.SetupCursor;
+            if (cursor < count)
+            {
+                State.Phase = L12Phase.Reset;
+                var memberIndex = members[cursor];
+                var player = State.Players[memberIndex];
+                var avalonTurnStartKey = $"trigger:avalon-turn-start:{State.TurnSerial}";
+                if ((player.MasterId == "S02-06D1" || HasCity(player.PlayerIndex, "S02-06D1")) && player.UsedAbilities.Add(avalonTurnStartKey))
+                {
+                    State.ResumeTurnStartAfterStack = true;
+                    QueueAvalonTurnStart(memberIndex);
+                    if (!State.ResumeTurnStartAfterStack) return;
+                    if (variant.SetupCursor != cursor) return;
+                    if (State.EffectStack.Count > 0 || State.PendingPrompts.Count > 0
+                        || State.PendingActivations.Count > 0 || State.PendingTriggerStackCandidates.Count > 0)
+                        return;
+                    State.ResumeTurnStartAfterStack = false;
+                }
+                AddEvent("phase", memberIndex, "执行重置阶段");
+                UntapSeat(player, cursor == 0);
+                AddEvent("phase-detail", memberIndex, "将本回合玩家所有可以重置的士气、军团与圣物转为活跃");
+                variant.SetupCursor = cursor + 1;
+                continue;
+            }
+
+            if (cursor < count * 2)
+            {
+                State.Phase = L12Phase.Draw;
+                var memberIndex = members[cursor - count];
+                var player = State.Players[memberIndex];
+                variant.SetupCursor = cursor + 1;
+                AddEvent("phase", memberIndex, "执行抽牌阶段");
+                if (player.MasterId == "S01-03M1")
+                {
+                    MillWithPlayerLog(player, 2, "瓦尔基里的抽牌阶段替代效果",
+                        playerLogGroupId, "turn-start");
+                    if (State.Phase == L12Phase.GameOver) return;
+                    AddEvent("phase-detail", memberIndex, "瓦尔基里将抽牌阶段改为弃置牌库顶部2张牌");
+                }
+                else if (State.Round == 1 && SameSide(memberIndex, State.FirstPlayer))
+                {
+                    AddEvent("phase-detail", memberIndex, "先手玩家首回合不抽牌");
+                }
+                else if (!Draw(player, 1))
+                {
+                    SetWinner(OpposingLeader(captain), "抽牌阶段牌库为空");
+                    return;
+                }
+                else
+                {
+                    AddEvent("phase-detail", memberIndex, "从牌库抽取 1 张牌");
+                }
+                continue;
+            }
+
+            if (cursor < count * 3)
+            {
+                State.Phase = L12Phase.Morale;
+                var memberIndex = members[cursor - count * 2];
+                var player = State.Players[memberIndex];
+                variant.SetupCursor = cursor + 1;
+                AddEvent("phase", memberIndex, "执行士气阶段");
+                var firstTeam = State.Round == 1 && SameSide(memberIndex, State.FirstPlayer);
+                var moraleAdded = AddMorale(player, firstTeam ? 1 : 2);
+                AddEvent("phase-detail", memberIndex, $"从士气牌库追加 {moraleAdded} 张士气");
+                var turnBegin = new List<string>(2);
+                if (player.MasterId != "S01-03M1")
+                    turnBegin.Add(firstTeam ? "先手首回合不抽牌" : "抽取1张牌");
+                if (moraleAdded > 0) turnBegin.Add($"追加{moraleAdded}张士气");
+                if (turnBegin.Count > 0)
+                    AddPlayerLogEvent("turn-begin", memberIndex, $"回合开始：{string.Join("、", turnBegin)}",
+                        playerLogGroupId, "turn-start");
+                continue;
+            }
+
+            if (cursor == count * 3)
+            {
+                State.Phase = L12Phase.Main;
+                variant.SetupCursor = cursor + 1;
+                State.ResumeTurnStartAfterStack = false;
+                AddEvent("phase", captain, "进入主要阶段");
+                if (DisastersEnabled) BeginMainPhaseDisasterEffect();
+            }
+            return;
+        }
+    }
+
     private CommandResult EndTurn(int playerIndex)
     {
         if (!CanAct(playerIndex)) return CommandResult.Reject("只能在自己的主要阶段结束回合");
-        if (!TryPromptRingEndDiscard(playerIndex)) BeginEndPhase(playerIndex);
+        var variant = State.Variant;
+        if (variant is null)
+        {
+            if (!TryPromptRingEndDiscard(playerIndex)) BeginEndPhase(playerIndex);
+            return CommandResult.Ok();
+        }
+        var bit = 1 << playerIndex;
+        if ((variant.EndMask & bit) != 0)
+        {
+            variant.EndMask &= ~bit;
+            return CommandResult.Ok();
+        }
+        variant.EndMask |= bit;
+        if (!TeamAllConfirmed(variant.EndMask, State.ActivePlayer)) return CommandResult.Ok();
+        variant.EndMask = 0;
+        variant.RingCursor = 0;
+        ContinueTeamRingDiscard(playerIndex);
         return CommandResult.Ok();
+    }
+
+    private bool TeamAllConfirmed(int mask, int captainIndex)
+    {
+        var playerCount = State.Players.Length;
+        for (var i = 0; i < playerCount; i++)
+            if (SameSide(i, captainIndex) && (mask & (1 << i)) == 0) return false;
+        return true;
+    }
+
+    private List<int> GetTeamMemberIndexes(int captainIndex)
+    {
+        var members = new List<int>();
+        var playerCount = State.Players.Length;
+        for (var i = 0; i < playerCount; i++)
+            if (SameSide(i, captainIndex)) members.Add(i);
+        return members;
     }
 
     private bool TryPromptRingEndDiscard(int playerIndex)
@@ -1567,8 +1784,43 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         return true;
     }
 
+    private void ContinueTeamRingDiscard(int playerIndex)
+    {
+        var variant = State.Variant;
+        if (variant is null)
+        {
+            BeginEndPhase(playerIndex);
+            return;
+        }
+        var captain = State.ActivePlayer;
+        var members = GetTeamMemberIndexes(captain);
+        while (variant.RingCursor < members.Count)
+        {
+            var memberIndex = members[variant.RingCursor];
+            variant.RingCursor++;
+            if (TryPromptRingEndDiscard(memberIndex)) return;
+        }
+        variant.RingCursor = 0;
+        BeginEndPhase(captain);
+    }
+
     private void BeginEndPhase(int playerIndex)
     {
+        var variant = State.Variant;
+        if (variant is not null)
+        {
+            var captain = State.ActivePlayer;
+            var enteringEnd = State.Phase != L12Phase.End;
+            State.Phase = L12Phase.End;
+            if (enteringEnd)
+            {
+                AddEvent("phase", captain, "执行结束阶段");
+                if (DisastersEnabled) ResolveEndPhaseDisasterEffect(captain);
+            }
+            if (State.PendingPrompts.Count == 0 && State.EffectStack.Count == 0)
+                CompleteEndTurn(captain);
+            return;
+        }
         State.Phase = L12Phase.End;
         AddEvent("phase", playerIndex, "执行结束阶段");
         if (DisastersEnabled) ResolveEndPhaseDisasterEffect(playerIndex);
@@ -1594,6 +1846,11 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private void CompleteEndTurn(int playerIndex)
     {
+        if (State.Variant is not null)
+        {
+            CompleteTeamEndTurn();
+            return;
+        }
         var current = State.Players[playerIndex];
         if (ResolveS2DelayedEndTurnCards(playerIndex)) return;
         if (State.Phase == L12Phase.GameOver) return;
@@ -1634,7 +1891,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (State.ExtraTurnsForPlayer == playerIndex)
             State.ExtraTurnsForPlayer = -1;
         else
-            State.ActivePlayer = 1 - playerIndex;
+            State.ActivePlayer = OpposingLeader(playerIndex);
         CompleteReportRound();
         State.Round++;
         State.TurnSerial++;
@@ -1649,9 +1906,80 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         RunAutomaticTurnStart();
     }
 
+    private void CompleteTeamEndTurn()
+    {
+        var variant = State.Variant;
+        if (variant is null || State.Phase == L12Phase.GameOver) return;
+        var captain = State.ActivePlayer;
+        var members = GetTeamMemberIndexes(captain);
+        var count = members.Count;
+
+        while (variant.EndCursor < count)
+        {
+            var memberIndex = members[variant.EndCursor];
+            var current = State.Players[memberIndex];
+            if (ResolveS2DelayedEndTurnCards(memberIndex)) return;
+            if (State.Phase == L12Phase.GameOver) return;
+            ReturnWukongMasterLegions(current, "我方回合结束", resumeEndTurn: true);
+            if (State.PendingPrompts.Count > 0 || State.PendingActivations.Count > 0
+                || State.PendingTriggerBatches.Count > 0 || State.PendingTriggerStackCandidates.Count > 0
+                || State.EffectStack.Count > 0 || State.DeferredEffectStack.Count > 0
+                || State.ResponseWindow is not null) return;
+            if (OfferNezhaAttachment(current)) return;
+            current.MasterMoraleWaiverUntilTurn = -1;
+            current.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
+            current.NextActiveTacticSurcharge = current.DeferredActiveTacticSurcharge;
+            current.DeferredActiveTacticSurcharge = 0;
+            if (current.TachibanaDeathFieldCostGrantedTurns is { } grants)
+            {
+                grants.RemoveAll(turn => turn < State.TurnSerial);
+                if (grants.Count == 0) current.TachibanaDeathFieldCostGrantedTurns = null;
+            }
+            variant.EndCursor++;
+        }
+
+        foreach (var player in State.Players)
+        {
+            ResetPlayerTurnModifiers(player);
+            player.MasterDamageTakenThisTurn = 0;
+            player.MasterDamageTakenOutsideDisasterThisTurn = 0;
+            player.HandDiscardedByMasterThisTurn = false;
+            ResetTemporaryCardState(player, State.TurnSerial, captain);
+            player.UsedAbilities.Clear();
+        }
+        if (!DisastersEnabled || L12ActiveDisasterRules.DisasterValueLocked(State.ActiveDisaster?.CardId))
+            SetDisasterValue(0);
+        else
+        {
+            if (State.DisasterValue + 1 > 8)
+                State.PendingDisasterTriggerSource = DisasterTriggerSourceTurnPhase;
+            AdjustDisasterValue(1, captain, "天灾值增加至 {value}");
+        }
+        AddEvent("end-turn", captain, $"{State.Players[captain].Name} 结束回合");
+        if (State.ExtraTurnsForPlayer >= 0 && State.ExtraTurnsForPlayer < State.Players.Length
+            && SameSide(State.ExtraTurnsForPlayer, captain))
+            State.ExtraTurnsForPlayer = -1;
+        else
+            State.ActivePlayer = OpposingLeader(captain);
+        variant.EndMask = 0;
+        variant.EndCursor = 0;
+        variant.RingCursor = 0;
+        variant.SetupCursor = 0;
+        CompleteReportRound();
+        State.Round++;
+        State.TurnSerial++;
+        RecalculateContinuousTroops();
+        if (State.TimedTroopsReductionAbsorptionProtocolEnabled)
+            foreach (var player in State.Players)
+            foreach (var card in player.Field.SelectMany(row => row).Where(card => card is not null)
+                         .Cast<L12CardInstance>().Concat(player.MasterLegionState is null ? [] : [player.MasterLegionState]))
+                RebuildTimedTroopsAbsorptions(card);
+        RunAutomaticTurnStart();
+    }
+
     private CommandResult Surrender(int playerIndex)
     {
-        SetWinner(1 - playerIndex, $"{State.Players[playerIndex].Name} 投降");
+        SetWinner(OpposingLeader(playerIndex), $"{State.Players[playerIndex].Name} 投降");
         return CommandResult.Ok();
     }
 
@@ -1667,7 +1995,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private bool HasStrandedMainTriggers() => HasPendingTriggers && MainDecisionBoundaryFree()
         && _effectWorkDispatchDepth == 0 && !_stackProgressDraining;
 
-    private bool CanAct(int playerIndex) => State.ActivePlayer == playerIndex
+    private bool CanAct(int playerIndex) => SameSide(State.ActivePlayer, playerIndex)
         && MainDecisionBoundaryFree() && !HasPendingTriggers;
 
     private bool Draw(L12PlayerState player, int count, bool logEffectDraw = true)
@@ -1735,12 +2063,59 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private int ActiveResourceCount(L12PlayerState player)
         => player.TemporaryMorale + player.Morale.Count(card => !card.Tapped)
-            + SpendableFieldMoraleResources(player).Count();
+            + SpendableFieldMoraleResources(player).Count()
+            + (CanSpendSharedMorale(player) ? 1 : 0);
 
-    private static int ActiveMoraleCountWithoutTombGuards(L12PlayerState player)
-        => player.TemporaryMorale + player.Morale.Count(card => !card.Tapped);
+    private int ActiveMoraleCountWithoutTombGuards(L12PlayerState player)
+        => player.TemporaryMorale + player.Morale.Count(card => !card.Tapped)
+            + (CanSpendSharedMorale(player) ? 1 : 0);
 
     private bool TryConsumeMorale(L12PlayerState player, int cost, bool preferTombGuards = false, bool allowTombGuards = true)
+    {
+        if (!CanSpendSharedMorale(player))
+            return TryConsumePersonalMorale(player, cost, preferTombGuards, allowTombGuards);
+        var waived = Math.Min(cost, player.MasterMoraleWaiverCredit);
+        if ((allowTombGuards ? ActiveResourceCount(player) : ActiveMoraleCountWithoutTombGuards(player)) + waived < cost)
+            return false;
+        var payable = cost - waived;
+        var temporary = Math.Min(payable, player.TemporaryMorale);
+        var remaining = payable - temporary;
+        var guards = SpendableFieldMoraleResources(player).ToList();
+        var tappedGuards = new List<L12CardInstance>();
+        var tappedMorale = new List<L12MoraleCard>();
+        if (allowTombGuards && preferTombGuards && remaining > 0)
+        {
+            var take = Math.Min(remaining, guards.Count);
+            tappedGuards.AddRange(guards.Take(take));
+            remaining -= take;
+        }
+        if (remaining > 0)
+        {
+            var morale = player.Morale.Where(card => !card.Tapped).Take(remaining).ToList();
+            tappedMorale.AddRange(morale);
+            remaining -= morale.Count;
+        }
+        if (allowTombGuards && remaining > 0)
+        {
+            var take = Math.Min(remaining, guards.Count - tappedGuards.Count);
+            if (take > 0)
+            {
+                tappedGuards.AddRange(guards.Skip(tappedGuards.Count).Take(take));
+                remaining -= take;
+            }
+        }
+        var useShared = remaining == 1 && CanSpendSharedMorale(player);
+        if (useShared) remaining = 0;
+        if (remaining != 0) return false;
+        if (useShared && State.Variant?.TrySpendShared(player.PlayerIndex) != true) return false;
+        player.MasterMoraleWaiverCredit -= waived;
+        player.TemporaryMorale -= temporary;
+        foreach (var card in tappedMorale) card.Tapped = true;
+        foreach (var guard in tappedGuards) guard.Tapped = true;
+        return true;
+    }
+
+    private bool TryConsumePersonalMorale(L12PlayerState player, int cost, bool preferTombGuards = false, bool allowTombGuards = true)
     {
         var waived = Math.Min(cost, player.MasterMoraleWaiverCredit);
         if ((allowTombGuards ? ActiveResourceCount(player) : ActiveMoraleCountWithoutTombGuards(player)) + waived < cost)
@@ -1954,27 +2329,34 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     }
 
     private L12PlayerState CardOwner(L12CardInstance card, L12PlayerState fallback)
-        => card.OwnerIndex is >= 0 and <= 1 ? State.Players[card.OwnerIndex.Value] : fallback;
+        => card.OwnerIndex is { } index && (uint)index < (uint)State.Players.Length ? State.Players[index] : fallback;
 
-    private void Untap(L12PlayerState player)
+    private void Untap(L12PlayerState player) => UntapSeat(player, resetBattlefield: true);
+
+    private void UntapSeat(L12PlayerState player, bool resetBattlefield)
     {
+        State.Variant?.ResetShared(player.PlayerIndex, State.TurnSerial);
         player.MasterTapped = false;
+        if (State.Variant?.CityCards[player.PlayerIndex] is { } city) city.Tapped = false;
         foreach (var morale in player.Morale)
             if (CanUntapDuringReset(morale)) morale.Tapped = false;
-        // 回合开始的"休整→活跃"是按批次发生的：先记下将要翻转的场上卡牌，写完状态后逐张补事实，
-        // 前端状态层才能据此播放过渡（快照差异不足以证明这是一次新动作）。
-        // 注意：CanUntapDuringReset 会消费一次性的"下次重置不能活跃"标记，
-        // 因此每张牌只能调用一次；先只按当前状态记录候选，再在唯一一次判定后比对结果。
-        var tappedBeforeReset = new List<L12CardInstance>();
-        foreach (var row in player.Field)
-            foreach (var card in row)
-                if (card is not null && card.Tapped) tappedBeforeReset.Add(card);
-        foreach (var row in player.Field)
-            foreach (var card in row)
-                if (card is not null && CanUntapDuringReset(card)) card.Tapped = false;
-        foreach (var card in tappedBeforeReset)
-            if (!card.Tapped)
-                AddPlayerCardStateTransitionEvent(player.PlayerIndex, card, true, false, $"{card.Name}转为活跃");
+        if (resetBattlefield)
+        {
+            // 回合开始的"休整→活跃"是按批次发生的：先记下将要翻转的场上卡牌，写完状态后逐张补事实，
+            // 前端状态层才能据此播放过渡（快照差异不足以证明这是一次新动作）。
+            // 注意：CanUntapDuringReset 会消费一次性的"下次重置不能活跃"标记，
+            // 因此每张牌只能调用一次；先只按当前状态记录候选，再在唯一一次判定后比对结果。
+            var tappedBeforeReset = new List<L12CardInstance>();
+            foreach (var row in player.Field)
+                foreach (var card in row)
+                    if (card is not null && card.Tapped) tappedBeforeReset.Add(card);
+            foreach (var row in player.Field)
+                foreach (var card in row)
+                    if (card is not null && CanUntapDuringReset(card)) card.Tapped = false;
+            foreach (var card in tappedBeforeReset)
+                if (!card.Tapped)
+                    AddPlayerCardStateTransitionEvent(player.PlayerIndex, card, true, false, $"{card.Name}转为活跃");
+        }
         if (player.Relic is not null && CanUntapDuringReset(player.Relic)) player.Relic.Tapped = false;
         if (player.MasterLegionState is { } master && CanUntapDuringReset(master))
             master.Tapped = false;
@@ -2091,7 +2473,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private static L12CardInstance? FindOnField(L12PlayerState player, string? instanceId, out int row, out int slot)
     {
         for (row = 0; row < 2; row++)
-            for (slot = 0; slot < 3; slot++)
+            for (slot = 0; slot < player.Field[row].Length; slot++)
                 if (player.Field[row][slot]?.InstanceId == instanceId) return player.Field[row][slot];
         row = slot = -1;
         return null;
@@ -2109,10 +2491,10 @@ public sealed partial class L12GameEngine : IL12MatchKernel
 
     private L12CardInstance? FindPublicCard(string? instanceId, out int owner)
     {
-        for (owner = 0; owner < 2; owner++)
+        for (owner = 0; owner < State.Players.Length; owner++)
         {
             var card = FindOnField(State.Players[owner], instanceId, out _, out _);
-            if (card is not null) return card;
+            if (card is not null && ControlsFieldCard(owner, card)) return card;
             if (State.Players[owner].Relic?.InstanceId == instanceId) return State.Players[owner].Relic;
             card = State.Players[owner].ExtraRelics.FirstOrDefault(item => item.InstanceId == instanceId);
             if (card is not null) return card;
@@ -2700,8 +3082,12 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private void CheckWinner()
     {
         if (State.Phase == L12Phase.GameOver) return;
-        if (State.Players[0].Hp <= 0) SetWinner(1, "主宰血量归零");
-        else if (State.Players[1].Hp <= 0) SetWinner(0, "主宰血量归零");
+        foreach (var player in State.Players)
+            if (DamageCapacity(player) == 0)
+            {
+                SetWinner(OpposingLeader(player.PlayerIndex), "主宰血量归零");
+                return;
+            }
     }
 
     private void SetWinner(int winner, string reason)
@@ -2716,6 +3102,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private void CloseTerminalFlow()
     {
         State.Phase = L12Phase.GameOver;
+        if (State.Variant is { } variant) variant.PendingChoice = null;
         State.PendingDefense = null;
         State.SuspendedCombatContexts.Clear();
         State.PendingPrompts.Clear();
@@ -2855,8 +3242,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         amount = ResolveMasterDamageAmountCore(playerIndex, amount, sourcePlayer, neutralSource,
             declaredSourceItem: null, declaredSourceCard: declaredSourceCard,
             declaredDisasterMasterDamageBonus: declaredDisasterBonus);
-        var actual = Math.Min(Math.Max(0, amount), Math.Max(0, player.Hp));
-        player.Hp = Math.Max(0, player.Hp - amount);
+        var actual = Math.Min(Math.Max(0, amount), DamageCapacity(player));
+        var hpBefore = player.Hp;
+        ApplyMasterDamage(playerIndex, actual, source);
         RecordMasterHit(playerIndex, ResolveDamageSourcePlayer(sourcePlayer, neutralSource), actual);
         player.MasterDamageTakenThisTurn += Math.Max(0, amount);
         // If no disaster bonus was declared, the complete resolved amount is
@@ -2868,7 +3256,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (nonDisasterDamage > 0)
             player.MasterDamageTakenOutsideDisasterThisTurn += nonDisasterDamage;
         TrackMasterDamageFact(playerIndex, amount, sourcePlayer, neutralSource, combatDamage);
-        var damageText = $"{player.Name} 的主宰因{source}失去 {amount} 点血量";
+        var damageText = hpBefore - player.Hp < actual
+            ? $"{player.Name} 的主宰因{source}承受 {actual} 点伤害，其中 {actual - hpBefore + player.Hp} 点由城甲承担"
+            : $"{player.Name} 的主宰因{source}失去 {amount} 点血量";
         if (combatDamage)
             AddEvent("damage", playerIndex, damageText);
         else
@@ -2876,8 +3266,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 new L12PlayerCombatPresentation(
                     EventKind: "master-damage", OutcomeCode: "effect",
                     PublicReasonCode: "effect-damage", MasterDamage: amount));
-        if (player.Hp <= 0)
-            SetWinner(1 - playerIndex, $"{player.Name}的主宰因{source}血量降至0");
+        if (DamageCapacity(player) == 0)
+            SetWinner(OpposingLeader(playerIndex), $"{player.Name}的主宰因{source}血量降至0");
         if (State.Phase != L12Phase.GameOver)
         {
             QueueS1MasterDamageReaction(playerIndex, ResolveDamageSourcePlayer(sourcePlayer, neutralSource),
@@ -2917,9 +3307,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             declaredSourceItem);
         // 非致命伤害只决定“整次数值能否结算”，不能把原本的伤害值缩小后再造成。
         // 例如平阳昭公主把杨戬的1点非致命伤害替换为2时，2血主宰不能因此改受1点。
-        var actual = amount < player.Hp ? amount : 0;
+        var actual = amount < DamageCapacity(player) ? amount : 0;
         if (actual == 0) return;
-        player.Hp -= actual;
+        ApplyMasterDamage(playerIndex, actual, source);
         RecordMasterHit(playerIndex, ResolveDamageSourcePlayer(sourcePlayer, neutralSource), actual);
         player.MasterDamageTakenThisTurn += actual;
         if (!fromDisaster)

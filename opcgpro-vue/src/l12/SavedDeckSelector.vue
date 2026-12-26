@@ -18,6 +18,7 @@ const props = withDefaults(defineProps<{
   currentDeckId?: string
   currentDeckRevision?: number
   currentDeckName?: string
+  withCity?: boolean
   restrictions?: readonly OperationsCardRestriction[]
   usesSeasonRestrictions?: boolean
   loading?: boolean
@@ -183,7 +184,7 @@ const modeLabel = computed(() => ({
 const byId = computed(() => new Map(props.catalog.map(card => [card.id, card])))
 const guestRows = computed(() => props.guestDecks.map(deck => ({
   deck,
-  error: props.loading ? '正在加载牌库规则' : validateDeck(deck, props.catalog, props.restrictions),
+  error: props.loading ? '正在加载牌库规则' : validateDeck(deck, props.catalog, props.restrictions, props.withCity),
 })))
 const serverRows = computed(() => (directoryPage.value?.items ?? []).map(deck => ({ deck, error: '' })))
 const rows = computed(() => authenticated.value ? serverRows.value : guestRows.value)

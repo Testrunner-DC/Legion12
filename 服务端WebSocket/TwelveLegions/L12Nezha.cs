@@ -22,7 +22,7 @@ public sealed partial class L12GameEngine
             cardId = visible ? token?.CardId : null,
             instanceId = visible ? token?.InstanceId : null,
             attackWarning = owner && token is { Hidden: false, CardId: Spear }
-                && HasEffectiveFrontTaunt(State.Players[1 - player.PlayerIndex])
+                && HasEffectiveFrontTaunt(State.Players[OpposingLeader(player.PlayerIndex)])
                 ? "对方前排有挑衅。若结算时仍有挑衅，火尖枪无法进攻主宰，仍会消耗本回合的发动次数。" : null,
             ability = owner && token is { Hidden: false }
                 ? BuildAbilityViews(player, token.CardId, token.InstanceId).SingleOrDefault() : null
@@ -85,7 +85,7 @@ public sealed partial class L12GameEngine
         if (OpenNezhaToken(player, source.InstanceId) != source ||
             (source.CardId, ability) is not ((Spear, "nezhaSpear") or (Sash, "nezhaSash") or (Ring, "nezhaRing")))
             return "需要对应的正面衍生卡";
-        var enemies = PublicLegions(State.Players[1 - player.PlayerIndex]);
+        var enemies = PublicLegions(State.Players[OpposingLeader(player.PlayerIndex)]);
         if (ability == "nezhaSash")
         {
             if (!enemies.Any(c => c.Tapped)) return "对方没有休整军团";
@@ -159,7 +159,7 @@ public sealed partial class L12GameEngine
             case (Spear, "nezhaSpear"):
                 if (OpenNezhaToken(player, item.SourceInstanceId) is not { CardId: Spear } spear) break;
                 // The activation has already been spent. Only a legal attack opens the second response window.
-                if (HasEffectiveFrontTaunt(State.Players[1 - index]))
+                if (HasEffectiveFrontTaunt(State.Players[OpposingLeader(index)]))
                 {
                     AddEvent("effect-failed", index, "对方前排有挑衅，火尖枪无法进攻主宰。本回合的发动次数已消耗。", spear);
                     break;

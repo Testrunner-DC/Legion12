@@ -123,7 +123,7 @@ public sealed partial class L12GameEngine
                 ResolveDeclaredHolyLock(item, CompositeDeclared(item, "artifactTarget").SingleOrDefault());
                 return true;
             case "祷告仪式":
-                CreatePrompt(1 - item.Controller, "opponent-confirm", "祷告仪式：是否同意公开下1张天灾卡？",
+                CreatePrompt(OpposingLeader(item.Controller), "opponent-confirm", "祷告仪式：是否同意公开下1张天灾卡？",
                     ["agree", "refuse"], 1, 1, "card-effect", item.StackItemId, isPrivate: false,
                     data: new Dictionary<string, string>
                     {
@@ -154,7 +154,7 @@ public sealed partial class L12GameEngine
             }
             case "qianyang-draw":
             {
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "〈乾坤 阳〉抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "〈乾坤 阳〉抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             }
@@ -165,7 +165,7 @@ public sealed partial class L12GameEngine
 
     private void QueueS2ExorcistReturns(int tacticController, L12CardInstance tactic)
     {
-        var owner = State.Players[1 - tacticController];
+        var owner = State.Players[OpposingLeader(tacticController)];
         var candidates = PublicLegions(owner).Where(card => card.CardId == "S02-0001")
             .Select(exorcist => CreateTriggerCandidate(owner.PlayerIndex, exorcist, "s2-after-opponent-tactic",
                 $"对方〈{tactic.Name}〉效果结算后的触发",
@@ -269,7 +269,7 @@ public sealed partial class L12GameEngine
             if (holyLock is not null)
             {
                 source.AttachedCards.Remove(holyLock);
-                var owner = holyLock.OwnerIndex is >= 0 and <= 1 ? holyLock.OwnerIndex.Value : 1 - item.Controller;
+                var owner = holyLock.OwnerIndex is >= 0 and <= 1 ? holyLock.OwnerIndex.Value : OpposingLeader(item.Controller);
                 ResetCardForPrivateZone(holyLock);
                 State.Players[owner].Graveyard.Add(holyLock);
                 if (source.AttachedCards.All(card => card.CardId != "S02-0013"))
@@ -370,7 +370,7 @@ public sealed partial class L12GameEngine
     {
         var owner = State.Players[item.Controller];
         var source = FindSource(item);
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         var target = new[] { opponent.Relic }.Concat(opponent.ExtraRelics)
             .FirstOrDefault(card => card is { CardType: "artifact" } && card.InstanceId == targetId);
         if (target is null)
@@ -393,7 +393,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         if (player.Hand.Count <= 4)
         {
-            if (!Draw(player, 1, logEffectDraw: false)) SetWinner(1 - item.Controller, "〈防御部署〉抽牌时牌库为空");
+            if (!Draw(player, 1, logEffectDraw: false)) SetWinner(OpposingLeader(item.Controller), "〈防御部署〉抽牌时牌库为空");
             else AddEvent("draw", item.Controller, "〈防御部署〉因手牌不高于4张抽取1张牌", source is null ? [] : [source]);
         }
         FinishStackItem(item);
@@ -421,7 +421,7 @@ public sealed partial class L12GameEngine
             var counter = player.Hand.FirstOrDefault(candidate => candidate.InstanceId == declared[index]
                 && IsCounterDeploymentCandidate(candidate));
             if (counter is null || slotText?.Split(':') is not ["1", var slotValue]
-                || !int.TryParse(slotValue, out var slot) || slot is < 0 or > 2
+                || !int.TryParse(slotValue, out var slot) || (uint)slot >= (uint)BoardColumns
                 || !usedSlots.Add(slotText) || player.Field[1][slot] is not null)
                 continue;
 

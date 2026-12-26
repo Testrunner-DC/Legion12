@@ -103,7 +103,7 @@ public sealed partial class L12GameEngine
         if (attackRoot.Trigger != "opponent-attack" || pending is null) return false;
         var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var targetExists = pending.Target.Type == "master"
-            || FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _) is not null;
+            || FindOnField(State.Players[DefendingSeat(pending)], pending.Target.InstanceId, out _, out _) is not null;
         if (attacker is null || !targetExists
             || attackRoot.Controller != pending.AttackerPlayer
             || attackRoot.SourceInstanceId != pending.AttackerInstanceId) return false;
@@ -177,7 +177,7 @@ public sealed partial class L12GameEngine
         var source = FindSource(item) ?? item.SourceSnapshot;
         var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var target = pending.Target.Type == "legion"
-            ? FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _)
+            ? FindOnField(State.Players[DefendingSeat(pending)], pending.Target.InstanceId, out _, out _)
             : null;
         var participants = new List<L12CardInstance>();
         if (source is not null) participants.Add(source);

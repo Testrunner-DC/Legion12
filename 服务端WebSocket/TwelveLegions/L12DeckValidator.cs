@@ -15,7 +15,8 @@ public static class L12DeckValidator
         L12Catalog catalog,
         L12PresetDeckDefinition preset,
         out string error,
-        IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null)
+        IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null,
+        bool withCity = false)
         => TryValidate(catalog, new L12CustomDeckSubmission
         {
             RepresentativeCardIds = preset.RepresentativeCardIds?.ToList(),
@@ -28,21 +29,22 @@ public static class L12DeckValidator
             AlternateArtSelections = new Dictionary<string, string>(preset.AlternateArtSelections, StringComparer.OrdinalIgnoreCase),
             AlternateArtCopies = preset.AlternateArtCopies.ToDictionary(item => item.Key,
                 item => item.Value.ToList(), StringComparer.OrdinalIgnoreCase),
-        }, out _, out error, cardRestrictions);
+        }, out _, out error, cardRestrictions, withCity);
 
     public static bool TryValidate(
         L12Catalog catalog,
         L12CustomDeckSubmission submission,
         out L12PresetDeckDefinition deck,
         out string error,
-        IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null)
+        IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null,
+        bool withCity = false)
     {
         deck = null!;
         if (!TryValidateCounts(catalog, new L12DeckCountSubmission(submission.Name, submission.MasterId,
                 CountCards(submission.CardIds), CountCards(submission.MoraleIds), CountCards(submission.SpecialIds),
                 CountCards(submission.BenchIds), (submission.AlternateArtCopies ?? []).ToDictionary(item => item.Key,
                     item => (IReadOnlyList<string>?)item.Value)),
-                out error, cardRestrictions)) return false;
+                out error, cardRestrictions, withCity)) return false;
         if (submission.RepresentativeCardIds is { } representatives)
         {
             var main = submission.CardIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -85,15 +87,17 @@ public static class L12DeckValidator
             .Select(group => new L12DeckCardQuantity(group.Key, CountCards(group))).ToArray();
 
     public static bool TryValidateCounts(L12Catalog catalog, L12DeckCountSubmission submission,
-        out string error, IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null)
+        out string error, IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions = null,
+        bool withCity = false)
     {
         if (submission is null) { error = "牌库计数字段无效"; return false; }
-        try { return ValidateCountCore(catalog, submission, out error, cardRestrictions); }
+        try { return ValidateCountCore(catalog, submission, out error, cardRestrictions, withCity); }
         catch (OverflowException) { error = "牌库数量超出可处理范围"; return false; }
     }
 
     private static bool ValidateCountCore(L12Catalog catalog, L12DeckCountSubmission submission,
-        out string error, IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions)
+        out string error, IReadOnlyList<L12CardRestrictionConfig>? cardRestrictions,
+        bool withCity = false)
     {
         var name = submission.Name?.Trim() ?? string.Empty;
         if (name.Length is < 1 or > 24)
@@ -107,10 +111,26 @@ public static class L12DeckValidator
             error = "请选择有效的主宰";
             return false;
         }
+        if (withCity && master.CardType != "master")
+        {
+            error = "该玩法必须选择主宰";
+            return false;
+        }
         if (master.Id == "S01-02M2")
         {
             error = "复苏的奥西里斯不能被选择为主宰；选择伊西斯时会自动置入额外区并在开局进入墓地";
             return false;
+        }
+        long mainDeckLimit = 50;
+        if (withCity)
+        {
+            var city = CityFor(catalog, master.Id);
+            if (ArmorCount(city) <= 0)
+            {
+                error = "当前主宰所属阵营缺少唯一且城甲数为正的主城";
+                return false;
+            }
+            mainDeckLimit = 50L + ArmorCount(city);
         }
         if (submission.Main is null || submission.Morale is null || submission.Special is null
             || new[] { submission.Main, submission.Morale, submission.Special, submission.Bench ?? [] }
@@ -139,9 +159,9 @@ public static class L12DeckValidator
         }
         var countedMainDeckSize = CountCards(main.Where(item => !catalog.Cards.TryGetValue(item.CardId, out var card)
             || !L12SpecialDeckRules.DoesNotCountTowardMainDeck(card)));
-        if (countedMainDeckSize is < 40 or > 50)
+        if (countedMainDeckSize < 40 || countedMainDeckSize > mainDeckLimit)
         {
-            error = $"主牌库须为 40–50 张（规则标明不计入构筑的卡牌除外，当前 {countedMainDeckSize} 张）";
+            error = $"主牌库须为 40–{mainDeckLimit} 张（规则标明不计入构筑的卡牌除外，当前 {countedMainDeckSize} 张）";
             return false;
         }
         var excessive = main.Select(item => new
@@ -267,5 +287,22 @@ public static class L12DeckValidator
 
         error = string.Empty;
         return true;
+    }
+
+    // Both editions print the same armor icon. S1 imported it as cost and S2 as HP.
+    internal static int ArmorCount(L12CardDefinition? card)
+        => card?.CardType == "divinity" ? card.Cost ?? card.Hp ?? 0 : 0;
+
+    public static L12CardDefinition? CityFor(L12Catalog catalog, string masterId)
+    {
+        if (catalog is null || string.IsNullOrWhiteSpace(masterId)) return null;
+        if (!catalog.Cards.TryGetValue(masterId, out var master) || master is null
+            || master.CardType != "master")
+            return null;
+        var cities = catalog.Cards.Values
+            .Where(card => card is not null && card.CardType == "divinity" && card.Faction == master.Faction)
+            .Take(2)
+            .ToArray();
+        return cities.Length == 1 && ArmorCount(cities[0]) > 0 ? cities[0] : null;
     }
 }

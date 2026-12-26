@@ -109,6 +109,10 @@ public sealed class L12CustomDeckSubmission
 
 public sealed class L12RoomOptions
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VariantId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SeatRevision { get; init; }
     // Empty values are intentional: the room manager authoritatively normalizes legacy/partial payloads
     // into a friendly-room scope. Clients may opt into the current season disaster snapshot, but cannot
     // turn a friendly room into ranked play or inject arbitrary season-pool contents.
@@ -395,8 +399,28 @@ public sealed class L12PlayerState
     public required string MasterId { get; init; }
     public required string MasterName { get; init; }
     public string? MasterImageUrl { get; init; }
-    public int Hp { get; set; }
-    public int MaxHp { get; init; }
+    // Team seats share the same resource, including writes by existing card effects.
+    private int _hp;
+    private L12PlayerState? _teamLeader;
+    public int Hp
+    {
+        get => _teamLeader?.Hp ?? _hp;
+        set { if (_teamLeader is null) _hp = value; else _teamLeader.Hp = value; }
+    }
+    private int _maxHp;
+    public int MaxHp { get => _maxHp; init => _maxHp = value; }
+    internal void RestoreTeamLink(L12PlayerState leader)
+    {
+        _teamLeader = leader;
+        Field = leader.Field;
+    }
+
+    internal void SetTeamBoard(L12CardInstance?[][] field, int combinedHp, L12PlayerState leader)
+    {
+        Field = field;
+        _teamLeader = ReferenceEquals(leader, this) ? null : leader;
+        _hp = _maxHp = combinedHp;
+    }
     public bool MasterTapped { get; set; }
     public List<L12CardInstance> Library { get; } = [];
     public List<L12CardInstance> Hand { get; } = [];
@@ -491,6 +515,8 @@ public sealed class L12PendingDefense
     /// <summary>一次进攻的公开日志关联键；旧检查点没有此字段时保持 null。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CombatId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DefendingSeat { get; set; }
     public required int AttackerPlayer { get; init; }
     public required string AttackerInstanceId { get; init; }
     public required L12AttackTarget Target { get; set; }
@@ -538,12 +564,12 @@ public sealed class L12PendingDefense
         // Detach all mutable collections so earlier frames cannot acquire later choices.
         copy.DefenseExtraDiscardSources = DefenseExtraDiscardSources?.ToList();
         copy.DeclaredSupportIds = [.. DeclaredSupportIds];
-        copy.DeclaredBlockIds = bothHands || viewer == 1 - AttackerPlayer ? [.. DeclaredBlockIds] : [];
+        copy.DeclaredBlockIds = bothHands || viewer == (DefendingSeat ?? 1 - AttackerPlayer) ? [.. DeclaredBlockIds] : [];
         copy.LethalReplacementDecisions = new(LethalReplacementDecisions, StringComparer.Ordinal);
         copy.LethalReplacementSubstitutes = new(StringComparer.Ordinal);
         foreach (var (id, substitute) in LethalReplacementSubstitutes)
         {
-            var controller = id == AttackerInstanceId ? AttackerPlayer : 1 - AttackerPlayer;
+            var controller = id == AttackerInstanceId ? AttackerPlayer : DefendingSeat ?? 1 - AttackerPlayer;
             if (bothHands || viewer == controller)
                 copy.LethalReplacementSubstitutes[id] = substitute;
         }
@@ -899,6 +925,8 @@ public sealed class L12AuthorityEvent
 
 public sealed class L12ResponseWindow
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public L12VariantPriority? TeamPriority { get; set; }
     public int PriorityPlayer { get; set; }
     public int ConsecutivePasses { get; set; }
     /// <summary>窗口创建时冻结的双方响应模式；null 表示双方均为历史默认模式。</summary>
@@ -1063,6 +1091,9 @@ public sealed record L12ActionEvent(
 
 public sealed class L12GameState
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    public L12VariantSetup? Variant { get; internal set; }
     // Display-only history. Never serialize in state hashes, analytics or live snapshots.
     internal List<L12ReportRound>? ReportRounds { get; set; }
 
@@ -1209,6 +1240,9 @@ public sealed record L12GameSnapshot(
     Dictionary<string, string[]> LegalAttackTargets,
     string StateHash)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    internal object? Variant { get; init; }
     // Public rule projection only; not a field of the authoritative game state.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[]? LegionPlacementRows { get; init; }
@@ -1263,7 +1297,9 @@ public sealed record L12GmCommand(
 public sealed record L12SandboxRequest(
     L12CustomDeckSubmission? PlayerDeck = null,
     L12CustomDeckSubmission? OpponentDeck = null,
-    string DisasterMode = "none");
+    string DisasterMode = "none",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<L12CustomDeckSubmission>? SeatDecks = null);
 
 public static class L12PlayerFacingText
 {

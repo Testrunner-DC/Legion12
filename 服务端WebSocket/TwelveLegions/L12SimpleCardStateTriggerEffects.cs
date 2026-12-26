@@ -94,7 +94,7 @@ public sealed partial class L12GameEngine
     {
         var player = State.Players[controller];
         var targetPlayer = spec.TargetScope == L12SimpleCardStateTriggerEffects.OpponentLegion
-            ? State.Players[1 - controller] : player;
+            ? State.Players[OpposingLeader(controller)] : player;
         var candidates = spec.TargetScope == L12SimpleCardStateTriggerEffects.Source
             ? PublicLegions(player).Where(card => card.InstanceId == sourceInstanceId)
             : PublicLegions(targetPlayer);
@@ -144,7 +144,7 @@ public sealed partial class L12GameEngine
             steps.Add(PublicTriggerStep("field-legion", "cardTarget", spec.PromptText, targets,
                 requiredChoice: spec.Optional ? "mode:use" : null,
                 targetPlayerIndex: spec.TargetScope == L12SimpleCardStateTriggerEffects.OpponentLegion
-                    ? 1 - candidate.Controller : candidate.Controller,
+                    ? OpposingLeader(candidate.Controller) : candidate.Controller,
                 allowCancel: spec.Optional));
         }
 
@@ -231,7 +231,7 @@ public sealed partial class L12GameEngine
         var targetId = spec.TargetScope == L12SimpleCardStateTriggerEffects.Source
             ? item.SourceInstanceId : PublicTriggerDeclared(item, "cardTarget");
         var targetPlayer = spec.TargetScope == L12SimpleCardStateTriggerEffects.OpponentLegion
-            ? State.Players[1 - item.Controller] : State.Players[item.Controller];
+            ? State.Players[OpposingLeader(item.Controller)] : State.Players[item.Controller];
         var target = LegalSimpleCardStateTargets(item.Controller, spec, item.SourceInstanceId)
             .FirstOrDefault(card => card.InstanceId == targetId);
         var source = FindSource(item) ?? item.SourceSnapshot ?? CreatePlayerCard(item.SourceCardId, item.SourceInstanceId, item.Controller);

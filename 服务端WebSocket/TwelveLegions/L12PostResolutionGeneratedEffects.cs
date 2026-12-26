@@ -55,7 +55,7 @@ public sealed partial class L12GameEngine
         }
         if (L12StructuredCardRules.RequiresPreStackHandPlayTarget(repeatedCardId))
         {
-            var targets = PublicLegions(State.Players[1 - controller]).Select(card => card.InstanceId).ToArray();
+            var targets = PublicLegions(State.Players[OpposingLeader(controller)]).Select(card => card.InstanceId).ToArray();
             if (targets.Length == 0)
             {
                 AddEvent("effect-noop", controller, $"〈{source.Name}〉的重复效果没有合法目标", source);
@@ -142,7 +142,7 @@ public sealed partial class L12GameEngine
             && selection.UnavailableReason is { } selectionReason)
             return selectionReason;
 
-        var enemy = State.Players[1 - player.PlayerIndex];
+        var enemy = State.Players[OpposingLeader(player.PlayerIndex)];
         return (player.MasterId, ability) switch
         {
             ("S01-02M3", "medjedDebuff") when !PublicLegions(enemy).Any()

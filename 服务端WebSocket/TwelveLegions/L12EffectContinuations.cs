@@ -95,7 +95,7 @@ public sealed partial class L12GameEngine
             }
             case "takasugi-enter-target":
             {
-                var opponent = State.Players[1 - item.Controller];
+                var opponent = State.Players[OpposingLeader(item.Controller)];
                 if (FindOnField(opponent, chosen[0], out _, out _) is { } target && IsFieldLegion(target))
                     AddTimedModifier(target, 0, -2, State.TurnSerial, item.SourceName);
                 else RecordPromptContinuationFailure(item,
@@ -177,10 +177,10 @@ public sealed partial class L12GameEngine
     /// </summary>
     private bool KillTarget(L12StackItem sourceItem, string instanceId, string reason)
     {
-        for (var owner = 0; owner < 2; owner++)
+        for (var owner = 0; owner < State.Players.Length; owner++)
         {
             var target = FindOnField(State.Players[owner], instanceId, out _, out _);
-            if (target is null) continue;
+            if (target is null || !ControlsFieldCard(owner, target)) continue;
             var source = FindSource(sourceItem);
             if (source is null) return true;
             var killEvent = new L12KillSourceEvent(
@@ -383,7 +383,7 @@ public sealed partial class L12GameEngine
         var legion = FindOnField(player, item.Data.GetValueOrDefault("gaotianyuanMoveTarget"), out var row, out var slot);
         var (targetRow, targetSlot) = ParseSlot(slotChoice);
         if (legion is null || !IsFieldLegion(legion) || legion.Tapped || legion.Hidden
-            || targetRow is < 0 or > 1 || targetSlot is < 0 or > 2
+            || targetRow is < 0 or > 1 || (uint)targetSlot >= (uint)BoardColumns
             || Math.Abs(row - targetRow) + Math.Abs(slot - targetSlot) != 1
             || L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId) && targetRow == 1
             || player.Field[targetRow][targetSlot] is not null)
@@ -528,7 +528,7 @@ public sealed partial class L12GameEngine
     private IEnumerable<string> EmptySlots(L12PlayerState player)
     {
         for (var row = 0; row < 2; row++)
-            for (var slot = 0; slot < 3; slot++)
+            for (var slot = 0; slot < player.Field[row].Length; slot++)
                 if (player.Field[row][slot] is null && !(L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId) && row == 1))
                     yield return $"{row}:{slot}";
     }
@@ -536,7 +536,7 @@ public sealed partial class L12GameEngine
     private static IEnumerable<string> AllEmptyBattlefieldSlots(L12PlayerState player)
     {
         for (var row = 0; row < 2; row++)
-            for (var slot = 0; slot < 3; slot++)
+            for (var slot = 0; slot < player.Field[row].Length; slot++)
                 if (player.Field[row][slot] is null)
                     yield return $"{row}:{slot}";
     }

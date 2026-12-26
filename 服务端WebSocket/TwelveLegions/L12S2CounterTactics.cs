@@ -18,7 +18,7 @@ public sealed partial class L12GameEngine
         if (L12StructuredCardSemantics.UsesSpecialResponsePlan(cardId, "s2-counter"))
             return top.Controller != playerIndex
                 && (top.Trigger == "opponent-attack"
-                    ? State.PendingDefense?.AttackerPlayer == 1 - playerIndex
+                    ? State.PendingDefense?.AttackerPlayer == OpposingLeader(playerIndex)
                     : IsRespondableCardEffectActivation(top));
         var timing = ResponseTimingContext(top);
         if (timing.Trigger != "authority-event" || timing.Controller == playerIndex) return false;
@@ -185,7 +185,7 @@ public sealed partial class L12GameEngine
                 return;
             }
             case "supply-plunder-draw":
-                if (!Draw(State.Players[item.Controller], 1)) SetWinner(1 - item.Controller, "〈粮草掠夺〉抽牌时牌库为空");
+                if (!Draw(State.Players[item.Controller], 1)) SetWinner(OpposingLeader(item.Controller), "〈粮草掠夺〉抽牌时牌库为空");
                 FinishStackItem(item);
                 return;
             case "毒药发作":
@@ -221,7 +221,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[item.Controller];
         if (player.Library.Count == 0)
         {
-            SetWinner(1 - item.Controller, "〈乾坤·阴〉展示牌库顶部时牌库为空");
+            SetWinner(OpposingLeader(item.Controller), "〈乾坤·阴〉展示牌库顶部时牌库为空");
             RecordResolutionFailure(item, "展示牌库顶部时牌库为空",
                 "牌库为空，无法展示牌库顶部卡牌");
             FinishStackItem(item);

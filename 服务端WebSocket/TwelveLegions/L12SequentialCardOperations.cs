@@ -17,14 +17,19 @@ public sealed partial class L12GameEngine
             return result.Success;
         }
 
-        var first = DrawSeat(firstSeat, firstCount);
-        var second = DrawSeat(1 - firstSeat, secondCount);
+        var first = true;
+        var second = true;
+        foreach (var player in State.Players.OrderBy(p => p.PlayerIndex == firstSeat ? 0 : SameSide(p.PlayerIndex, firstSeat) ? 1 : 2))
+        {
+            if (SameSide(player.PlayerIndex, firstSeat)) first &= DrawSeat(player.PlayerIndex, firstCount);
+            else second &= DrawSeat(player.PlayerIndex, secondCount);
+        }
         if (first && second) return true;
         item.Data["effectResultStatus"] = "failed";
         if (!first && !second)
             SetDraw($"〈{item.SourceName}〉双方均无法完成抽牌，平局", agreed: false, byRule: true);
         else
-            SetWinner(first ? firstSeat : 1 - firstSeat, $"{item.SourceName}操作牌库时牌库为空");
+            SetWinner(first ? firstSeat : OpposingLeader(firstSeat), $"{item.SourceName}操作牌库时牌库为空");
         return false;
     }
 
@@ -33,7 +38,7 @@ public sealed partial class L12GameEngine
     {
         if (result.Success) return true;
         if (origin is not null) origin.Data["effectResultStatus"] = "failed";
-        if (requested > 0) SetWinner(1 - player.PlayerIndex, $"{source}操作牌库时牌库为空");
+        if (requested > 0) SetWinner(OpposingLeader(player.PlayerIndex), $"{source}操作牌库时牌库为空");
         return false;
     }
 }

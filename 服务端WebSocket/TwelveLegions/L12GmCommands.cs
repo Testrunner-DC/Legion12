@@ -55,7 +55,7 @@ public sealed partial class L12GameEngine
 
     private CommandResult HandleGmCore(L12GmCommand command)
     {
-        if (command.TargetPlayer is < 0 or > 1) return CommandResult.Reject("GM 目标玩家无效");
+        if ((uint)command.TargetPlayer >= (uint)State.Players.Length) return CommandResult.Reject("GM 目标玩家无效");
         if (string.IsNullOrWhiteSpace(command.Type)) return CommandResult.Reject("缺少 GM 操作类型");
 
         var result = command.Type switch
@@ -192,7 +192,7 @@ public sealed partial class L12GameEngine
         if (card.CardType == "legion")
         {
             if (command.Row is null || command.Row < 0 || command.Row > 1
-                || command.Slot is null || command.Slot < 0 || command.Slot > 2)
+                || command.Slot is null || command.Slot < 0 || command.Slot >= BoardColumns)
                 return CommandResult.Reject("请选择 0–1 排、0–2 格的合法阵地");
             var targetRow = command.Row.GetValueOrDefault();
             var targetSlot = command.Slot.GetValueOrDefault();
@@ -597,7 +597,7 @@ public sealed partial class L12GameEngine
             case L12Phase.Disaster:
                 State.Phase = L12Phase.Reset;
                 var avalonTurnStartKey = $"trigger:avalon-turn-start:{State.TurnSerial}";
-                if (player.MasterId == "S02-06D1" && player.UsedAbilities.Add(avalonTurnStartKey))
+                if ((player.MasterId == "S02-06D1" || HasCity(player.PlayerIndex, "S02-06D1")) && player.UsedAbilities.Add(avalonTurnStartKey))
                 {
                     State.ResumeGmResetAfterStack = true;
                     QueueAvalonTurnStart(playerIndex);
@@ -625,7 +625,7 @@ public sealed partial class L12GameEngine
                         playerLogGroupId, "turn-start");
                 else if (!Draw(player, 1))
                 {
-                    SetWinner(1 - playerIndex, "抽牌阶段牌库为空");
+                    SetWinner(OpposingLeader(playerIndex), "抽牌阶段牌库为空");
                 }
                 else
                 {

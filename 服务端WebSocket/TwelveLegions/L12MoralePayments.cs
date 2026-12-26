@@ -2,6 +2,16 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12GameEngine
 {
+    private const string SharedMoraleResourceId = "variant:shared";
+    private const string SharedMoraleResourceType = "shared-morale";
+    private const string SharedMoraleDisplayName = "共用士气";
+
+    private bool CanSpendSharedMorale(L12PlayerState player)
+        => State.Variant?.CanSpendShared(player.PlayerIndex) == true;
+
+    private static bool IsSharedMoraleChoice(string? choiceId)
+        => string.Equals(choiceId, SharedMoraleResourceId, StringComparison.OrdinalIgnoreCase);
+
     private void BeginEffectMoralePayment(L12StackItem item, int cost, string afterPayment, Dictionary<string, string>? extra = null)
     {
         var player = State.Players[item.Controller];
@@ -84,6 +94,7 @@ public sealed partial class L12GameEngine
 
     private string? OrdinaryPaymentSemanticKey(L12PlayerState player, string choiceId)
     {
+        if (IsSharedMoraleChoice(choiceId)) return SharedMoraleResourceType;
         if (TryParseTemporaryMoralePaymentChoice(choiceId, out _)) return "temporary-morale";
         var morale = player.Morale.FirstOrDefault(card => card.InstanceId.Equals(
             choiceId, StringComparison.OrdinalIgnoreCase) && !card.Tapped);
@@ -110,13 +121,15 @@ public sealed partial class L12GameEngine
         var temporary = TemporaryMoralePaymentChoices(player, temporaryMoraleReserve).ToArray();
         var morale = player.Morale.Where(card => !card.Tapped && !excluded.Contains(card.InstanceId)).ToArray();
         var guards = SpendableFieldMoraleResources(player).Where(card => !excluded.Contains(card.InstanceId)).ToArray();
-        var candidateCount = temporary.Length + morale.Length + guards.Length;
+        var sharedAvailable = CanSpendSharedMorale(player) && !excluded.Contains(SharedMoraleResourceId);
+        var candidateCount = temporary.Length + morale.Length + guards.Length + (sharedAvailable ? 1 : 0);
         // 所有公开资源都必须支付时没有选择空间；直接支付可避免只有一个合法答案的空弹框。
         if (candidateCount <= totalCost) return false;
 
         var resourceKinds = temporary
             .Concat(morale.Select(card => card.InstanceId))
             .Concat(guards.Select(card => card.InstanceId))
+            .Concat(sharedAvailable ? new[] { SharedMoraleResourceId } : Array.Empty<string>())
             .Select(choice => OrdinaryPaymentSemanticKey(player, choice))
             .Distinct(StringComparer.Ordinal)
             .Take(2)
@@ -133,9 +146,11 @@ public sealed partial class L12GameEngine
         var availableTemporaryMorale = TemporaryMoralePaymentChoices(player, temporaryMoraleReserve).ToArray();
         var availableMorale = player.Morale.Where(card => !card.Tapped && !excluded.Contains(card.InstanceId)).ToArray();
         var availableGuards = SpendableFieldMoraleResources(player).Where(card => !excluded.Contains(card.InstanceId)).ToArray();
+        var availableShared = CanSpendSharedMorale(player) && !excluded.Any(IsSharedMoraleChoice);
         IEnumerable<string> choices = availableTemporaryMorale
             .Concat(availableMorale.Select(card => card.InstanceId))
             .Concat(availableGuards.Select(card => card.InstanceId));
+        if (availableShared) choices = choices.Append(SharedMoraleResourceId);
         if (allowCancel)
         {
             choices = choices.Append("cancel");
@@ -168,6 +183,12 @@ public sealed partial class L12GameEngine
                 .FieldMoraleResourceRule(guard.CardId)!.ResourceType;
             data[$"{guard.InstanceId}:activityState"] = guard.Tapped ? "rested" : "active";
         }
+        if (availableShared)
+        {
+            data[SharedMoraleResourceId] = SharedMoraleDisplayName;
+            data[$"{SharedMoraleResourceId}:resourceType"] = SharedMoraleResourceType;
+            data[$"{SharedMoraleResourceId}:activityState"] = "active";
+        }
         var resourceNames = new List<string>();
         if (availableTemporaryMorale.Length > 0) resourceNames.Add("临时士气");
         if (availableMorale.Any(card => !card.IsGodPower
@@ -180,6 +201,7 @@ public sealed partial class L12GameEngine
         resourceNames.AddRange(availableGuards
             .Select(guard => L12StructuredCardSemantics.FieldMoraleResourceRule(guard.CardId)!.DisplayName)
             .Distinct(StringComparer.Ordinal));
+        if (availableShared) resourceNames.Add(SharedMoraleDisplayName);
         var promptText = $"请选择支付费用的{string.Join("、", resourceNames)}";
         var sourceName = stackItemId is null
             ? data.GetValueOrDefault("cardInstanceId") is { Length: > 0 } sourceInstanceId
@@ -212,6 +234,8 @@ public sealed partial class L12GameEngine
         IReadOnlyCollection<string>? excludedResourceIds = null, int temporaryMoraleReserve = 0)
     {
         if (!CanConsumeSelectedResources(player, totalCost, selectedIds, excludedResourceIds, temporaryMoraleReserve)) return false;
+        if (selectedIds.Any(IsSharedMoraleChoice)
+            && State.Variant?.TrySpendShared(player.PlayerIndex) != true) return false;
         var excluded = excludedResourceIds?.ToHashSet(StringComparer.Ordinal) ?? [];
         var temporary = SelectedTemporaryMoraleCount(selectedIds);
         var selected = selectedIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -237,25 +261,34 @@ public sealed partial class L12GameEngine
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selectedTemporary = selectedIds.Where(id => TryParseTemporaryMoralePaymentChoice(id, out _)).ToArray();
         if (selectedTemporary.Any(id => !validTemporaryChoices.Contains(id))) return false;
+        var selectedSharedIds = selectedIds.Where(IsSharedMoraleChoice).ToArray();
+        if (selectedSharedIds.Length > 1) return false;
+        var selectedShared = selectedSharedIds.Length == 1;
+        if (selectedShared && excluded.Any(IsSharedMoraleChoice)) return false;
+        if (selectedShared && !CanSpendSharedMorale(player)) return false;
         var selected = selectedIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var morale = player.Morale.Where(card => selected.Contains(card.InstanceId)
             && !card.Tapped && !excluded.Contains(card.InstanceId)).ToArray();
         var guards = SpendableFieldMoraleResources(player).Where(card => selected.Contains(card.InstanceId)
             && !excluded.Contains(card.InstanceId)).ToArray();
-        return selectedTemporary.Length + morale.Length + guards.Length == totalCost;
+        return selectedTemporary.Length + morale.Length + guards.Length + (selectedShared ? 1 : 0) == totalCost;
     }
 
     private string[] SelectAutomaticOrdinaryResourcePaymentIds(L12PlayerState player, int totalCost,
         IReadOnlyCollection<string>? excludedResourceIds = null, int temporaryMoraleReserve = 0)
     {
         var excluded = excludedResourceIds?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
-        return TemporaryMoralePaymentChoices(player, temporaryMoraleReserve)
+        var selected = TemporaryMoralePaymentChoices(player, temporaryMoraleReserve)
             .Concat(player.Morale.Where(card => !card.Tapped && !excluded.Contains(card.InstanceId))
             .Select(card => card.InstanceId)
             .Concat(SpendableFieldMoraleResources(player)
                 .Where(card => !excluded.Contains(card.InstanceId))
                 .Select(card => card.InstanceId)))
-            .Take(totalCost).ToArray();
+            .Take(totalCost).ToList();
+        if (selected.Count < totalCost && CanSpendSharedMorale(player)
+            && !excluded.Contains(SharedMoraleResourceId))
+            selected.Add(SharedMoraleResourceId);
+        return selected.ToArray();
     }
 
     private int ActiveResourceCountExcluding(L12PlayerState player, IReadOnlyCollection<string>? excludedResourceIds,
@@ -264,7 +297,8 @@ public sealed partial class L12GameEngine
         var excluded = excludedResourceIds?.ToHashSet(StringComparer.Ordinal) ?? [];
         return Math.Max(0, player.TemporaryMorale - temporaryMoraleReserve)
             + player.Morale.Count(card => !card.Tapped && !excluded.Contains(card.InstanceId))
-            + SpendableFieldMoraleResources(player).Count(card => !excluded.Contains(card.InstanceId));
+            + SpendableFieldMoraleResources(player).Count(card => !excluded.Contains(card.InstanceId))
+            + (CanSpendSharedMorale(player) && !excluded.Contains(SharedMoraleResourceId) ? 1 : 0);
     }
 
     private void CompleteEffectMoralePayment(L12StackItem item, string afterPayment, IReadOnlyDictionary<string, string> data)

@@ -212,7 +212,7 @@ public sealed partial class L12GameEngine
                 target => target.DisasterLevel is 1 or 2, CanReturnMorale(player, 2)); return;
             case "武则天":
             {
-                var targets = State.Players[1 - item.Controller].Field.SelectMany(row => row)
+                var targets = State.Players[OpposingLeader(item.Controller)].Field.SelectMany(row => row)
                     .Where(target => target is { Tapped: true }).Cast<L12CardInstance>().ToList();
                 var choices = targets.Select(target => target.InstanceId).ToList();
                 if (!CanReturnMorale(player, 1) || choices.Count == 0) { FinishStackItem(item); return; }
@@ -303,7 +303,7 @@ public sealed partial class L12GameEngine
                 if (target is not null) AddTimedModifier(target, 2000, 0, State.TurnSerial, card.Name);
                 else RecordTargetSettlementFailure(item, targetId, "所选我方军团已离场或不再是军团");
                 var canContinue = CanReturnMorale(player, 2)
-                    && PublicLegions(State.Players[1 - item.Controller]).Any(candidate => candidate.Troops <= 6000);
+                    && PublicLegions(State.Players[OpposingLeader(item.Controller)]).Any(candidate => candidate.Troops <= 6000);
                 if (!canContinue)
                 {
                     FinishStackItem(item);
@@ -332,11 +332,11 @@ public sealed partial class L12GameEngine
                 return;
             }
             case "peace-draw":
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "议和谈判抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "议和谈判抽牌时牌库为空");
                 FinishStackItem(item);
                 return;
             case "peace-negotiation":
-                CreatePrompt(1 - item.Controller, "opponent-confirm", "是否同意〈议和谈判〉？", ["agree", "refuse"], 1, 1,
+                CreatePrompt(OpposingLeader(item.Controller), "opponent-confirm", "是否同意〈议和谈判〉？", ["agree", "refuse"], 1, 1,
                     "card-effect", item.StackItemId, isPrivate: false,
                     data: WithPromptNarrative(
                         new Dictionary<string, string>
@@ -422,7 +422,7 @@ public sealed partial class L12GameEngine
             {
                 if (State.ActivePlayer == item.Controller) { FinishStackItem(item); return; }
                 var targetId = PublicTriggerDeclared(item, "moraleTarget");
-                var morale = State.Players[1 - item.Controller].Morale.FirstOrDefault(card => card.InstanceId == targetId);
+                var morale = State.Players[OpposingLeader(item.Controller)].Morale.FirstOrDefault(card => card.InstanceId == targetId);
                 if (morale is not null) LockUntilNextResetByEffect(item, morale);
                 else AddEvent("effect-cancelled", item.Controller,
                     "花木兰已声明的对方士气目标在结算时失效；仅取消该段", card);
@@ -548,7 +548,7 @@ public sealed partial class L12GameEngine
     private void PromptEnemyLegion(L12StackItem item, string action, string text,
         Func<L12CardInstance, bool> predicate, bool optional)
     {
-        var targets = State.Players[1 - item.Controller].Field.SelectMany(row => row)
+        var targets = State.Players[OpposingLeader(item.Controller)].Field.SelectMany(row => row)
             .Where(target => target is not null && !target.Hidden && predicate(target))
             .Cast<L12CardInstance>().ToList();
         var choices = targets.Select(target => target.InstanceId).ToList();

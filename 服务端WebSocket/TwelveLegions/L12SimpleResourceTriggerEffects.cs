@@ -124,7 +124,7 @@ public sealed partial class L12GameEngine
         L12SimpleResourceTriggerSpec spec)
     {
         var player = State.Players[item.Controller];
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         return spec.CandidateCondition switch
         {
             null => true,

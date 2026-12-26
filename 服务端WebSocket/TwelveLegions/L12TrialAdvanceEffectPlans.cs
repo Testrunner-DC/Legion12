@@ -307,7 +307,7 @@ public sealed partial class L12GameEngine
     private void QueueAvalonTurnStart(int playerIndex)
     {
         var player = State.Players[playerIndex];
-        var source = CreateCard("S02-06D1", $"master-{playerIndex}");
+        var source = State.Variant?.CityCards[playerIndex] ?? CreateCard("S02-06D1", $"master-{playerIndex}");
         QueueTriggerCandidates([CreateTriggerCandidate(playerIndex, source, "turn-start", "回合开始时效果",
             new Dictionary<string, string> { ["ability"] = "avalonTurnStart" })]);
     }

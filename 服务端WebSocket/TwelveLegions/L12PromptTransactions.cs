@@ -60,7 +60,7 @@ public sealed partial class L12GameEngine
             && !string.IsNullOrWhiteSpace(prompt.SourceCardId)
             && prompt.Step is >= 0
             && prompt.CreatedRevision is >= 0
-            && prompt.Controller is >= 0 and <= 1;
+            && prompt.Controller is >= 0 and <= 3;
 
     private static bool PromptMatchesActivation(L12Prompt prompt, L12PendingActivation activation)
         => prompt.Data.TryGetValue("activationId", out var dataActivationId)
@@ -148,7 +148,7 @@ public sealed partial class L12GameEngine
 
     private bool IsPendingActivationSourceValid(L12PendingActivation activation)
     {
-        if (activation.Controller is < 0 or > 1
+        if ((uint)activation.Controller >= (uint)State.Players.Length
             || string.IsNullOrWhiteSpace(activation.ActivationId)
             || string.IsNullOrWhiteSpace(activation.SourceInstanceId)
             || string.IsNullOrWhiteSpace(activation.SourceCardId)
@@ -196,7 +196,8 @@ public sealed partial class L12GameEngine
         if (activation.PlayCardInstanceId is not null) return true;
 
         var player = State.Players[activation.Controller];
-        var source = FindOnField(player, activation.SourceInstanceId, out _, out _)
+        var source = City(player.PlayerIndex, activation.SourceInstanceId)
+            ?? FindOnField(player, activation.SourceInstanceId, out _, out _)
             ?? (player.Relic?.InstanceId == activation.SourceInstanceId ? player.Relic : null)
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == activation.SourceInstanceId)
             ?? player.SpecialZones.Trials.FirstOrDefault(card => card.InstanceId == activation.SourceInstanceId)

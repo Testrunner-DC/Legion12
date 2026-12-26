@@ -20,11 +20,11 @@ public sealed partial class L12GameEngine
             {
                 if (source.Tapped) return CommandResult.Reject("吉原的花魁必须为活跃状态");
                 var own = PublicLegions(player).Select(card => card.InstanceId).ToList();
-                var enemy = PublicLegions(State.Players[1 - controller]).Select(card => card.InstanceId).ToList();
+                var enemy = PublicLegions(State.Players[OpposingLeader(controller)]).Select(card => card.InstanceId).ToList();
                 if (own.Count == 0 || enemy.Count == 0) return CommandResult.Reject("双方战场各需要至少1张军团");
                 return BeginPendingActivationSequence(controller, source, ability,
                 [
-                    new L12ActivationSelectionStep { Kind = "enemy-legion", DeclarationKey = "enemyTarget", Text = "吉原的花魁：选择本回合兵力-1000的对方军团", ValidChoices = enemy, MinChoose = 1, MaxChoose = 1, TargetPlayerIndex = 1 - controller, IsResponsePresentationTarget = true },
+                    new L12ActivationSelectionStep { Kind = "enemy-legion", DeclarationKey = "enemyTarget", Text = "吉原的花魁：选择本回合兵力-1000的对方军团", ValidChoices = enemy, MinChoose = 1, MaxChoose = 1, TargetPlayerIndex = OpposingLeader(controller), IsResponsePresentationTarget = true },
                     new L12ActivationSelectionStep { Kind = "field-legion", DeclarationKey = "ownTarget", Text = "吉原的花魁：选择本回合兵力+1000的我方军团", ValidChoices = own, MinChoose = 1, MaxChoose = 1, IsResponsePresentationTarget = true },
                 ]);
             }
@@ -255,7 +255,7 @@ public sealed partial class L12GameEngine
                 {
                     var (row, slot) = ParseSlot(values[^1]);
                     if (DeclaredEntryBattlefield(controller, choice) != controller
-                        || row is < 0 or > 1 || slot is < 0 or > 2
+                        || row is < 0 or > 1 || (uint)slot >= (uint)BoardColumns
                         || row == 1 && L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId))
                         return "荷鲁斯选择的登场位置无效";
                     if (player.Field[row][slot] is not { } occupant
@@ -539,7 +539,7 @@ public sealed partial class L12GameEngine
                 {
                     AddEvent("effect-failed", item.Controller,
                         "西芙效果抽牌时牌库为空", source is null ? [] : [source]);
-                    SetWinner(1 - item.Controller, "西芙效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "西芙效果抽牌时牌库为空");
                 }
                 break;
             case "athenaFrontBuff":
@@ -610,7 +610,7 @@ public sealed partial class L12GameEngine
         L12CardInstance source, string plan)
     {
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var steps = new List<L12ActivationSelectionStep>();
         List<string> OptionalModes(bool canUse) => canUse ? ["mode:none", "mode:use"] : ["mode:none"];
 
@@ -1175,7 +1175,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return true;
             case "wangzhaojun-draw":
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "王昭君效果抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "王昭君效果抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             case "kane-enter-mill":
@@ -1211,7 +1211,7 @@ public sealed partial class L12GameEngine
             }
             case "kojiro-discard":
             {
-                var opponent = State.Players[1 - item.Controller];
+                var opponent = State.Players[OpposingLeader(item.Controller)];
                 if (item.Data.GetValueOrDefault("starterConditionLocked") != "true" || opponent.Hand.Count == 0)
                 {
                     FinishStackItem(item);
@@ -1402,7 +1402,7 @@ public sealed partial class L12GameEngine
                 else if (segment == "heal")
                     HealMaster(item.Controller, 2, "探寻天空之城");
                 else if (segment == "draw" && !Draw(player, 1))
-                    SetWinner(1 - item.Controller, "探寻天空之城效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "探寻天空之城效果抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             }
@@ -1557,7 +1557,7 @@ public sealed partial class L12GameEngine
         {
             case "starter-kojiro-discard":
             {
-                var opponent = State.Players[1 - item.Controller];
+                var opponent = State.Players[OpposingLeader(item.Controller)];
                 var target = opponent.Hand.FirstOrDefault(card => chosen.Contains(card.InstanceId,
                     StringComparer.OrdinalIgnoreCase));
                 if (target is not null)

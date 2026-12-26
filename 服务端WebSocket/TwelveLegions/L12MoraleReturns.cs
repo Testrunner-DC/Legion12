@@ -180,7 +180,7 @@ public sealed partial class L12GameEngine
                 var locked = 0;
                 foreach (var id in declared)
                 {
-                    var lockTarget = FindOnField(State.Players[1 - item.Controller], id, out _, out _);
+                    var lockTarget = FindOnField(State.Players[OpposingLeader(item.Controller)], id, out _, out _);
                     if (lockTarget is null || !IsFieldLegion(lockTarget) || lockTarget.Hidden) continue;
                     LockUntilNextResetByEffect(item, lockTarget);
                     locked++;
@@ -196,7 +196,7 @@ public sealed partial class L12GameEngine
             }
             case "march-followup-paid":
             {
-                var targets = PublicLegions(State.Players[1 - item.Controller])
+                var targets = PublicLegions(State.Players[OpposingLeader(item.Controller)])
                     .Where(target => target.Troops <= 6000)
                     .Select(target => target.InstanceId).ToArray();
                 if (targets.Length == 0)

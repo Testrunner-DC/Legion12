@@ -20,7 +20,7 @@ public sealed partial class L12GameEngine
         else if (!Draw(State.Players[item.Controller], 1))
         {
             RecordResolutionFailure(item, "牌库数量不足，无法抽取1张牌");
-            SetWinner(1 - item.Controller, $"〈{item.SourceName}〉抽牌时牌库为空");
+            SetWinner(OpposingLeader(item.Controller), $"〈{item.SourceName}〉抽牌时牌库为空");
         }
         FinishStackItem(item);
     }

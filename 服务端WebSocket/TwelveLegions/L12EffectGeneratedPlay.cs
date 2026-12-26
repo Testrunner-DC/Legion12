@@ -12,7 +12,7 @@ public sealed partial class L12GameEngine
     private IEnumerable<string> EffectGeneratedFreePlaySlots(L12PlayerState player)
     {
         for (var row = 0; row < 2; row++)
-        for (var slot = 0; slot < 3; slot++)
+        for (var slot = 0; slot < player.Field[row].Length; slot++)
         {
             if (L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId) && row == 1) continue;
             var occupant = player.Field[row][slot];
@@ -156,7 +156,7 @@ public sealed partial class L12GameEngine
             var declared = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault()
                 ?? activation.DeclaredTargets.SingleOrDefault();
             if (declared is null || !declared.StartsWith("1:", StringComparison.Ordinal)
-                || !int.TryParse(declared[2..], out counterSlot) || counterSlot is < 0 or > 2
+                || !int.TryParse(declared[2..], out counterSlot) || (uint)counterSlot >= (uint)BoardColumns
                 || !CanUseEntrySlot(activation.Controller, player, 1, counterSlot))
             {
                 AbortEffectGeneratedFreePlay(activation,

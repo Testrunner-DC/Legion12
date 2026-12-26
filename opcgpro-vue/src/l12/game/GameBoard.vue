@@ -25,6 +25,10 @@ import { promptSelectedLabel } from './board/promptSelectedLabel'
 import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
 import { gameAction, gmAction, l12State, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
+import VariantBoardBar from './VariantBoardBar.vue'
+import { useDirectorAccess } from '../directorAccess'
+import { teamFrame } from '../variantAccess'
+import { teamAction } from '../net'
 import BattleEventLog, { type LogReadingPosition } from './BattleEventLog.vue'
 import BattleStackBar from './BattleStackBar.vue'
 import BattleUtilityDock from './BattleUtilityDock.vue'
@@ -536,21 +540,51 @@ function publicRevealDuration(kind: PublicRevealPresentation['kind']) {
   }
   return cardRevealDuration()
 }
+const { wide: variantWide } = useDirectorAccess()
+const team = computed(() => !props.readOnly && props.game.variant && teamFrame.value?.matchId === props.game.matchId
+  && teamFrame.value.me === props.game.you ? teamFrame.value : null)
+const teammateActing = computed(() => team.value?.state.owner != null && team.value.state.owner !== props.game.you)
+function playersShareTurn(a: number, b: number) {
+  const sides = props.game.variant?.seats
+  return sides ? sides[a] === sides[b] : a === b
+}
+function otherSide(player: number) {
+  const sides = props.game.variant?.seats
+  return sides ? sides.findIndex(s => s !== sides[player]) : 1 - player
+}
+const variantSandbox = computed(() => Boolean(!props.readOnly && props.game.variant && l12State.room?.sandbox))
+const sandboxSeat = ref(0)
+watch(() => props.game.matchId, () => { sandboxSeat.value = 0 })
+function switchSandboxSeat(index: number) {
+  if (!variantSandbox.value || !props.game.players[index] || l12State.pendingAction) return
+  clearOrdinaryInteractionState()
+  defenseIds.value = []
+  supportIds.value = []
+  mulliganIds.value = []
+  sandboxSeat.value = index
+}
 const controlledPlayerIndex = computed(() => {
+  if (variantSandbox.value) return sandboxSeat.value
   if (props.readOnly || !l12State.gmEnabled) return props.game.you
   const pendingPrompt = props.game.prompts?.[0]
   if (pendingPrompt) return pendingPrompt.playerIndex
   if (props.game.phase === 'Mulligan')
     return props.game.players.find(player => !player.mulliganDone)?.playerIndex ?? props.game.activePlayer
   if (props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice')
-    return 1 - props.game.pendingDefense.attackerPlayer
+    return otherSide(props.game.pendingDefense.attackerPlayer)
   return props.game.activePlayer
 })
+watch(() => [props.game.matchId, props.game.revision, variantSandbox.value] as const, () => {
+  if (!variantSandbox.value || l12State.pendingAction) return
+  const next = props.game.prompts?.[0]?.playerIndex
+  if (next != null && !props.game.prompts?.some(p => p.playerIndex === sandboxSeat.value))
+    switchSandboxSeat(next)
+}, { flush: 'post' })
 const me = computed(() => props.game.players[controlledPlayerIndex.value])
-const enemy = computed(() => props.game.players[1 - controlledPlayerIndex.value])
+const enemy = computed(() => props.game.players[otherSide(controlledPlayerIndex.value)])
 // The sandbox actor may change for prompts, but the observing player's board orientation never changes.
-const viewMe = computed(() => props.game.players[props.game.you])
-const viewEnemy = computed(() => props.game.players[1 - props.game.you])
+const viewMe = computed(() => props.game.players[variantSandbox.value ? sandboxSeat.value : props.game.you])
+const viewEnemy = computed(() => props.game.players[otherSide(viewMe.value.playerIndex)])
 const myMovingFaces = computed(() => movingZoneFaces(viewMe.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
 const enemyMovingFaces = computed(() => movingZoneFaces(viewEnemy.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
 // Phones keep one hand lane. Interactive GM sandbox follows the controlled actor;
@@ -570,7 +604,9 @@ const factionLabel = (faction: string) => getFactionPresentation(faction).label
 function isControlledPlayer(playerIndex: number) { return playerIndex === controlledPlayerIndex.value }
 const defenseTargetType = computed(() => props.game.pendingDefense?.stage === 'DefenseChoice'
   ? props.game.pendingDefense.target.type : null)
-const isMyMain = computed(() => props.game.phase === 'Main' && props.game.activePlayer === controlledPlayerIndex.value)
+const teamMain = computed(() => props.game.phase === 'Main'
+  && playersShareTurn(props.game.activePlayer, controlledPlayerIndex.value))
+const isMyMain = computed(() => teamMain.value && !teammateActing.value)
 const ordinaryEntryPlayer = computed(() => !props.readOnly && !props.replayPlaybackSpeed
   && props.game.phase === 'Main' && !hasBlockingPrompt.value && !props.game.pendingDefense
   && !props.game.effectStack?.length && !l12State.gmEnabled && !l12State.spectating
@@ -696,15 +732,17 @@ const deferredEntryPromptIds = computed(() => {
 // Route one actionable decision at a time. Keep the server queue intact,
 // including entries temporarily owned by a card animation.
 const presentationPrompts = computed(() => (props.game.prompts ?? [])
-  .filter(prompt => !deferredEntryPromptIds.value.has(prompt.promptId)).slice(0, 1))
+  .filter(prompt => (!variantSandbox.value || prompt.playerIndex === controlledPlayerIndex.value)
+    && !(teammateActing.value && prompt.kind === 'response')
+    && !deferredEntryPromptIds.value.has(prompt.promptId)).slice(0, 1))
 const responsePlayableIds = computed(() => {
   const response = presentationPrompts.value.find(prompt => prompt.kind === 'response')
   return response?.validChoices.filter(id => id !== 'pass') ?? []
 })
 const handPlayableIds = computed(() => {
-  if (isMyMain.value) return playableIds.value
+  if (isMyMain.value && !hasBlockingPrompt.value) return playableIds.value
   if (responsePlayableIds.value.length) return responsePlayableIds.value
-  if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice' && controlledPlayerIndex.value === 1 - props.game.pendingDefense.attackerPlayer && defenseTargetType.value === 'master')
+  if (!hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice' && !playersShareTurn(controlledPlayerIndex.value, props.game.pendingDefense.attackerPlayer) && defenseTargetType.value === 'master')
     return (me.value.hand ?? []).filter(card => card.cardType === 'legion').map(card => card.instanceId)
   return []
 })
@@ -854,7 +892,7 @@ function resetTargets() {
 }
 const defenseDock = ref(false)
 const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
-  && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
+  && !playersShareTurn(controlledPlayerIndex.value, props.game.pendingDefense.attackerPlayer) && !props.readOnly)
 const masterDefense = computed(() => defenseChoice.value && defenseTargetType.value === 'master')
 const supportDefense = computed(() => defenseChoice.value && defenseTargetType.value === 'legion')
 function blockerBadge(playerIndex: number) {
@@ -1638,7 +1676,7 @@ const combat = computed(() => {
   const pending = props.game.pendingDefense
   if (!pending) return null
   const attackerOwner = props.game.players[pending.attackerPlayer]
-  const targetOwner = props.game.players[1 - pending.attackerPlayer]
+  const targetOwner = props.game.players[otherSide(pending.attackerPlayer)]
   const attacker = [...attackerOwner.field.flat(), ...(attackerOwner.resolving ?? [])]
     .find(card => card?.instanceId === pending.attackerInstanceId)
   if (!attacker) return null
@@ -1698,7 +1736,7 @@ const mobileTurn = computed(() => {
   const side = (seat: number) => seat === you ? '我方' : '对方'
   const promptSeat = prompts?.[0]?.playerIndex ?? waitingPrompt?.playerIndex
   const seat = promptSeat ?? (pendingDefense?.stage === 'DefenseChoice'
-    ? 1 - pendingDefense.attackerPlayer
+    ? otherSide(pendingDefense.attackerPlayer)
     : phase === 'Main' && !pendingDefense && !effectStack?.length ? activePlayer : undefined)
   return {
     title: side(activePlayer) + '回合',
@@ -1901,12 +1939,14 @@ function withPromptBinding(extra: Record<string, unknown>) {
 function dispatchCommand(type: string, extra: Record<string, unknown> = {}) {
   if (props.readOnly) return
   if (l12State.pendingAction) return
+  if (props.game.variant && (!variantWide.value || (teammateActing.value
+    && (type !== 'resolvePrompt' || props.game.prompts?.some(p => p.promptId === extra.promptId && p.kind === 'response'))))) return
   if (type === 'mulligan') extra.cardInstanceIds = mulliganIds.value
   if (type === 'resolveDefense') {
     if (!Object.hasOwn(extra, 'cardInstanceIds'))
       extra.cardInstanceIds = defenseTargetType.value === 'legion' ? [...supportIds.value] : [...defenseIds.value]
   }
-  if (l12State.gmEnabled) sandboxAction(controlledPlayerIndex.value, { type, ...extra })
+  if (variantSandbox.value || l12State.gmEnabled) sandboxAction(controlledPlayerIndex.value, { type, ...extra })
   else gameAction({ type, ...extra })
   if (type === 'resolveDefense') { defenseIds.value = []; supportIds.value = [] }
 }
@@ -1921,7 +1961,7 @@ function continuePrompt(prompt: Prompt, extra: Record<string, unknown> = {}) {
 }
 const defenseDecisionContinuation = computed(() => Boolean(props.game.phase === 'Defense'
   && props.game.pendingDefense?.stage === 'DefenseChoice'
-  && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer)))
+  && !playersShareTurn(controlledPlayerIndex.value, props.game.pendingDefense.attackerPlayer)))
 const gameActionsBusy = computed(() => Boolean(boardInteractionSuspended.value || l12State.pendingAction
   || (cardPresentationBusy.value && !defenseDecisionContinuation.value)))
 function gameActionsCommand(type: string, extra: Record<string, unknown> = {}) {
@@ -2359,7 +2399,17 @@ function statusTexts(card: Card) {
 }</script>
 
 <template>
-  <div class="board-viewport" :data-card-view="shortCards ? 'short' : 'full'"
+  <section v-if="game.variant && !variantWide" class="variant-width-note" role="status">
+    变体对战需要至少 1280 × 720 的宽屏。请横屏、放大窗口或换用更大的屏幕，恢复后可继续操作。
+  </section>
+  <VariantBoardBar v-if="game.variant && variantWide" class="variant-stage-bar"
+    :game="game" :team="team" :seat="controlledPlayerIndex" :read-only="readOnly"
+    :sandbox="variantSandbox" :can-act="((teamMain && !hasBlockingPrompt) || !!game.prompts?.some(p => p.playerIndex === game.you && p.kind === 'response')) && !boardInteractionSuspended && !l12State.pendingAction"
+    @seat="switchSandboxSeat" @city="(cardInstanceId, ability) => freeCommand('activateAbility', { cardInstanceId, ability })"
+    @operate="teamAction" @refresh="teamAction('refresh', team?.state.revision ?? 0)">
+    <template #card="{ cardId }"><CardImage :card-id="cardId" :alt="cardId" intent="board" /></template>
+  </VariantBoardBar>
+  <div v-show="!game.variant || variantWide" class="board-viewport" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
     <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
     <div v-if="boardInteractionSuspended" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
@@ -2969,7 +3019,7 @@ function statusTexts(card: Card) {
         @click="boardControlMinimized = false">展开 · {{ battleActionSelectionStatus(paymentResourceIds.length, resourceSelectionPrompt.maxChoose) }}</button>
       </Teleport>
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : undefined" :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
-      <PromptOverlay v-if="replayPromptOverlayMounted" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
+      <PromptOverlay v-if="replayPromptOverlayMounted && (!game.variant || variantWide)" :game="game" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="l12State.pendingAction" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
     </div>
@@ -2978,6 +3028,10 @@ function statusTexts(card: Card) {
 </template>
 
 <style scoped>
+.variant-stage-bar{position:fixed!important;inset:52px 0 auto;height:60px;z-index:46!important}
+.variant-width-note{position:fixed;inset:0;display:grid;place-items:center;padding:28px;background:#0d171c;color:#f4d388;text-align:center}
+.board-viewport[data-variant]{top:112px!important}
+
 .board-stage{aspect-ratio:16/9}
 .board-viewport.gm-panel-docked{right:344px}
 .stage-layout{display:grid;grid-template-columns:340px 8px 92px 8px minmax(0,1fr) 320px;align-items:stretch;gap:0}

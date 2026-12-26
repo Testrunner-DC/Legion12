@@ -51,8 +51,7 @@ public sealed partial class L12GameEngine
             return true;
 
         var controller = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
-        var conditionMet = spec.Condition switch
+        bool MeetsCondition(L12PlayerState opponent) => spec.Condition switch
         {
             null => true,
             "opponent.hand>=6" => opponent.Hand.Count >= 6,
@@ -61,7 +60,11 @@ public sealed partial class L12GameEngine
             _ => throw new InvalidOperationException(
                 $"Unsupported opponent hand discard trigger condition: {spec.Condition}"),
         };
-        if (!conditionMet || opponent.Hand.Count == 0) return false;
+        var eligible = State.Players.Where(p => !SameSide(p.PlayerIndex, candidate.Controller)
+            && p.Hand.Count > 0 && MeetsCondition(p)).Select(p => p.PlayerIndex).ToArray();
+        if (eligible.Length == 0) return false;
+        // Eligibility is determined at trigger time, even if a response changes hand sizes.
+        if (State.Players.Length > 2) candidate.Data["eligibleDiscardOpponents"] = string.Join('|', eligible);
 
         candidate.Data["opponentDiscardConditionLocked"] = "true";
         candidate.Data["verifiedAtomicConditionLocked"] = "true";
@@ -73,7 +76,8 @@ public sealed partial class L12GameEngine
         var spec = L12OpponentHandDiscardTriggerEffects.Find(item.SourceCardId, item.Trigger);
         if (spec is null) return false;
 
-        var opponent = State.Players[1 - item.Controller];
+        var eligible = item.Data.GetValueOrDefault("eligibleDiscardOpponents")?.Split('|');
+        var opponent = State.Players[PrivateOpponent(item.Controller, eligible)];
         if (opponent.Hand.Count == 0)
         {
             RecordTargetSettlementFailure(item, "opponent.hand",
@@ -96,7 +100,7 @@ public sealed partial class L12GameEngine
             return false;
 
         var spec = L12OpponentHandDiscardTriggerEffects.Find(item.SourceCardId, item.Trigger);
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[prompt.PlayerIndex];
         var target = chosen.Count == 1
             ? opponent.Hand.FirstOrDefault(card => chosen.Contains(card.InstanceId,
                 StringComparer.OrdinalIgnoreCase))

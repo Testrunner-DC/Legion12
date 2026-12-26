@@ -685,7 +685,7 @@ public sealed partial class L12GameEngine
         {
             var parts = choice.Split(':');
             return parts.Length == 2 && int.TryParse(parts[0], out var row) && int.TryParse(parts[1], out var slot)
-                && row is >= 0 and < 2 && slot is >= 0 and < 3;
+                && row is >= 0 and < 2 && slot is >= 0 and < 4;
         }
         for (var index = 0; index < choices.Count; index++)
         {
@@ -882,7 +882,7 @@ public sealed partial class L12GameEngine
         {
             var parts = choice.Split(':');
             return parts.Length == 2 && int.TryParse(parts[0], out var row) && int.TryParse(parts[1], out var slot)
-                && row is >= 0 and < 2 && slot is >= 0 and < 3;
+                && row is >= 0 and < 2 && slot is >= 0 and < 4;
         }
 
         if (materialChoices.All(fieldIds.Contains)) data["choiceMode"] = "board-target";
@@ -962,12 +962,15 @@ public sealed partial class L12GameEngine
             ?? (mine.Relic?.InstanceId == instanceId ? mine.Relic : null);
         if (card is not null) return card;
 
-        var opponent = State.Players[1 - viewer];
-        card = opponent.Field.SelectMany(row => row).FirstOrDefault(item => item?.InstanceId == instanceId)
-            ?? opponent.Graveyard.Concat(opponent.Removed).Concat(opponent.Resolving).Concat(opponent.ExtraRelics)
-                .FirstOrDefault(item => item.InstanceId == instanceId)
-            ?? (opponent.Relic?.InstanceId == instanceId ? opponent.Relic : null);
-        if (card is not null && !card.Hidden) return card;
+        foreach (var other in State.Players)
+        {
+            if (other.PlayerIndex == viewer) continue;
+            card = other.Field.SelectMany(row => row).FirstOrDefault(item => item?.InstanceId == instanceId)
+                ?? other.Graveyard.Concat(other.Removed).Concat(other.Resolving).Concat(other.ExtraRelics)
+                    .FirstOrDefault(item => item.InstanceId == instanceId)
+                ?? (other.Relic?.InstanceId == instanceId ? other.Relic : null);
+            if (card is not null && !card.Hidden) return card;
+        }
 
         return State.DisasterPool.Concat(State.DisasterDeck).Concat(State.BannedDisasters)
             .Concat(State.RemovedDisasters).Concat(State.SelectedDisasters).Concat(State.RevealedDisasters)
@@ -1145,7 +1148,7 @@ public sealed partial class L12GameEngine
             && prompt.Data.GetValueOrDefault("selectionConstraint") == "hijikata-entry-targets"
             && chosen.Count == 2)
         {
-            var opponent = State.Players[1 - playerIndex];
+            var opponent = State.Players[OpposingLeader(playerIndex)];
             var selectedCards = chosen.Select(id => FindOnField(opponent, id, out _, out _)).ToArray();
             if (selectedCards.Any(card => card is null || !IsFieldLegion(card)
                     || !L12StructuredCardRules.CurrentCostAtMost(card, 2))
@@ -1181,6 +1184,14 @@ public sealed partial class L12GameEngine
             _ = EffectLethalDefeatCause(prompt);
             ValidateEffectLethalTroopsCancellationRecipe(prompt);
         }
+        if (prompt.Continuation == "stack-response" && State.Variant is not null)
+        {
+            if (State.ResponseWindow?.TeamPriority?.CanAct(playerIndex) != true)
+                return CommandResult.Reject("当前没有响应权");
+            if (chosen is not ["pass"])
+                State.PendingPrompts.RemoveAll(other => other != prompt && other.Continuation == "stack-response"
+                    && other.StackItemId == prompt.StackItemId);
+        }
         var promptIndex = State.PendingPrompts.IndexOf(prompt);
         State.PendingPrompts.RemoveAt(promptIndex);
         if (string.Equals(command.Destination, RankedSetupTimeoutDestination, StringComparison.Ordinal))
@@ -1191,6 +1202,10 @@ public sealed partial class L12GameEngine
 
         switch (prompt.Continuation)
         {
+            case "variant-extra":
+            case "variant-pick":
+                ResolveVariantDisaster(prompt, chosen);
+                break;
             case "setup-initiative":
                 ResolveInitiativeChoice(playerIndex, chosen[0]);
                 break;
@@ -1208,6 +1223,13 @@ public sealed partial class L12GameEngine
             case "setup-second-pick":
                 ResolveDisasterPick(playerIndex, chosen[0], prompt);
                 break;
+            case "variant-avalon-trial":
+            {
+                AddCompletedAvalonTrial(playerIndex, chosen.Single());
+                if (!State.PendingPrompts.Any(p => p.Continuation == "variant-avalon-trial"))
+                    StartMulliganAfterPreparation();
+                break;
+            }
             case "setup-trial-order":
             {
                 var player = State.Players[playerIndex];
@@ -1258,7 +1280,7 @@ public sealed partial class L12GameEngine
             {
                 var player = State.Players[playerIndex];
                 foreach (var id in chosen) MoveHandToGrave(player, id, causedByEffect: false);
-                BeginEndPhase(playerIndex);
+                ContinueTeamRingDiscard(playerIndex);
                 break;
             }
             case "disaster-trigger-confirm":
@@ -1579,7 +1601,7 @@ public sealed partial class L12GameEngine
             ?? (prompt.Data.GetValueOrDefault("sourceCardId") == player.MasterId ? CreateActiveMasterSource(player, sourceId) : null)
             ?? (sourceId == $"faction-{prompt.PlayerIndex}" ? CreateCard(prompt.Data.GetValueOrDefault("sourceCardId") ?? string.Empty, sourceId) : null);
         if (source is null && prompt.Data.GetValueOrDefault("ability") == "destroyInfiltrator"
-            && FindOnField(State.Players[1 - prompt.PlayerIndex], sourceId, out _, out _)
+            && FindOnField(State.Players[OpposingLeader(prompt.PlayerIndex)], sourceId, out _, out _)
                 is { CardId: "S01-0004", Hidden: false } infiltrator)
             source = infiltrator;
         if (source is null) return CommandResult.Reject("主动效果来源已不在合法区域");
@@ -1610,10 +1632,15 @@ public sealed partial class L12GameEngine
 
     private void ResolveInitiativeChoice(int playerIndex, string choice)
     {
-        State.FirstPlayer = choice == "first" ? playerIndex : 1 - playerIndex;
+        State.FirstPlayer = choice == "first" ? playerIndex : OpposingLeader(playerIndex);
         State.ActivePlayer = State.FirstPlayer;
         AddEvent("initiative-choice", playerIndex,
             $"{State.Players[playerIndex].Name} 选择{(choice == "first" ? "先攻" : "后攻")}；{State.Players[State.FirstPlayer].Name} 为先攻玩家");
+        if (State.Variant is not null)
+        {
+            BeginVariantDisasters();
+            return;
+        }
         if (State.DisasterMode == "none")
         {
             State.Phase = L12Phase.DisasterPreparation;
@@ -1787,6 +1814,7 @@ public sealed partial class L12GameEngine
 
     private void StartMulliganAfterPreparation()
     {
+        if (OfferAvalonTrials()) return;
         State.Phase = L12Phase.Mulligan;
         AddEvent("mulligan-start", null, "双方同时进行调度");
     }
@@ -1795,7 +1823,7 @@ public sealed partial class L12GameEngine
 
     internal bool HasTimedRankedSetupDecision(int playerIndex)
     {
-        if (playerIndex is < 0 or > 1) return false;
+        if ((uint)playerIndex >= (uint)State.Players.Length) return false;
         if (State.Phase == L12Phase.Initiative)
             return State.PendingPrompts.Any(prompt => prompt.PlayerIndex == playerIndex
                 && prompt.Continuation == "setup-initiative");
@@ -2036,32 +2064,75 @@ public sealed partial class L12GameEngine
 
     private L12ResponseWindow CreateResponseWindow(int priorityPlayer)
     {
-        var modes = new[] { ResponseModeFor(0), ResponseModeFor(1) };
+        var seatSides = State.Variant?.SeatSides;
+        if (seatSides is null)
+        {
+            var modes = new[] { ResponseModeFor(0), ResponseModeFor(1) };
+            return new L12ResponseWindow
+            {
+                PriorityPlayer = priorityPlayer,
+                ConsecutivePasses = 0,
+                FrozenPlayerResponseModes = modes.All(mode => mode == DefaultResponseMode) ? null : modes,
+            };
+        }
+
+        var variantModes = Enumerable.Range(0, State.Players.Length).Select(ResponseModeFor).ToArray();
+        var top = State.EffectStack.Count > 0 ? State.EffectStack[^1] : null;
+        var firstSide = top is not null
+                        && top.Controller >= 0
+                        && top.Controller < seatSides.Length
+                        && top.Controller < State.Players.Length
+            ? 1 - seatSides[top.Controller]
+            : seatSides[priorityPlayer];
         return new L12ResponseWindow
         {
-            PriorityPlayer = priorityPlayer,
+            PriorityPlayer = Array.IndexOf(seatSides, firstSide),
             ConsecutivePasses = 0,
-            FrozenPlayerResponseModes = modes.All(mode => mode == DefaultResponseMode) ? null : modes,
+            FrozenPlayerResponseModes = variantModes.All(mode => mode == DefaultResponseMode) ? null : variantModes,
+            TeamPriority = new L12VariantPriority(seatSides, firstSide),
         };
     }
 
     private L12ResponseWindow ReopenResponseWindow(int priorityPlayer)
-        => new()
+    {
+        var existing = State.ResponseWindow;
+        if (State.Variant?.SeatSides is null)
+            return new()
+            {
+                PriorityPlayer = priorityPlayer,
+                // 取消或声明失败没有新效果入栈，沿用同一窗口的让过记录。
+                ConsecutivePasses = existing?.ConsecutivePasses ?? 0,
+                FrozenPlayerResponseModes = existing?.FrozenPlayerResponseModes is { } modes
+                    ? [.. modes] : null,
+            };
+
+        return new()
         {
             PriorityPlayer = priorityPlayer,
-            // 取消或声明失败没有新效果入栈，沿用同一窗口的让过记录。
-            ConsecutivePasses = State.ResponseWindow?.ConsecutivePasses ?? 0,
-            FrozenPlayerResponseModes = State.ResponseWindow?.FrozenPlayerResponseModes is { } modes
-                ? [.. modes] : null,
+            ConsecutivePasses = existing?.ConsecutivePasses ?? 0,
+            FrozenPlayerResponseModes = existing?.FrozenPlayerResponseModes is { } variantModes
+                ? [.. variantModes] : null,
+            TeamPriority = existing?.TeamPriority,
         };
+    }
 
     private static string FrozenResponseModeFor(L12ResponseWindow window, int playerIndex)
         => window.FrozenPlayerResponseModes?.ElementAtOrDefault(playerIndex) is { } mode
            && IsValidResponseMode(mode) ? mode : DefaultResponseMode;
 
+    private bool HasPendingResponsePromptFor(int playerIndex, string stackItemId)
+        => State.PendingPrompts.Any(prompt =>
+            prompt.PlayerIndex == playerIndex && prompt.Continuation == "stack-response"
+            && string.Equals(prompt.StackItemId, stackItemId, StringComparison.Ordinal));
+
     private void OfferResponse()
     {
         if (State.ResponseWindow is null || State.EffectStack.Count == 0) return;
+        if (State.ResponseWindow.TeamPriority is { } teamPriority)
+        {
+            OfferVariantResponse(State.ResponseWindow, teamPriority);
+            return;
+        }
         ClearResponseAutoClose(State.ResponseWindow);
         var playerIndex = State.ResponseWindow.PriorityPlayer;
         var top = State.EffectStack[^1];
@@ -2106,6 +2177,56 @@ public sealed partial class L12GameEngine
             State.ResponseWindow.AutoCloseStackItemId = top.StackItemId;
             State.ResponseWindow.AutoClosePriorityPlayer = playerIndex;
             State.ResponseWindow.AutoCloseDeadlineUtc = RecordedCommandUtcNow().AddSeconds(5);
+        }
+    }
+
+    private void OfferVariantResponse(L12ResponseWindow window, L12VariantPriority teamPriority)
+    {
+        ClearResponseAutoClose(window);
+        var top = State.EffectStack[^1];
+        var side = teamPriority.CurrentSide;
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
+        {
+            if (!ReferenceEquals(State.ResponseWindow, window) || teamPriority.Complete) return;
+            if (!teamPriority.CanAct(playerIndex)) continue;
+            if (HasPendingResponsePromptFor(playerIndex, top.StackItemId)) continue;
+
+            var player = State.Players[playerIndex];
+            var choices = State.EffectStack.SelectMany(item => LegalResponseSources(playerIndex, item))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var disasterAuthorityTiming = IsDisasterAuthorityTiming(top);
+            var hasAnonymousPoolResponse = _concealHiddenResponseAvailability
+                && State.EffectStack.Any(item => CanMasterCardPoolRespondAtTiming(playerIndex, item,
+                    item.Controller != playerIndex && IsProtectedFromCounterTactics(item)));
+            var responseMode = FrozenResponseModeFor(window, playerIndex);
+            if (ShouldAutoPassEmptyResponse(responseMode, choices.Count, hasAnonymousPoolResponse,
+                    _autoPassEmptyResponses, disasterAuthorityTiming))
+            {
+                PassPriority(playerIndex);
+                if (!ReferenceEquals(State.ResponseWindow, window) || teamPriority.CurrentSide != side) return;
+                continue;
+            }
+            var responseData = choices.ToDictionary(id => id, id =>
+                (FindOnField(player, id, out _, out _) ?? player.Hand.First(card => card.InstanceId == id)).Name);
+            choices.Add("pass");
+            responseData["choiceMode"] = "instant";
+            responseData["responseTargetIds"] = ResponseTargetIds(State.EffectStack, playerIndex);
+            foreach (var item in State.EffectStack)
+                AddPaidCostResponseData(item, responseData, item.StackItemId);
+            AddPaidCostResponseData(top, responseData);
+            var responseText = string.Join("\n\n", State.EffectStack.Select(item => DescribeResponse(item, playerIndex)));
+            var responseConsequences = choices.ToDictionary(
+                id => id,
+                id => id == "pass"
+                    ? "不打出响应牌。"
+                    : $"打出〈{responseData[id]}〉响应当前效果。",
+                StringComparer.OrdinalIgnoreCase);
+            CreatePrompt(playerIndex, "response", responseText, choices,
+                1, 1, "stack-response", top.StackItemId, isPrivate: true,
+                data: WithPromptNarrative(responseData,
+                    new("是否响应", responseText,
+                        "请选择1张可响应的卡牌，或选择“不响应”。",
+                        L12PromptWaitingAction.ResponseDecision, responseConsequences)));
         }
     }
 
@@ -2176,7 +2297,7 @@ public sealed partial class L12GameEngine
         var disasterAuthorityTiming = IsDisasterAuthorityTiming(top);
         var protectedFromCounters = top.Controller != playerIndex && IsProtectedFromCounterTactics(top);
         var defenderAttackTimingRoot = top.Trigger == "opponent-attack";
-        var defendingPlayer = State.PendingDefense is null ? -1 : 1 - State.PendingDefense.AttackerPlayer;
+        var defendingPlayer = State.PendingDefense is null ? -1 : OpposingLeader(State.PendingDefense.AttackerPlayer);
         var responseCards = player.Field[1].Where(card => card is { CardType: "tactic" }
             && card.CannotRespondUntilRound < State.Round).Cast<L12CardInstance>().ToArray();
         if (CounterTacticsAreDisabled()) responseCards = [];
@@ -2207,7 +2328,7 @@ public sealed partial class L12GameEngine
                 && ResponseCardMayRespondToSelectedEffect(card.CardId, top)).Select(card => card.InstanceId));
         if (top.Trigger == "opponent-attack" && State.PendingDefense?.Target.Type == "master"
             && playerIndex == defendingPlayer
-            && Enumerable.Range(0, 3).Any(slot => player.Field[0][slot] is null))
+            && Enumerable.Range(0, player.Field[0].Length).Any(slot => player.Field[0][slot] is null))
             choices.AddRange(player.Hand.Where(card => L12StructuredCardSemantics.UsesSpecialResponsePlan(
                 card.CardId, "rest-enter-front-and-retarget")).Select(card => card.InstanceId));
         // The same physical response instance cannot be committed twice. Hand-entry costs such as
@@ -2322,14 +2443,14 @@ public sealed partial class L12GameEngine
                 && IsPoolCounterResponseAtTiming(card.Id, playerIndex, top)))
             return true;
 
-        var defendingPlayer = State.PendingDefense is null ? -1 : 1 - State.PendingDefense.AttackerPlayer;
+        var defendingPlayer = State.PendingDefense is null ? -1 : OpposingLeader(State.PendingDefense.AttackerPlayer);
         if (playerIndex != defendingPlayer || player.Hand.Count == 0 || top.Trigger != "opponent-attack") return false;
         if (State.PendingDefense?.Target.Type == "legion"
             && pool.Any(card => L12StructuredCardSemantics.IsMercenaryHandBlockResponse(card.Id)
                 && ResponseCardMayRespondToSelectedEffect(card.Id, top)))
             return true;
         return State.PendingDefense?.Target.Type == "master"
-            && Enumerable.Range(0, 3).Any(slot => player.Field[0][slot] is null)
+            && Enumerable.Range(0, player.Field[0].Length).Any(slot => player.Field[0][slot] is null)
             && pool.Any(card => L12StructuredCardSemantics.UsesSpecialResponsePlan(
                 card.Id, "rest-enter-front-and-retarget"));
     }
@@ -2345,7 +2466,7 @@ public sealed partial class L12GameEngine
             return CanAbsoluteDefenseRespondTo(playerIndex, top);
         if (top.Trigger == "opponent-attack")
         {
-            var defendingPlayer = State.PendingDefense is null ? -1 : 1 - State.PendingDefense.AttackerPlayer;
+            var defendingPlayer = State.PendingDefense is null ? -1 : OpposingLeader(State.PendingDefense.AttackerPlayer);
             return (CanUseS1ResponseAtCurrentEffect(cardId, playerIndex, top)
                     || CanUseS2CounterAtStack(cardId, playerIndex, top))
                 && HasAvailablePublicResponseDeclaration(playerIndex, cardId, top);
@@ -2362,7 +2483,7 @@ public sealed partial class L12GameEngine
         if (target.Controller == playerIndex
             || State.Players[playerIndex].Hand.Count == 0) return false;
         if (target.Trigger != "opponent-attack") return IsRespondableCardEffectActivation(target);
-        var defendingPlayer = State.PendingDefense is null ? -1 : 1 - State.PendingDefense.AttackerPlayer;
+        var defendingPlayer = State.PendingDefense is null ? -1 : OpposingLeader(State.PendingDefense.AttackerPlayer);
         return playerIndex == defendingPlayer;
     }
 
@@ -2522,7 +2643,7 @@ public sealed partial class L12GameEngine
         if (L12StructuredCardSemantics.UsesSpecialResponsePlan(
                 response.CardId, "rest-enter-front-and-retarget"))
         {
-            var frontSlots = Enumerable.Range(0, 3)
+            var frontSlots = Enumerable.Range(0, player.Field[0].Length)
                 .Where(slot => player.Field[0][slot] is null)
                 .Select(slot => $"0:{slot}")
                 .ToArray();
@@ -2643,7 +2764,7 @@ public sealed partial class L12GameEngine
                 card.CardId, "rest-enter-front-and-retarget"));
         var target = State.EffectStack.FirstOrDefault(item => item.StackItemId == prompt.StackItemId);
         if (response is null || target is null || !LegalResponseSources(playerIndex, target).Contains(response.InstanceId)
-            || !Enumerable.Range(0, 3).Any(slot => slotChoice == $"0:{slot}" && player.Field[0][slot] is null))
+            || !Enumerable.Range(0, player.Field[0].Length).Any(slot => slotChoice == $"0:{slot}" && player.Field[0][slot] is null))
         {
             OfferResponse();
             return;
@@ -2748,6 +2869,28 @@ public sealed partial class L12GameEngine
     {
         var window = State.ResponseWindow;
         if (window is null) return;
+        if (window.TeamPriority is { } teamPriority)
+        {
+            if (!teamPriority.Pass(playerIndex, teamPriority.Revision)) return;
+            ClearResponseAutoClose(window);
+            window.ConsecutivePasses++;
+            AddEvent("priority-pass", playerIndex, $"{State.Players[playerIndex].Name} 不响应");
+            if (teamPriority.Complete)
+            {
+                State.ResponseWindow = null;
+                State.IsResolvingStack = true;
+                ResolveTopStack();
+                return;
+            }
+            for (var i = 0; i < State.Players.Length; i++)
+            {
+                if (!teamPriority.CanAct(i)) continue;
+                window.PriorityPlayer = i;
+                break;
+            }
+            OfferResponse();
+            return;
+        }
         ClearResponseAutoClose(window);
         window.ConsecutivePasses++;
         AddEvent("priority-pass", playerIndex, $"{State.Players[playerIndex].Name} 不响应");
@@ -2758,7 +2901,7 @@ public sealed partial class L12GameEngine
             ResolveTopStack();
             return;
         }
-        window.PriorityPlayer = 1 - playerIndex;
+        window.PriorityPlayer = OpposingLeader(playerIndex);
         OfferResponse();
     }
 
@@ -2795,7 +2938,7 @@ public sealed partial class L12GameEngine
             else if (item.Trigger == "opponent-attack" && State.PendingDefense is not null)
             {
                 State.PendingDefense.BlockedByResponse = true;
-                AddSemanticPlayerLogEvent("combat-stage", 1 - State.PendingDefense.AttackerPlayer,
+                AddSemanticPlayerLogEvent("combat-stage", OpposingLeader(State.PendingDefense.AttackerPlayer),
                     "〈绝对防御〉抵挡本次进攻；已结算的进攻时效果不回退",
                     new L12PlayerLogSemantic("抵挡", "本次进攻被抵挡；已结算的进攻时效果不回退",
                         item.SourceInstanceId, item.SourceName,
@@ -2939,7 +3082,7 @@ public sealed partial class L12GameEngine
             foreach (var marker in rewards.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts = marker.Split('|', 2);
-                if (parts.Length != 2 || !int.TryParse(parts[0], out var controller) || controller is < 0 or > 1) continue;
+                if (parts.Length != 2 || !int.TryParse(parts[0], out var controller) || (uint)controller >= (uint)State.Players.Length) continue;
                 var wisdom = State.Players[controller].Graveyard.LastOrDefault(card => card.InstanceId == parts[1])
                     ?? State.Players[controller].Resolving.LastOrDefault(card => card.InstanceId == parts[1]);
                 if (wisdom is not null)

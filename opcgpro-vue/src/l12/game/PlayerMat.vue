@@ -617,9 +617,9 @@ onBeforeUnmount(() => {
 
     </template>
     <div class="battle-zone">
-      <div class="formation" data-l12-zone="field">
+      <div class="formation" data-l12-zone="field" :class="{ 'variant-four': player.field[0]?.length === 4 }">
         <template v-for="row in (side === 'opponent' ? [1, 0] : [0, 1])" :key="row">
-          <div v-for="slot in [0,1,2]" :key="slot" class="formation-slot" role="button" tabindex="0" v-target-press
+          <div v-for="(_,slot) in player.field[row]" :key="slot" class="formation-slot" role="button" tabindex="0" v-target-press
             :aria-pressed="selectionMode && targetableIds?.includes(player.field[row][slot]?.instanceId ?? '')
               ? selectedTargetIds?.includes(player.field[row][slot]?.instanceId ?? '') ?? false : undefined"
             @focus="previewSlot(player.field[row][slot])"
@@ -694,7 +694,7 @@ onBeforeUnmount(() => {
                 <span v-else>已分配 {{ damageByTarget.get(player.field[row][slot]!.instanceId) }}</span>
               </span>
             </template>
-            <span v-else>{{ ['左格', '中格', '右格'][slot] }}</span>
+            <span v-else>{{ (player.field[row]?.length === 4 ? ['左格', '左中格', '右中格', '右格'] : ['左格', '中格', '右格'])[slot] }}</span>
           </div>
         </template>
       </div>
@@ -831,6 +831,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.formation.variant-four{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.formation.variant-four .formation-slot{min-width:0}
+
 .damage-preview {
   position:absolute;z-index:13;top:48%;left:50%;transform:translate(-50%,-50%);
   display:grid;justify-items:center;width:max-content;max-width:98%;box-sizing:border-box;

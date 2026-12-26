@@ -33,7 +33,7 @@ public sealed partial class L12GameEngine
             return TryBeginStarterRemainingTriggerDeclaration(candidate, source, plan);
 
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var slots = EmptySlots(player).ToList();
         var enemy = PublicLegions(opponent).Select(card => card.InstanceId).ToList();
         List<L12ActivationSelectionStep> steps;
@@ -338,7 +338,7 @@ public sealed partial class L12GameEngine
             {
                 var moraleTargets = activation.DeclaredValues.GetValueOrDefault("moraleTargets", []);
                 if (moraleTargets.Count > 2 || moraleTargets.Count != moraleTargets.Distinct(StringComparer.OrdinalIgnoreCase).Count()
-                    || moraleTargets.Any(id => !State.Players[1 - candidate.Controller].Morale
+                    || moraleTargets.Any(id => !State.Players[OpposingLeader(candidate.Controller)].Morale
                         .Any(card => card.InstanceId == id && card.Tapped)))
                     error = "伊丽莎白一世选择的休整士气已失效；效果未入栈";
                 break;
@@ -472,7 +472,7 @@ public sealed partial class L12GameEngine
                 break;
             case "elizabeth-lock-morale":
             {
-                var opponent = State.Players[1 - item.Controller];
+                var opponent = State.Players[OpposingLeader(item.Controller)];
                 var declared = Many("moraleTargets");
                 var actual = declared.Select(targetId => opponent.Morale
                         .FirstOrDefault(card => card.InstanceId == targetId && card.Tapped))

@@ -24,7 +24,7 @@ public sealed partial class L12GameEngine
         }
 
         var controller = State.Players[item.Controller];
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         for (var atomIndex = item.Step; atomIndex < program.Atoms.Count; atomIndex++)
         {
             var atom = program.Atoms[atomIndex];
@@ -155,7 +155,7 @@ public sealed partial class L12GameEngine
                     var succeeded = Draw(drawPlayer, amount);
                     if (!succeeded)
                     {
-                        SetWinner(1 - drawPlayer.PlayerIndex, atom.Parameters.GetValueOrDefault("emptyLossReason") ?? $"{source.Name}效果抽牌时牌库为空");
+                        SetWinner(OpposingLeader(drawPlayer.PlayerIndex), atom.Parameters.GetValueOrDefault("emptyLossReason") ?? $"{source.Name}效果抽牌时牌库为空");
                     }
                     if (succeeded) EmitVerifiedAtomicEvent(atom, drawPlayer.PlayerIndex, source, amount);
                     break;
@@ -170,13 +170,13 @@ public sealed partial class L12GameEngine
                     break;
                 case L12AtomKinds.DamageMaster when atom.Parameters.GetValueOrDefault("target") == "both"
                     && atom.Parameters.GetValueOrDefault("lethal") == "false":
-                    DamageMasterNonLethal(0, AtomicInt(atom, "amount"), atom.Parameters.GetValueOrDefault("reason") ?? source.Name,
-                        neutralSource: atom.Parameters.GetValueOrDefault("neutralSource") == "true");
-                    DamageMasterNonLethal(1, AtomicInt(atom, "amount"), atom.Parameters.GetValueOrDefault("reason") ?? source.Name,
-                        neutralSource: atom.Parameters.GetValueOrDefault("neutralSource") == "true");
+                    foreach (var seat in State.Players)
+                        DamageMasterNonLethal(seat.PlayerIndex, AtomicInt(atom, "amount"),
+                            atom.Parameters.GetValueOrDefault("reason") ?? source.Name,
+                            neutralSource: atom.Parameters.GetValueOrDefault("neutralSource") == "true");
                     break;
                 case L12AtomKinds.DamageMaster when atom.Parameters.GetValueOrDefault("target") == "opponent":
-                    DamageMaster(1 - item.Controller, AtomicInt(atom, "amount"), atom.Parameters.GetValueOrDefault("reason") ?? source.Name,
+                    DamageMaster(OpposingLeader(item.Controller), AtomicInt(atom, "amount"), atom.Parameters.GetValueOrDefault("reason") ?? source.Name,
                         sourcePlayer: item.Controller);
                     break;
                 case L12AtomKinds.ModifyTroops when atom.Parameters.GetValueOrDefault("operation") == "set":

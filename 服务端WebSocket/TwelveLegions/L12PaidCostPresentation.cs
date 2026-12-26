@@ -16,8 +16,7 @@ public sealed partial class L12GameEngine
         var authoritative = FindAuthoritativeCard(source.InstanceId) ?? source;
         authoritative.Tapped = true;
         source.Tapped = true;
-        if (source.CardType is "master" or "divinity"
-            || source.InstanceId.Equals($"master-{controller}", StringComparison.OrdinalIgnoreCase))
+        if (IsBodySource(player, source))
             player.MasterTapped = true;
     }
 
@@ -173,8 +172,7 @@ public sealed partial class L12GameEngine
     private ActivePaidCostSnapshot CaptureActivePaidCostSnapshot(int controller, L12CardInstance source)
     {
         var player = State.Players[controller];
-        var usesMasterZone = source.CardType is "master" or "divinity"
-            || source.InstanceId.Equals($"master-{controller}", StringComparison.OrdinalIgnoreCase);
+        var usesMasterZone = IsBodySource(player, source);
         return new ActivePaidCostSnapshot(
             controller,
             source.InstanceId,
@@ -249,8 +247,7 @@ public sealed partial class L12GameEngine
                 .Split('|', StringSplitOptions.RemoveEmptyEntries)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var stateFacts = new List<(string InstanceId, long Sequence)>();
-            var paymentUsesMasterZone = source.CardType is "master" or "divinity"
-                || source.InstanceId.Equals($"master-{before.Controller}", StringComparison.OrdinalIgnoreCase);
+            var paymentUsesMasterZone = IsBodySource(player, source);
             var paymentSourceNowTapped = paymentUsesMasterZone ? player.MasterTapped
                 : currentField.GetValueOrDefault(source.InstanceId)?.Tapped
                   ?? (player.Relic?.InstanceId == source.InstanceId ? player.Relic.Tapped
@@ -320,8 +317,7 @@ public sealed partial class L12GameEngine
             label => $"将墓地中的{label}置于牌库底部");
 
         var masterNowTapped = player.MasterTapped;
-        var usesMasterZone = source.CardType is "master" or "divinity"
-            || source.InstanceId.Equals($"master-{before.Controller}", StringComparison.OrdinalIgnoreCase);
+        var usesMasterZone = IsBodySource(player, source);
         if (sourceRestIsCost && !before.MasterTapped && masterNowTapped && usesMasterZone)
             summaries.Add($"休整〈{before.SourceName}〉");
         var sourceNowTapped = usesMasterZone ? masterNowTapped

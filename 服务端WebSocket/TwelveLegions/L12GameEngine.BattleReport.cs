@@ -39,7 +39,7 @@ public sealed partial class L12GameEngine
         var sides = new L12RoundSide[2];
         for (var i = 0; i < 2; i++)
         {
-            var player = State.Players[i];
+            var player = State.Players[i == 0 ? 0 : OpposingLeader(0)];
             var totals = previous?.Round == State.Round ? previous.Sides[i] : new L12RoundSide();
             sides[i] = totals with
             {
@@ -52,6 +52,7 @@ public sealed partial class L12GameEngine
 
     private void RecordReportValue(int side, int master = 0, int legion = 0, int played = 0)
     {
+        if (State.Variant is { } variant && (uint)side < (uint)variant.SeatSides.Length) side = variant.SeatSides[side];
         if (State.ReportRounds is not { } rows || side is not (0 or 1)) return;
         if (rows.Count == 0 || rows[^1].Round != State.Round)
             rows.Add(new(State.Round, [new(), new()]));
@@ -67,8 +68,8 @@ public sealed partial class L12GameEngine
 
     private void RecordMasterHit(int target, int? source, int actual)
     {
-        if (actual > 0 && source == 1 - target)
-            RecordReportValue(1 - target, master: actual);
+        if (actual > 0 && source is { } actor && (uint)actor < (uint)State.Players.Length && !SameSide(actor, target))
+            RecordReportValue(actor, master: actual);
     }
 
     private void CompleteReportRound()

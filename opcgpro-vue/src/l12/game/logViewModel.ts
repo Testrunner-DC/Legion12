@@ -75,8 +75,13 @@ function side(playerIndex: number | undefined, you: number, neutralView = false)
     : playerIndex === you ? neutralView ? '下方' : '我方' : neutralView ? '上方' : '对方'
 }
 
-export function gameOverTitle(game: Pick<GameState, 'winner' | 'players' | 'you'>, neutralView: boolean, agreedDraw: boolean) {
+export function gameOverTitle(game: Pick<GameState, 'winner' | 'players' | 'you' | 'variant'>, neutralView: boolean, agreedDraw: boolean) {
   if (game.winner == null) return agreedDraw ? '平局' : '对局无效'
+  if (game.variant) {
+    const winner = game.variant.seats[game.winner]
+    if (!neutralView) return winner === game.variant.seats[game.you] ? '胜利' : '败北'
+    return game.players.filter(p => game.variant?.seats[p.playerIndex] === winner).map(p => p.name).join('、') + ' 获胜'
+  }
   if (!neutralView) return game.winner === game.you ? '胜利' : '败北'
   const position = side(game.winner, game.you, true)
   const name = game.players.find(player => player.playerIndex === game.winner)?.name

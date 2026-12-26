@@ -744,7 +744,7 @@ public sealed partial class L12GameEngine
         bool effectOnlyRepeat, Action<L12PendingActivation>? initialize = null)
     {
         var player = State.Players[playerIndex];
-        var opponent = State.Players[1 - playerIndex];
+        var opponent = State.Players[OpposingLeader(playerIndex)];
         var steps = new List<L12ActivationSelectionStep>();
 
         if (!TryBuildStarterCompositeDeclaration(playerIndex, source, player, opponent, steps))
@@ -891,10 +891,10 @@ public sealed partial class L12GameEngine
                     player.Hand.Where(card => IsCounterDeploymentCandidate(card, source.InstanceId))
                         .Select(card => card.InstanceId), 0, 2));
                 steps.Add(CompositeStep("composite-defense-slot", "entrySlot1", "防御部署：选择反击战术的后排位置",
-                    Enumerable.Range(0, 3).Where(slot => player.Field[1][slot] is null).Select(slot => $"1:{slot}"), 1,
+                    Enumerable.Range(0, player.Field[0].Length).Where(slot => player.Field[1][slot] is null).Select(slot => $"1:{slot}"), 1,
                     referenceKey: "entryCards", minimumReferenceCount: 1, referenceChoiceIndex: 0));
                 steps.Add(CompositeStep("composite-defense-slot", "entrySlot2", "防御部署：选择反击战术的后排位置",
-                    Enumerable.Range(0, 3).Where(slot => player.Field[1][slot] is null).Select(slot => $"1:{slot}"), 1,
+                    Enumerable.Range(0, player.Field[0].Length).Where(slot => player.Field[1][slot] is null).Select(slot => $"1:{slot}"), 1,
                     referenceKey: "entryCards", minimumReferenceCount: 2, referenceChoiceIndex: 1));
                 break;
 
@@ -1219,7 +1219,7 @@ public sealed partial class L12GameEngine
             && L12CompositeEffectPlans.HasHandPlayPlan(card.CardId)
             && !L12CompositeEffectPlans.RequiresHandPlayDeclaration(card.CardId)) return true;
         var player = State.Players[controller];
-        var opponent = State.Players[1 - controller];
+        var opponent = State.Players[OpposingLeader(controller)];
         var mode = declared.GetValueOrDefault("mode", []).SingleOrDefault();
         bool Enemy(string key, Func<L12CardInstance, bool>? predicate = null)
         {
@@ -1440,7 +1440,7 @@ public sealed partial class L12GameEngine
         var slotText = declared.GetValueOrDefault("summonSlot", []).SingleOrDefault();
         if (summon is null || slotText?.Split(':') is not [var rowText, var slotValue]
             || !int.TryParse(rowText, out var row) || !int.TryParse(slotValue, out var slot)
-            || row is < 0 or > 1 || slot is < 0 or > 2) return false;
+            || row is < 0 or > 1 || (uint)slot >= (uint)BoardColumns) return false;
         var occupant = player.Field[row][slot];
         return occupant is null || !effectOnlyRepeat
             && discards.Contains(occupant.InstanceId, StringComparer.OrdinalIgnoreCase);
@@ -1563,7 +1563,7 @@ public sealed partial class L12GameEngine
     {
         steps = [];
         var player = State.Players[controller];
-        var opponent = State.Players[1 - controller];
+        var opponent = State.Players[OpposingLeader(controller)];
         var targetKey = segment.PublicTargetKeys?.SingleOrDefault();
         switch (segment.Flow)
         {
@@ -2407,7 +2407,7 @@ public sealed partial class L12GameEngine
             {
                 AddEvent("effect-failed", item.Controller,
                     $"〈{item.SourceName}〉抽取{drawCount}张牌时牌库数量不足", card);
-                SetWinner(1 - item.Controller, $"{item.SourceName}效果抽牌时牌库为空");
+                SetWinner(OpposingLeader(item.Controller), $"{item.SourceName}效果抽牌时牌库为空");
             }
             FinishStackItem(item);
             return true;

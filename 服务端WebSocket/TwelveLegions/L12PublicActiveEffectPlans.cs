@@ -9,7 +9,7 @@ public sealed partial class L12GameEngine
     private CommandResult? TryBeginPublicActiveDeclaration(int playerIndex, L12CardInstance source, string ability)
     {
         var player = State.Players[playerIndex];
-        var enemy = State.Players[1 - playerIndex];
+        var enemy = State.Players[OpposingLeader(playerIndex)];
         switch ((source.CardId, ability))
         {
             // 基础费用只有消耗2士气；额外治疗是抽牌结算后的可选段。

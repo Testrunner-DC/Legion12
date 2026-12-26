@@ -132,7 +132,7 @@ public sealed partial class L12GameEngine
         {
             if (fact.Owner is < 0 or > 1 || !frozenIds.Add(fact.Id)) continue;
             var side = ResponseTargetSideLabel(viewer, fact.Owner);
-            if (fact.Zone == "field" && fact.Row is >= 0 and < 2 && fact.Slot is >= 0 and < 3)
+            if (fact.Zone == "field" && fact.Row is >= 0 and < 2 && fact.Slot is >= 0 and < 4)
             {
                 var name = fact.PublicName is null ? "盖伏卡牌" : $"〈{fact.PublicName}〉";
                 var cost = fact.CurrentCost is { } value ? $"；声明时当前费用{value}" : "";
@@ -166,7 +166,7 @@ public sealed partial class L12GameEngine
             {
                 var side = ResponseTargetSideLabel(viewer, player.PlayerIndex);
                 for (var row = 0; row < 2; row++)
-                for (var slot = 0; slot < 3; slot++)
+                for (var slot = 0; slot < player.Field[row].Length; slot++)
                 {
                     var card = player.Field[row][slot];
                     if (card is null || !string.Equals(card.InstanceId, id, StringComparison.OrdinalIgnoreCase)) continue;

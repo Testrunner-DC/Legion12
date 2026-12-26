@@ -70,12 +70,12 @@ public sealed class L12VariantPolicyTests
     [InlineData("updateRoomOptions", "{\"options\":{\"VariantId\":\"doubleDragon\"},\"mode\":\"sandbox\"}")]
     [InlineData("createSandbox", "{\"request\":{\"variantId\":\"deity\"}}")]
     [InlineData("createSandbox", "{\"request\":{\"variantId\":\"fury\"},\"mode\":\"friendly\"}")]
-    public void LegalVariant_AtAllowedEntry_IsNotOpen(string messageType, string json) => Assert.Equal(L12VariantPolicy.VariantNotOpenMessage, Reject(messageType, json));
+    public void LegalVariant_AtAllowedEntry_IsAccepted(string messageType, string json) => Assert.Null(Reject(messageType, json));
 
     [Fact]
     public void ClientSourceFields_DoNotChangeServerEntry()
     {
-        Assert.Equal(L12VariantPolicy.VariantNotOpenMessage, Reject("createRoom", "{\"options\":{\"variantId\":\"fury\"},\"entry\":\"sandbox\",\"source\":\"sandbox\"}"));
+        Assert.Null(Reject("createRoom", "{\"options\":{\"variantId\":\"fury\"},\"entry\":\"sandbox\",\"source\":\"sandbox\"}"));
         Assert.Equal(L12VariantPolicy.ForbiddenEntryMessage, Reject("joinMatchmaking", "{\"variantId\":\"fury\",\"mode\":\"sandbox\",\"matchModeId\":\"sandbox\"}"));
     }
 

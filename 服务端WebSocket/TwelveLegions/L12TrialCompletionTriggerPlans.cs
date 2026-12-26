@@ -62,7 +62,7 @@ public sealed partial class L12GameEngine
         if (candidate.Trigger != "trial-complete") return false;
         var plan = candidate.Data.GetValueOrDefault("trialCompletionPlan");
         var player = State.Players[candidate.Controller];
-        var enemyTargets = PublicLegions(State.Players[1 - candidate.Controller])
+        var enemyTargets = PublicLegions(State.Players[OpposingLeader(candidate.Controller)])
             .Select(card => card.InstanceId).ToList();
         var steps = new List<L12ActivationSelectionStep>();
 
@@ -376,7 +376,7 @@ public sealed partial class L12GameEngine
         if (plan == "fenian-legend")
         {
             var player = State.Players[item.Controller];
-            if (player.SpecialZones.Runes <= 0 || !PublicLegions(State.Players[1 - item.Controller]).Any()) return;
+            if (player.SpecialZones.Runes <= 0 || !PublicLegions(State.Players[OpposingLeader(item.Controller)]).Any()) return;
             var fenianSource = FindSource(item) ?? item.SourceSnapshot
                 ?? CreatePlayerCard(item.SourceCardId, item.SourceInstanceId, item.Controller);
             QueueTriggerCandidates([CreateTriggerCandidate(item.Controller, fenianSource, "trial-complete",

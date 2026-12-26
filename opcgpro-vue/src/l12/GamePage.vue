@@ -6,6 +6,7 @@ const mobileBattleDock = provideMobileBattleDock()
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
+import { sideOf, opposingSeat } from './variantAccess'
 import BattleResult from './game/BattleResult.vue'
 import { battlePlayerConnection } from './game/battlePlayerConnection'
 import { gameOverTitle } from './game/logViewModel'
@@ -311,7 +312,7 @@ const minimizedReportId = ref<string>()
 watch(gameOverMinimized, minimized => {
   if (minimized) minimizedReportId.value = game.value?.matchId
 })
-const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, 1 - game.value.you) : null)
+const opponentConnected = computed(() => game.value ? battlePlayerConnection(l12State, opposingSeat(game.value, game.value.you)) : null)
 function openBattleSettings(event?: Event) {
   settingsOpener.value = rememberSettingsOpener(event)
   settingsOpen.value = true
@@ -524,7 +525,7 @@ async function retryGameLoad() {
     </Transition>
     <Transition name="fade">
       <div v-if="!soloResult && game.phase === 'GameOver' && gameOverPresentationReady && !osirisSequencePlaying && !gameOverMinimized" class="game-over"
-        :class="{ 'with-report': reportEnabled, neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && game.winner !== game.you }"
+        :class="{ 'with-report': reportEnabled, neutral: game.winner == null || l12State.spectating, loss: !l12State.spectating && game.winner != null && sideOf(game, game.winner) !== sideOf(game, game.you) }"
         data-ui-contract="manual-game-over-exit" role="dialog" aria-modal="true" aria-label="对局结果">
         <button class="game-over-minimize" type="button" aria-label="最小化对局结果" @click="gameOverMinimized = true">—</button>
         <BattleResult v-if="reportEnabled" :key="game.matchId" :game="game" :reason="playerFacingWinnerReason"

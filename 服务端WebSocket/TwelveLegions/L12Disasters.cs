@@ -67,8 +67,8 @@ public sealed partial class L12GameEngine
 
         State.LastTurnStartDisasterEffectTurn = State.TurnSerial;
         State.LastTurnStartDisasterEffectInstanceId = disaster.InstanceId;
-        DamageMasterNonLethalFromDisaster(0, 1, "〈湮灭〉");
-        DamageMasterNonLethalFromDisaster(1, 1, "〈湮灭〉");
+        foreach (var player in State.Players)
+            DamageMasterNonLethalFromDisaster(player.PlayerIndex, 1, "〈湮灭〉");
     }
 
     private void ResolveDisasterEffect(L12StackItem item)
@@ -89,8 +89,8 @@ public sealed partial class L12GameEngine
                 AddEvent("disaster-active", null, $"〈{disaster.Name}〉的持续效果开始生效", disaster);
                 FinishStackItem(item); return;
             case "腐秽大地":
-                for (var owner = 0; owner < 2; owner++)
-                    for (var slot = 0; slot < 3; slot++)
+                foreach (var owner in BoardLeaders())
+                    for (var slot = 0; slot < BoardColumns; slot++)
                     {
                         var card = State.Players[owner].Field[1][slot];
                         if (card is not null && IsDisasterFieldCard(card)) RemoveFromField(State.Players[owner], card, true, "因腐秽大地置入墓地",
@@ -108,7 +108,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return;
             case "迷雾绝境": BeginS2FogDeadEnd(item); return;
             case "无眠之夜":
-                for (var owner = 0; owner < 2; owner++)
+                foreach (var owner in BoardLeaders())
                     foreach (var card in State.Players[owner].Field.SelectMany(row => row)
                         .Where(card => card is not null && IsDisasterFieldCard(card) && card.OriginalTroops <= 2000).Cast<L12CardInstance>().ToArray())
                         RemoveFromField(State.Players[owner], card, true, "因〈无眠之夜〉弃置",
@@ -117,7 +117,7 @@ public sealed partial class L12GameEngine
             case "风暴乱象": ResolveS2StormChaos(item); return;
             case "傲慢之罪": BeginS2Pride(item); return;
             case "怒触不周山":
-                for (var owner = 0; owner < 2; owner++)
+                foreach (var owner in BoardLeaders())
                     foreach (var card in State.Players[owner].Field[0]
                         .Where(card => card is not null && IsDisasterFieldCard(card) && card.Troops <= 4000)
                         .Cast<L12CardInstance>().ToArray())
@@ -150,7 +150,7 @@ public sealed partial class L12GameEngine
     private void BeginStarterEvilEyeDiscard(L12StackItem item)
     {
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        foreach (var playerIndex in BoardLeaders())
         {
             var choices = DisasterLegions(State.Players[playerIndex]).Select(card => card.InstanceId).ToArray();
             if (choices.Length == 0) continue;
@@ -169,7 +169,7 @@ public sealed partial class L12GameEngine
     {
         if (!CommitSimultaneousPrivateSelection(item, prompt, "disaster-st-evil-eye-discard",
                 "evil-eye-discard", chosen)) return;
-        for (var owner = 0; owner < 2; owner++)
+        foreach (var owner in BoardLeaders())
         {
             var id = item.Data.GetValueOrDefault($"evil-eye-discard:{owner}");
             var card = FindOnField(State.Players[owner], id, out _, out _);
@@ -183,7 +183,7 @@ public sealed partial class L12GameEngine
     private void BeginS2FogDeadEnd(L12StackItem item)
     {
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
         {
             var player = State.Players[playerIndex];
             var excess = Math.Max(0, player.Hand.Count - 5);
@@ -200,7 +200,7 @@ public sealed partial class L12GameEngine
     {
         if (!CommitSimultaneousPrivateSelection(item, prompt, "disaster-s2-fog-discard",
                 "fog-discard", chosen)) return;
-        for (var owner = 0; owner < 2; owner++)
+        for (var owner = 0; owner < State.Players.Length; owner++)
         {
             var player = State.Players[owner];
             var ids = item.Data.GetValueOrDefault($"fog-discard:{owner}")?
@@ -212,15 +212,15 @@ public sealed partial class L12GameEngine
 
     private void ResolveS2StormChaos(L12StackItem item)
     {
-        for (var owner = 0; owner < 2; owner++)
+        foreach (var owner in BoardLeaders())
         {
             var player = State.Players[owner];
-            for (var slot = 0; slot < 3; slot++)
+            for (var slot = 0; slot < BoardColumns; slot++)
             {
                 var back = player.Field[1][slot];
                 if (back is not null) MoveFieldCardToZone(player, back, "hand", "因〈风暴乱象〉返回手牌", queueLeaveTrigger: false);
             }
-            for (var slot = 0; slot < 3; slot++)
+            for (var slot = 0; slot < BoardColumns; slot++)
             {
                 var front = player.Field[0][slot];
                 if (front is null || !IsDisasterFieldCard(front)) continue;
@@ -237,9 +237,9 @@ public sealed partial class L12GameEngine
 
     private void BeginS2Pride(L12StackItem item)
     {
-        var counts = State.Players.Select(player => DisasterLegions(player).Count()).ToArray();
+        var counts = BoardLeaders().Select(i => DisasterLegions(State.Players[i]).Count()).ToArray();
         if (counts[0] == counts[1]) { FinishStackItem(item); return; }
-        var owner = counts[0] > counts[1] ? 0 : 1;
+        var owner = ChooseTeamMember(counts[0] > counts[1] ? 0 : OpposingLeader(0), "傲慢之罪");
         var difference = Math.Abs(counts[0] - counts[1]);
         var choices = new List<string> { "field" };
         if (State.Players[owner].Hand.Count >= difference) choices.Add("hand");
@@ -322,9 +322,17 @@ public sealed partial class L12GameEngine
 
     private void ResolveThunderWrathRolls(L12StackItem item, int first, int second)
     {
-        if (first == second)
+        if (State.Players.Length > 2)
         {
-            var other = 1 - State.ActivePlayer;
+            var otherSide = OpposingLeader(0);
+            int[] losing = first == second ? [State.ActivePlayer, OpposingLeader(State.ActivePlayer)]
+                : [first < second ? 0 : otherSide];
+            item.Data["thunderLosers"] = string.Join('|', losing);
+            AddEvent("dice", null, $"〈雷霆天怒〉掷骰：第一队 {first}，第二队 {second}，最低队伍依次选择执行者");
+        }
+        else if (first == second)
+        {
+            var other = OpposingLeader(State.ActivePlayer);
             item.Data["thunderLosers"] = $"{State.ActivePlayer}|{other}";
             AddEvent("dice", null,
                 $"〈雷霆天怒〉掷骰：{State.Players[0].Name} {first}，{State.Players[1].Name} {second}；平点，双方均为最低玩家，当前回合玩家{State.Players[State.ActivePlayer].Name}先处理，再由{State.Players[other].Name}处理");
@@ -348,7 +356,7 @@ public sealed partial class L12GameEngine
             var currentText = remaining[0];
             remaining.RemoveAt(0);
             item.Data["thunderLosers"] = string.Join('|', remaining);
-            if (!int.TryParse(currentText, out var current) || current is < 0 or > 1) continue;
+            if (!int.TryParse(currentText, out var current) || (uint)current >= (uint)State.Players.Length) continue;
             var choices = PublicLegions(State.Players[current]).Select(card => card.InstanceId).ToArray();
             if (choices.Length == 0)
             {
@@ -356,6 +364,7 @@ public sealed partial class L12GameEngine
                     $"〈雷霆天怒〉处理{State.Players[current].Name}时没有军团可返回，跳过该玩家");
                 continue;
             }
+            current = ChooseTeamMember(current, "雷霆天怒");
             AddEvent("effect-order", current,
                 $"〈雷霆天怒〉轮到{State.Players[current].Name}选择自己的军团返回手牌");
             CreatePrompt(current, "target", "雷霆天怒：选择我方1张军团返回手牌", choices, 1, 1,
@@ -391,12 +400,16 @@ public sealed partial class L12GameEngine
         ContinueThunderWrathReturnSequence(item);
     }
 
+    internal static int[] DragonColumns(int roll, int width)
+        => roll <= 2 ? [0] : roll <= 4 ? [width - 1] : width == 4 ? [1, 2] : [1];
+
     private void BeginDragonDescent(L12StackItem item)
     {
         var roll = _random.Next(1, 7);
-        var column = roll <= 2 ? 0 : roll <= 4 ? 2 : 1;
-        AddEvent("dice", State.ActivePlayer, $"〈魔龙降世〉掷骰结果为 {roll}，清除第 {column + 1} 列");
-        for (var owner = 0; owner < 2; owner++)
+        var columns = DragonColumns(roll, BoardColumns);
+        AddEvent("dice", State.ActivePlayer, $"〈魔龙降世〉掷骰结果为 {roll}，清除第 {string.Join("、", columns.Select(c => c + 1))} 列");
+        foreach (var column in columns)
+        foreach (var owner in BoardLeaders())
             for (var row = 0; row < 2; row++)
             {
                 var card = State.Players[owner].Field[row][column];
@@ -411,7 +424,7 @@ public sealed partial class L12GameEngine
     private void BeginDisasterGraveBottom(L12StackItem item)
     {
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
         {
             if (BeginFixedGraveReturnResolution(item, playerIndex, 4)) prompted++;
         }
@@ -434,20 +447,21 @@ public sealed partial class L12GameEngine
     {
         var lowest = State.Players.Min(player => player.Hp);
         var changed = new List<int>();
-        for (var index = 0; index < 2; index++)
+        for (var index = 0; index < State.Players.Length; index++)
             if (State.Players[index].Hp > lowest)
             {
                 State.Players[index].Hp = lowest;
                 changed.Add(index);
             }
-        var completed = changed.Count == 0 ? DrawForBoth(item, 1) : Draw(State.Players[changed[0]], 2);
+        var completed = changed.Count == 0 ? DrawForBoth(item, 1)
+            : State.Players.Where(p => SameSide(p.PlayerIndex, changed[0])).All(p => Draw(p, 2));
         if (!completed)
         {
             FinishStackItem(item);
             return;
         }
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
         {
             var hand = State.Players[playerIndex].Hand;
             if (hand.Count == 0) continue;
@@ -464,7 +478,7 @@ public sealed partial class L12GameEngine
         if (!CommitSimultaneousPrivateSelection(item, prompt, "disaster-discard",
                 "balance-discard", chosen)) return;
         var discards = new Dictionary<int, L12CardInstance>();
-        for (var owner = 0; owner < 2; owner++)
+        for (var owner = 0; owner < State.Players.Length; owner++)
         {
             var player = State.Players[owner];
             var cardId = item.Data.GetValueOrDefault($"balance-discard:{owner}");
@@ -508,7 +522,7 @@ public sealed partial class L12GameEngine
     {
         var playerIndex = int.Parse(prompt.Data["player"]);
         foreach (var id in chosen)
-            for (var owner = 0; owner < 2; owner++)
+            foreach (var owner in BoardLeaders())
             {
                 var target = FindOnField(State.Players[owner], id, out _, out _);
                 if (target is not null) RemoveFromField(State.Players[owner], target, true, "因天启默示录置入墓地",
@@ -520,7 +534,7 @@ public sealed partial class L12GameEngine
     private void BeginApocalypseHandOrder(L12StackItem item)
     {
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
         {
             var hand = State.Players[playerIndex].Hand.ToArray();
             if (hand.Length == 0)
@@ -555,8 +569,8 @@ public sealed partial class L12GameEngine
 
     private void CompleteApocalypseHands(L12StackItem item)
     {
-        var orders = new string[2][];
-        for (var index = 0; index < 2; index++)
+        var orders = new string[State.Players.Length][];
+        for (var index = 0; index < State.Players.Length; index++)
         {
             var player = State.Players[index];
             var order = item.Data.GetValueOrDefault($"apocalypse-hand-order:{index}")?
@@ -570,7 +584,7 @@ public sealed partial class L12GameEngine
             }
             orders[index] = order;
         }
-        for (var index = 0; index < 2; index++)
+        for (var index = 0; index < State.Players.Length; index++)
         {
             var player = State.Players[index];
             var order = orders[index];
@@ -590,7 +604,7 @@ public sealed partial class L12GameEngine
 
     private void ResolveRagnarok(L12StackItem item)
     {
-        for (var owner = 0; owner < 2; owner++)
+        foreach (var owner in BoardLeaders())
             foreach (var card in DisasterLegions(State.Players[owner]).ToArray())
                 RemoveFromField(State.Players[owner], card, true, "因诸神黄昏置入墓地",
                     queueDeathTrigger: false, leaveKind: L12FieldLeaveKind.PutIntoGraveyard);
@@ -601,7 +615,7 @@ public sealed partial class L12GameEngine
         {
             DrawForBoth(item, 2);
         }
-        else if (Draw(State.Players[1 - State.ActivePlayer], 2))
+        else if (Draw(State.Players[OpposingLeader(State.ActivePlayer)], 2))
         {
             State.ExtraTurnsForPlayer = State.ActivePlayer;
             State.Phase = L12Phase.End;

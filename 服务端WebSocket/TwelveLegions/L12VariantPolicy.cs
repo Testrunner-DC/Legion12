@@ -35,7 +35,6 @@ internal static class L12VariantPolicy
 
     internal const string InvalidVariantMessage = "玩法参数无效";
     internal const string ForbiddenEntryMessage = "玩法仅限好友房和沙盒";
-    internal const string VariantNotOpenMessage = "玩法尚未开放";
 
     private const string VariantKey = "variantId";
     private const string OptionsKey = "options";
@@ -110,7 +109,7 @@ internal static class L12VariantPolicy
 
         string variantId = hit.Value.GetString()!;
         if (variantId == StandardVariant) return null;
-        if (For(entry, variantId) is not null) return VariantNotOpenMessage;
+        if (For(entry, variantId) is not null) return null;
         return Lookup(variantId) is null ? InvalidVariantMessage : ForbiddenEntryMessage;
     }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { sideOf, opposingSeat } from '../variantAccess'
 import CardImage from '../CardImage.vue'
 import ResultReview from './ResultReview.vue'
 import { audioPreferences, l12AnimationDuration } from '../audioPreferences'
@@ -15,10 +16,10 @@ function closeReview() {
   void nextTick(() => reviewButton.value?.focus({preventScroll:true}))
 }
 const mine = computed(() => props.game.players[props.game.you])
-const rival = computed(() => props.game.players[1 - props.game.you])
+const rival = computed(() => props.game.players[opposingSeat(props.game, props.game.you)])
 const rounds = computed(() => props.game.battleReport ?? [])
 const isDraw = computed(() => props.game.winner == null)
-const cue = computed(() => isDraw.value ? '' : props.game.winner === props.game.you ? 'VICTORY' : 'DEFEAT')
+const cue = computed(() => isDraw.value ? '' : sideOf(props.game, props.game.winner!) === sideOf(props.game, props.game.you) ? 'VICTORY' : 'DEFEAT')
 const duration = computed(() => {
   const seconds = props.game.battleDurationSeconds
   if (seconds == null) return null
@@ -27,7 +28,10 @@ const duration = computed(() => {
 const view = ref<'total' | 'hp' | 'review'>('total')
 const selected = ref(Math.max(0, rounds.value.length - 1))
 const row = computed(() => rounds.value[selected.value])
-const sides = computed(() => [props.game.you, 1 - props.game.you])
+const sides = computed(() => {
+  const mine = sideOf(props.game, props.game.you)
+  return [mine, 1 - mine]
+})
 const keys = ['masterDamage','legionDamage','played'] as const
 const labels = ['对主宰伤害','对军团伤害','出牌数']
 const comparisons = computed(() => keys.map((key, index) => {
@@ -170,7 +174,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="report-copy" :inert="reviewing">
       <header><img :src="deploymentPath('/brand/l12-wordmark-white.png')" alt="十二军团" />
-        {{ mode }} <span v-if="game.firstPlayer === 0 || game.firstPlayer === 1">·　我方{{ game.firstPlayer === game.you ? '先手' : '后手' }}</span>
+        {{ mode }} <span v-if="game.firstPlayer >= 0 && game.firstPlayer < game.players.length">·　我方{{ sideOf(game, game.firstPlayer) === sideOf(game, game.you) ? '先手' : '后手' }}</span>
       </header>
       <div class="report-head">
         <h1 :class="{ long: title.length > 2 }">{{ title }}</h1>
@@ -188,8 +192,8 @@ onBeforeUnmount(() => {
             <button type="button" :aria-pressed="view==='total'" @click="changeView('total')">数据对比</button>
             <button type="button" :aria-pressed="view==='hp'" @click="changeView('hp')">血量走势</button>
           </nav>
-          <span class="own" :title="mine.master.masterName">{{ mine.master.masterName }}（我）</span>
-          <span class="opp" :title="rival.master.masterName">{{ rival.master.masterName }}</span>
+          <span class="own" :title="mine.master.masterName">{{ game.variant ? '我方队伍' : mine.master.masterName + '（我）' }}</span>
+          <span class="opp" :title="rival.master.masterName">{{ game.variant ? '对方队伍' : rival.master.masterName }}</span>
         </div>
         <div v-if="view!=='hp'" class="report-bars">
           <div v-for="metric in comparisons" :key="metric.label">

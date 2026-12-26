@@ -209,6 +209,8 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         L12RankedRuntimeCheckpoint? rankedRuntime,
         L12GameEngine? engine, IReadOnlyList<L12PublicDeckBinding?>? bindings)
     {
+        if (state.Variant is not null && (modeId is not ("friendly" or "sandbox") || !UsesJournalV2(engine)))
+            throw new ArgumentException("变体仅支持带检查点的好友房和沙盒");
         if (decks is not null && decks.Count != 2)
             throw new ArgumentException("正式对局构筑快照必须恰好包含两名玩家", nameof(decks));
         // Prepare sequence zero before taking the SQLite writer. Share the same
@@ -254,10 +256,11 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             command.Parameters.AddWithValue("$id", state.MatchId);
             command.Parameters.AddWithValue("$room", state.RoomCode);
             command.Parameters.AddWithValue("$seed", state.Seed);
+            var other = state.Variant is { } setup ? Array.IndexOf(setup.SeatSides, 1) : 1;
             command.Parameters.AddWithValue("$p0", state.Players[0].Name);
-            command.Parameters.AddWithValue("$p1", state.Players[1].Name);
+            command.Parameters.AddWithValue("$p1", state.Players[other].Name);
             command.Parameters.AddWithValue("$d0", state.Players[0].DeckName);
-            command.Parameters.AddWithValue("$d1", state.Players[1].DeckName);
+            command.Parameters.AddWithValue("$d1", state.Players[other].DeckName);
             command.Parameters.AddWithValue("$utc", startedUtc);
             command.Parameters.AddWithValue("$mode", normalizedMode);
             command.Parameters.AddWithValue("$a0", (object?)account0 ?? DBNull.Value);
@@ -282,10 +285,14 @@ public sealed partial class MatchRecorder : IAsyncDisposable
                 : journalV2 && decks is not null && CanTrackHandOrigins(state, decks) ? 3 : 2;
             command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
             await command.ExecuteNonQueryAsync();
-            await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
-                startedUtc, initialSignals, normalizedMode == "ranked");
-            await PersistDisasterStartAsync(connection, transaction, engine, normalizedMode);
-            await PersistPublicDeckBindingsAsync(connection, transaction, state.MatchId, bindings);
+            // Variant state is in the same journal checkpoint. Never emit two-seat analytic rows for it.
+            if (state.Variant is null)
+            {
+                await PersistMatchStartAnalyticsAsync(connection, transaction, state, decks, account0, account1,
+                    startedUtc, initialSignals, normalizedMode == "ranked");
+                await PersistDisasterStartAsync(connection, transaction, engine, normalizedMode);
+                await PersistPublicDeckBindingsAsync(connection, transaction, state.MatchId, bindings);
+            }
             if (normalizedMode == "sandbox")
                 await InsertSandboxRecordingAsync(connection, transaction, state.MatchId, startedUtc);
             if (rankedRuntime is not null)

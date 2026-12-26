@@ -475,7 +475,7 @@ public sealed partial class L12GameEngine
                 RejectPendingActivation(activation, "防御部署所选反击战术已不在手牌；效果未入栈");
                 return;
             }
-            var choices = Enumerable.Range(0, 3).Where(slot => player.Field[1][slot] is null)
+            var choices = Enumerable.Range(0, player.Field[0].Length).Where(slot => player.Field[1][slot] is null)
                 .Select(slot => $"1:{slot}")
                 .Except(activation.DeclaredValues.Values.SelectMany(values => values), StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -492,7 +492,7 @@ public sealed partial class L12GameEngine
         }
         else if (step.Kind == "composite-opposite-slot")
         {
-            var opponent = State.Players[1 - activation.Controller];
+            var opponent = State.Players[OpposingLeader(activation.Controller)];
             var movingIds = step.ReferenceDeclarationKey is { } referenceKey
                 ? activation.DeclaredValues.GetValueOrDefault(referenceKey, []) : [];
             var movingId = movingIds.ElementAtOrDefault(step.ReferenceChoiceIndex);
@@ -813,7 +813,7 @@ public sealed partial class L12GameEngine
                 : null;
             var minimumCost = referenceId == "mode:none" ? 0
                 : player.Graveyard.FirstOrDefault(card => card.InstanceId == referenceId)?.CurrentCost ?? int.MaxValue;
-            var choices = PublicLegions(State.Players[1 - activation.Controller])
+            var choices = PublicLegions(State.Players[OpposingLeader(activation.Controller)])
                 .Where(card => card.HasPrintedCost && card.CurrentCost >= minimumCost && player.Morale.Count >= card.CurrentCost)
                 .Select(card => card.InstanceId).ToList();
             step.ValidChoices.Clear();
@@ -828,7 +828,7 @@ public sealed partial class L12GameEngine
         else if (step.Kind == "public-enemy-after-cost-debuff")
         {
             var threshold = step.CostThreshold ?? 0;
-            var choices = PublicLegions(State.Players[1 - activation.Controller])
+            var choices = PublicLegions(State.Players[OpposingLeader(activation.Controller)])
                 .Where(card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card, -1, threshold)
                     && !activation.DeclaredTargets.Contains(card.InstanceId, StringComparer.OrdinalIgnoreCase))
                 .Select(card => card.InstanceId).ToList();
@@ -843,7 +843,7 @@ public sealed partial class L12GameEngine
             var debuffTarget = step.ReferenceDeclarationKey is { } referenceKey
                 ? activation.DeclaredValues.GetValueOrDefault(referenceKey, []).SingleOrDefault()
                 : null;
-            var choices = PublicLegions(State.Players[1 - activation.Controller])
+            var choices = PublicLegions(State.Players[OpposingLeader(activation.Controller)])
                 .Where(card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card,
                     card.InstanceId == debuffTarget ? -1 : 0, 0))
                 .Select(card => card.InstanceId).ToList();
@@ -928,7 +928,7 @@ public sealed partial class L12GameEngine
                     : triggerEffectText;
                 if (triggerCandidate is not null && step.ValidChoices.Contains("mode:use")
                     && StarterTargetedPlan(triggerCandidate.SourceCardId, triggerCandidate.Trigger) == "zhaoyun-kill-piercing"
-                    && HasEffectiveFrontTaunt(State.Players[1 - activation.Controller]))
+                    && HasEffectiveFrontTaunt(State.Players[OpposingLeader(activation.Controller)]))
                     promptData["effectText"] += "\n对方前排有挑衅。若结算时仍有挑衅，贯穿无法进攻主宰，已返还的1张士气不会退回。";
                 promptData["mode:use"] = "发动";
                 promptData["mode:none"] = "不发动";
@@ -962,7 +962,7 @@ public sealed partial class L12GameEngine
         if (targetPlayerIndex is not null) promptData["targetPlayerIndex"] = targetPlayerIndex.Value.ToString();
         if (step.Kind == "opponent-hand-anonymous")
         {
-            var hiddenCards = State.Players[1 - activation.Controller].Hand
+            var hiddenCards = State.Players.Where(p => !SameSide(p.PlayerIndex, activation.Controller)).SelectMany(p => p.Hand)
                 .Where(card => step.ValidChoices.Contains(card.InstanceId, StringComparer.OrdinalIgnoreCase))
                 .ToArray();
             if (hiddenCards.Length < step.MinChoose)
@@ -1366,7 +1366,8 @@ public sealed partial class L12GameEngine
         }
 
         var player = State.Players[activation.Controller];
-        var source = FindOnField(player, activation.SourceInstanceId, out _, out _)
+        var source = City(player.PlayerIndex, activation.SourceInstanceId)
+            ?? FindOnField(player, activation.SourceInstanceId, out _, out _)
             ?? (player.Relic?.InstanceId == activation.SourceInstanceId ? player.Relic : null)
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == activation.SourceInstanceId)
             ?? player.SpecialZones.Trials.FirstOrDefault(card => card.InstanceId == activation.SourceInstanceId)
@@ -1532,7 +1533,7 @@ public sealed partial class L12GameEngine
             return true;
         if (choice.Split(':') is [var rowText, var slotText]
             && int.TryParse(rowText, out var row) && int.TryParse(slotText, out var slot)
-            && row is >= 0 and < 2 && slot is >= 0 and < 3)
+            && row is >= 0 and < 2 && slot is >= 0 and < 4)
         {
             var currentStep = activation is not null && activation.CurrentStep < activation.SelectionSteps.Count
                 ? activation.SelectionSteps[activation.CurrentStep] : null;
@@ -1634,7 +1635,7 @@ public sealed partial class L12GameEngine
     private L12CardInstance? DeclaredEnemyTarget(int controller, string? instanceId,
         Func<L12CardInstance, bool>? predicate = null)
     {
-        var card = FindOnField(State.Players[1 - controller], instanceId, out _, out _);
+        var card = FindOnField(State.Players[OpposingLeader(controller)], instanceId, out _, out _);
         return card is not null && IsFieldLegion(card) && !card.Hidden && (predicate?.Invoke(card) ?? true) ? card : null;
     }
 
@@ -2446,7 +2447,7 @@ public sealed partial class L12GameEngine
             return false;
         }
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var source = FindAuthoritativeCard(candidate.SourceInstanceId)
             ?? candidate.SourceSnapshot ?? CreatePlayerCard(candidate.SourceCardId, candidate.SourceInstanceId, candidate.Controller);
         if (TryBeginPublicTriggerDeclaration(candidate, source)) return true;
@@ -2722,10 +2723,10 @@ public sealed partial class L12GameEngine
            && !source.IsMasterLegion
            && source.CardId == State.Players[controller].MasterId;
 
-    private static L12CardInstance[] CurrentGlobalTroopsPenaltySources(L12PlayerState player)
+    private L12CardInstance[] CurrentGlobalTroopsPenaltySources(L12PlayerState player)
         => player.Field.SelectMany(row => row).Where(card =>
-                card is { CardId: "S02-0523", Hidden: false, OwnerIndex: >= 0 and <= 1 }
-                && card.OwnerIndex != player.PlayerIndex)
+                card is { CardId: "S02-0523", Hidden: false, OwnerIndex: int owner }
+                && (uint)owner < (uint)State.Players.Length && !SameSide(owner, player.PlayerIndex))
             .Cast<L12CardInstance>().ToArray();
 
     private void RecalculateContinuousTroops()
@@ -2734,19 +2735,24 @@ public sealed partial class L12GameEngine
         {
             var trojanHorses = CurrentGlobalTroopsPenaltySources(player).Length;
             var globalModifier = -1000 * trojanHorses;
-            var tachibanaDeaths = State.Players[1 - player.PlayerIndex].TachibanaDeathFieldCostGrantedTurns?.Count ?? 0;
+            var tachibanaDeaths = State.Variant is null
+                ? State.Players[OpposingLeader(player.PlayerIndex)].TachibanaDeathFieldCostGrantedTurns?.Count ?? 0
+                : State.Players.Where(p => !SameSide(p.PlayerIndex, player.PlayerIndex))
+                    .Sum(p => p.TachibanaDeathFieldCostGrantedTurns?.Count ?? 0);
             for (var row = 0; row < player.Field.Length; row++)
             for (var slot = 0; slot < player.Field[row].Length; slot++)
             {
                 var card = player.Field[row][slot];
-                if (card is null || !IsFieldLegion(card)) continue;
+                if (card is null || !IsFieldLegion(card) || !ControlsFieldCard(player.PlayerIndex, card)) continue;
                 card.EffectiveProfession = L12StructuredCardRules.EffectiveProfession(card, row);
-                card.ContinuousCostModifier = State.ActivePlayer != player.PlayerIndex
+                card.ContinuousCostModifier = !SameSide(State.ActivePlayer, player.PlayerIndex)
                     ? L12StructuredCardRules.OpponentTurnCostModifier(card.CardId)
                     : 0;
                 var masterAura = L12StructuredCardSemantics.MasterFieldAuraRule(player.MasterId);
                 if (masterAura?.TargetCardId == card.CardId)
                     card.ContinuousCostModifier += masterAura.CostAdjustment;
+                var cityAura = L12StructuredCardSemantics.MasterFieldAuraRule(State.Variant?.CityCards[player.PlayerIndex]?.CardId);
+                if (cityAura?.TargetCardId == card.CardId) card.ContinuousCostModifier += cityAura.CostAdjustment;
                 if (!card.Hidden) card.ContinuousCostModifier -= tachibanaDeaths;
                 var bonus = GetTurnAndPositionContinuousTroops(player, card, row, slot);
                 // The only global penalty source here is a face-up opposing Trojan Horse.
@@ -2791,13 +2797,16 @@ public sealed partial class L12GameEngine
                 Add($"self:{card.InstanceId}:no-tomb-guard", 1000);
         }
 
+        if (State.Variant?.CityCards[owner.PlayerIndex] is { } city
+            && L12StructuredCardSemantics.MasterFieldAuraRule(city.CardId) is { } aura && aura.TargetCardId == card.CardId)
+            Add($"city:{city.CardId}:{card.CardId}", aura.TroopsAdjustment);
         var masterAura = L12StructuredCardSemantics.MasterFieldAuraRule(owner.MasterId);
         if (masterAura?.TargetCardId == card.CardId)
             Add($"master:{owner.MasterId}:{card.CardId}", masterAura.TroopsAdjustment);
 
         // 汉尼拔给予同排左右相邻军团的静态兵力修正；多个来源可以叠加。
         foreach (var adjacentSlot in new[] { slot - 1, slot + 1 })
-            if (adjacentSlot is >= 0 and < 3 && owner.Field[row][adjacentSlot] is { CardId: "S02-0516" } hannibal)
+            if ((uint)adjacentSlot < (uint)owner.Field[row].Length && owner.Field[row][adjacentSlot] is { CardId: "S02-0516" } hannibal)
                 Add($"adjacent:{hannibal.InstanceId}:hannibal", 1000);
 
         return bonuses;

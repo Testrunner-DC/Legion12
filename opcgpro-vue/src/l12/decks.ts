@@ -1263,7 +1263,7 @@ export async function deleteDeck(target: string | SavedL12Deck): Promise<void> {
     })
   } catch (error) { throw operationError(error, context, confirmed) }
 }
-export function validateDeck(deck: Pick<SavedL12Deck, 'name' | 'masterId' | 'cardIds' | 'moraleIds'> & { specialIds?: string[] }, catalog: DeckCard[], restrictions: readonly OperationsCardRestriction[] = []) {
+export function validateDeck(deck: Pick<SavedL12Deck, 'name' | 'masterId' | 'cardIds' | 'moraleIds'> & { specialIds?: string[] }, catalog: DeckCard[], restrictions: readonly OperationsCardRestriction[] = [], withCity = false) {
   const byId = new Map(catalog.map(card => [card.id, card]))
   const master = byId.get(deck.masterId)
   const normalizedMoraleIds = deck.moraleIds.map(canonicalMoraleCardId)
@@ -1271,7 +1271,11 @@ export function validateDeck(deck: Pick<SavedL12Deck, 'name' | 'masterId' | 'car
   if (!master || master.cardType !== 'master') return '请选择主宰'
   if (master.id === 'S01-02M2') return '复苏的奥西里斯不能被选择为主宰；请选择伊西斯'
   const countedMainDeckSize = deckCountSummary(deck.cardIds, byId).counted
-  if (countedMainDeckSize < 40 || countedMainDeckSize > 50) return `主牌库须为 40–50 张（规则标明不计入构筑的卡牌除外，当前 ${countedMainDeckSize} 张）`
+  const cities = withCity ? catalog.filter(c => c.cardType === 'divinity' && c.faction === master.faction) : []
+  const armor = cities[0]?.cost ?? cities[0]?.hp ?? 0
+  if (withCity && (cities.length !== 1 || armor <= 0)) return '未找到该主宰阵营唯一的主城'
+  const limit = 50 + armor
+  if (countedMainDeckSize < 40 || countedMainDeckSize > limit) return `主牌库须为 40–${limit} 张（规则标明不计入构筑的卡牌除外，当前 ${countedMainDeckSize} 张）`
   const counts = new Map<string, number>()
   const resolveRestriction = (cardId: string) => resolveDeckRestriction(cardId, deck.masterId, restrictions)
   const seasonalCounts = [deck.masterId, ...deck.cardIds, ...normalizedMoraleIds, ...(deck.specialIds ?? [])]

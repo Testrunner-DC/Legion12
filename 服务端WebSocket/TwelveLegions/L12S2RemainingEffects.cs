@@ -73,7 +73,7 @@ public sealed partial class L12GameEngine
             case "divinityPower" when source.CardId == "S02-05D1":
                 return TryBeginPublicActiveDeclaration(playerIndex, source, ability);
             case "divinityFreePromotion" when source.CardId == "S02-05D1":
-                if (player.MasterTapped) return CommandResult.Reject("诸神巅必须为活跃状态");
+                if (IsActiveRestSourceRested(player, source)) return CommandResult.Reject("诸神巅必须为活跃状态");
                 return CommitActiveAbility(playerIndex, source, ability, null);
             case "artemisBuff" when source.CardId == "S02-05M1":
             {
@@ -216,7 +216,7 @@ public sealed partial class L12GameEngine
                 {
                     if (declared.Length != 7 || declared.Skip(1).Any(id => id != "mode:none"
                             && DeclaredEnemyTarget(playerIndex, id) is null)
-                        || PublicLegions(State.Players[1 - playerIndex]).Any() && declared.Skip(1).Any(id => id == "mode:none"))
+                        || PublicLegions(State.Players[OpposingLeader(playerIndex)]).Any() && declared.Skip(1).Any(id => id == "mode:none"))
                         return CommandResult.Reject("诸神巅的伤害目标声明已失效");
                     data["targets"] = string.Join('|', declared.Skip(1));
                 }
@@ -264,8 +264,8 @@ public sealed partial class L12GameEngine
                 return CommandResult.Ok();
             }
             case "divinityFreePromotion" when source.CardId == "S02-05D1":
-                if (player.MasterTapped) return CommandResult.Reject("诸神巅必须为活跃状态");
-                player.MasterTapped = true;
+                if (IsActiveRestSourceRested(player, source)) return CommandResult.Reject("诸神巅必须为活跃状态");
+                RestMasterOrCity(player, source);
                 PushEffect(playerIndex, source, "active", "主神效果", data: new Dictionary<string, string> { ["ability"] = ability });
                 return CommandResult.Ok();
             case "artemisBuff" when source.CardId == "S02-05M1":
@@ -360,7 +360,7 @@ public sealed partial class L12GameEngine
             case "wukongTransform" when source?.CardId == "S02-01M1":
             {
                 var (row, slot) = ParseSlot(item.Data["slot"]);
-                if (row != 0 || slot is < 0 or > 2 || player.Field[row][slot] is not null)
+                if (row != 0 || (uint)slot >= (uint)BoardColumns || player.Field[row][slot] is not null)
                 {
                     RecordTargetSettlementFailure(item, item.Data.GetValueOrDefault("slot"),
                         "所选位置不再是我方前排空位；已返还士气及回合次数不恢复");
@@ -500,7 +500,7 @@ public sealed partial class L12GameEngine
                 return true;
             case "anderstorpRingDraw" when item.SourceCardId == "S02-0305":
                 if (!Draw(player, 1))
-                    SetWinner(1 - item.Controller, "〈安德华拉诺特〉效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "〈安德华拉诺特〉效果抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             case "tsukuyomiFrontAttackBuff" when item.SourceCardId == "S02-04M1":
@@ -596,7 +596,7 @@ public sealed partial class L12GameEngine
             && card.OwnerIndex == item.Controller);
         var host = int.TryParse(item.Data.GetValueOrDefault("attacker"), out var attacker) && attacker is >= 0 and <= 1
             ? State.Players[attacker]
-            : State.Players[1 - item.Controller];
+            : State.Players[OpposingLeader(item.Controller)];
         var destination = PublicTriggerDeclared(item, "slot");
         if (!IsTrojanHorse(horse) || !AllEmptyBattlefieldSlots(host).Contains(destination, StringComparer.OrdinalIgnoreCase))
         {
@@ -670,7 +670,7 @@ public sealed partial class L12GameEngine
                 if (!Draw(owner, 1))
                 {
                     AddEvent("effect-failed", item.Controller, "〈特洛伊木马〉效果抽牌时牌库为空", horse);
-                    SetWinner(1 - item.Controller, "〈特洛伊木马〉效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "〈特洛伊木马〉效果抽牌时牌库为空");
                     FinishStackItem(item);
                     return;
                 }
@@ -883,7 +883,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[playerIndex];
         if (fromRow == 1 && toRow == 0)
         {
-            var watcher = State.Players[1 - playerIndex];
+            var watcher = State.Players[OpposingLeader(playerIndex)];
             foreach (var source in PublicLegions(watcher).Where(card =>
                          L12StructuredCardRules.StarterRemainingPlan(card.CardId, "opponent-back-to-front")
                          == "tomb-defender-debuff"))
@@ -991,7 +991,7 @@ public sealed partial class L12GameEngine
         // 上位规则：主宰变为军团后任何情况下离场都返回主宰区（不因天灾改变）；
         // 天灾只抑制其离场时效果（追加士气）的触发排队。
         if (IsDisasterAuthorityActive()) return true;
-        if (owner.Morale.Count >= State.Players[1 - owner.PlayerIndex].Morale.Count
+        if (owner.Morale.Count >= State.Players[OpposingLeader(owner.PlayerIndex)].Morale.Count
             || owner.MoraleDeck.Count == 0) return true;
         QueueTriggerCandidates([
             CreateTriggerCandidate(owner.PlayerIndex, returnedSnapshot, "master-legion-returned",

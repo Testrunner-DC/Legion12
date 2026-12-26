@@ -1,3 +1,5 @@
+import { teamFrame } from './variantAccess'
+import type { MatchVariant } from './types'
 import { reactive } from 'vue'
 import type { ActiveTutorialState, GameState, RankedClockView, RoomState, TutorialLessonId, TutorialProjection } from './types'
 import type { SavedL12Deck } from './decks'
@@ -563,6 +565,7 @@ function retireObservationForMatch(message: any) {
   cancelPendingAction()
   lastGameStateEnvelope = null
   l12State.room = null
+  teamFrame.value = null
   l12State.game = null
   l12State.rankedClock = null
   l12State.rankedSettlement = null
@@ -1012,6 +1015,14 @@ export function connect(): Promise<void> {
         if (watchRequest && watchRequest.id === message.requestId) watchRequest.resolve(message)
       }
       else if (message.type === 'pong') l12State.lastPongAt = new Date().toISOString()
+      else if (message.type === 'teamState') {
+        const room = l12State.room
+        if (!room?.variant || room.roomCode !== message.roomCode || room.yourPlayerIndex !== message.me
+          || l12State.spectating || room.sandbox || !message.state) return
+        const old = teamFrame.value
+        if (old?.matchId === message.matchId && old && old.state.revision > message.state.revision) return
+        teamFrame.value = { ...message, offsetMs: message.serverUtcMs - Date.now() }
+      }
       else if (message.type === 'roomState') {
         if (l12State.leavingRoom) return
         const projectedTutorial = tutorialProjection(message.tutorial)
@@ -1021,6 +1032,7 @@ export function connect(): Promise<void> {
           || projectedTutorial.version !== l12State.tutorial.version)) l12State.tutorial = null
         if (!message.started) {
           if (l12State.game) chatResource.retireOpponent(l12State.game.matchId)
+          teamFrame.value = null
           l12State.game = null
           l12State.rankedClock = null
           l12State.spectating = false
@@ -1192,6 +1204,7 @@ export function connect(): Promise<void> {
         if (l12State.status === 'online' && l12State.recoveryPhase === 'snapshot-mismatch')
           l12State.recoveryPhase = 'snapshot-acknowledged'
         l12State.room = null
+        teamFrame.value = null
         l12State.game = null
         lastGameStateEnvelope = null
         l12State.rankedClock = null
@@ -1226,6 +1239,7 @@ export function connect(): Promise<void> {
             && (!incoming.roomCode || l12State.room?.roomCode === incoming.roomCode)
           lastGameStateEnvelope = freezePublishedFrame(message)
           if (pendingGameMatchId && incoming.matchId !== pendingGameMatchId) cancelPendingAction()
+          if (teamFrame.value && (teamFrame.value.matchId !== incoming.matchId || incoming.phase === 'GameOver')) teamFrame.value = null
           l12State.game = incoming
           if (current && current.matchId !== incoming.matchId) chatResource.retireOpponent(current.matchId)
           if (incoming.phase === 'GameOver') chatResource.retireOpponent(incoming.matchId)
@@ -1318,6 +1332,7 @@ export function connect(): Promise<void> {
           retiredObservation = null
           if (!refereeReceiptPending) cancelPendingAction()
           l12State.room = null
+          teamFrame.value = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.rankedClock = null
@@ -1331,6 +1346,7 @@ export function connect(): Promise<void> {
         }
         else if (!message.matchId) {
           if (!refereeReceiptPending) cancelPendingAction()
+          teamFrame.value = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.rankedClock = null
@@ -1418,6 +1434,7 @@ export function connect(): Promise<void> {
         l12State.gmEnabled = false
         l12State.refereeControlsEnabled = false
         if (l12State.observerView === 'referee') {
+          teamFrame.value = null
           l12State.game = null
           lastGameStateEnvelope = null
           l12State.director = false
@@ -1482,6 +1499,7 @@ export function disconnect() {
   l12State.resourceEpoch = ''
   l12State.resourceRevisions = {}
   l12State.room = null
+  teamFrame.value = null
   l12State.game = null
   l12State.spectating = false
   l12State.director = false
@@ -1521,6 +1539,8 @@ export function send(payload: unknown) {
 }
 
 export interface RoomOptions {
+  variantId?: MatchVariant | 'standard'
+  seatRevision?: number
   matchModeId: string
   spectating: 'public' | 'friends' | 'disabled'
   handVisibility: 'request' | 'public'
@@ -1532,6 +1552,23 @@ export type SandboxDisasterMode = 'all' | 'random' | 'custom' | 'none'
 
 export const createRoom = (options?: RoomOptions) => { l12State.spectating = false; l12State.leavingRoom = false; send({ type: 'createRoom', options }) }
 export const updateRoomOptions = (options: RoomOptions) => send({ type: 'updateRoomOptions', options })
+export function createVariantSandbox(variantId: MatchVariant, seatDecks: SavedL12Deck[]) {
+  l12State.spectating = false
+  l12State.leavingRoom = false
+  l12State.gmEnabled = false
+  l12State.refereeControlsEnabled = false
+  send({ type: 'createSandbox', request: { variantId, seatDecks, disasterMode: 'all' } })
+}
+export function moveVariantSeat(seat: number, revision: number) {
+  const room = l12State.room
+  if (room?.variant && !room.started && !l12State.spectating)
+    send({ type: 'moveVariantSeat', roomCode: room.roomCode, seat, revision })
+}
+export function teamAction(operation: string, revision: number) {
+  const game = l12State.game
+  if (game?.variant && game.phase !== 'GameOver' && !l12State.spectating && !l12State.room?.sandbox)
+    send({ type: 'teamAction', matchId: game.matchId, operation, revision })
+}
 export const createSandbox = (playerDeck?: SavedL12Deck, opponentDeck?: SavedL12Deck, disasterMode: SandboxDisasterMode = 'none') => {
   l12State.spectating = false
   l12State.leavingRoom = false
@@ -1692,6 +1729,10 @@ export const leaveRoom = () => {
 }
 export function gameAction(command: Record<string, unknown>) {
   if (l12State.spectating || l12State.pendingAction) return
+  if (command.type === 'surrender' && l12State.game?.variant && teamFrame.value?.matchId === l12State.game.matchId) {
+    teamAction('offer', teamFrame.value.state.revision)
+    return
+  }
   l12State.pendingAction = true
   pendingGameMatchId = l12State.game?.matchId
   pendingActionEnvelope = { type: 'gameAction', requestId: createActionRequestId(), command }

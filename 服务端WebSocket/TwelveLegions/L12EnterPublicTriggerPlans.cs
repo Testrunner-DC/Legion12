@@ -133,7 +133,7 @@ public sealed partial class L12GameEngine
         L12CardInstance source, string plan)
     {
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var own = PublicLegions(player).ToArray();
         var enemy = PublicLegions(opponent).ToArray();
         var steps = new List<L12ActivationSelectionStep>();
@@ -573,7 +573,7 @@ public sealed partial class L12GameEngine
     private bool ResolveBatch6JAEnterEffect(L12StackItem item, L12CardInstance source, string? plan)
     {
         var player = State.Players[item.Controller];
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         string One(string key) => PublicTriggerDeclared(item, key).Split('|', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
         string[] Many(string key) => PublicTriggerDeclared(item, key).Split('|', StringSplitOptions.RemoveEmptyEntries);
         var flow = AtomicFlowKey(item, source);
@@ -686,7 +686,7 @@ public sealed partial class L12GameEngine
             case "oddr": Draw(player, 1); break;
             case "egil":
                 if (ResolveDeclaredEntryEnemyLegion(item, One("target"), null, "对方军团条件") is { } egilTarget)
-                    ApplyPlayerThisTurnTroopsModifier(egilTarget, -2000, 1 - item.Controller, source.Name);
+                    ApplyPlayerThisTurnTroopsModifier(egilTarget, -2000, OpposingLeader(item.Controller), source.Name);
                 break;
             case "gram":
                 if (ResolveDeclaredEntryEnemyLegion(item, One("target"),
@@ -744,7 +744,7 @@ public sealed partial class L12GameEngine
             case "takasugi":
                 if (!Draw(player, 1))
                 {
-                    SetWinner(1 - item.Controller, "高杉晋作效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "高杉晋作效果抽牌时牌库为空");
                     FinishStackItem(item);
                     return true;
                 }
@@ -809,9 +809,9 @@ public sealed partial class L12GameEngine
                     AddEvent("attach", item.Controller, "〈王者之剑〉叠放至〈亚瑟王〉下方", arthur, sword);
                 }
                 break;
-            case "heracles-promoted-entry": DamageMasterNonLethal(0, 1, "赫拉克勒斯·晋升登场效果"); DamageMasterNonLethal(1, 1, "赫拉克勒斯·晋升登场效果"); break;
+            case "heracles-promoted-entry": foreach (var seat in State.Players) DamageMasterNonLethal(seat.PlayerIndex, 1, "赫拉克勒斯·晋升登场效果"); break;
             case "heracles":
-                if (!Draw(player, 2)) { SetWinner(1 - item.Controller, "赫拉克勒斯登场效果抽牌时牌库为空"); break; }
+                if (!Draw(player, 2)) { SetWinner(OpposingLeader(item.Controller), "赫拉克勒斯登场效果抽牌时牌库为空"); break; }
                 var discardChoices = player.Hand.ToArray();
                 CreatePrompt(item.Controller, "hand-card", "赫拉克勒斯：抽取2张牌后弃置1张手牌",
                     discardChoices.Select(card => card.InstanceId), 1, 1, "card-effect", item.StackItemId,

@@ -62,6 +62,7 @@ public sealed partial class L12GameEngine
     {
         var card = AuthoritativeCardLocations(instanceId).FirstOrDefault()?.Card;
         if (card is not null) return card;
+        if (State.Variant?.CityCards.FirstOrDefault(c => c?.InstanceId == instanceId) is { } city) return city;
         if (State.ActiveDisaster?.InstanceId == instanceId) return State.ActiveDisaster;
         return State.DisasterPool.Concat(State.DisasterDeck).Concat(State.BannedDisasters)
             .Concat(State.RemovedDisasters).Concat(State.SelectedDisasters)

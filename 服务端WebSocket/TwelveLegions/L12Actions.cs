@@ -104,7 +104,7 @@ public sealed partial class L12GameEngine
         var card = player.Hand.FirstOrDefault(candidate => candidate.InstanceId == command.CardInstanceId);
         if (card is null) return CommandResult.Reject("卡牌不在手牌中");
         var targetPlayerIndex = card.CardId == "S01-0004" ? command.TargetPlayerIndex ?? playerIndex : playerIndex;
-        if (targetPlayerIndex is < 0 or > 1) return CommandResult.Reject("目标战场无效");
+        if ((uint)targetPlayerIndex >= (uint)State.Players.Length) return CommandResult.Reject("目标战场无效");
         if (card.CardId != "S01-0004" && command.TargetPlayerIndex is not null && command.TargetPlayerIndex != playerIndex)
             return CommandResult.Reject("该卡牌不能置入对方战场");
         var targetBattlefield = State.Players[targetPlayerIndex];
@@ -137,7 +137,7 @@ public sealed partial class L12GameEngine
         if (L12StructuredCardRules.RequiresPreStackHandPlayTarget(card.CardId)
             && command.Target?.Type != "legion")
         {
-            var targets = PublicLegions(State.Players[1 - playerIndex]).Select(target => target.InstanceId).ToArray();
+            var targets = PublicLegions(State.Players[OpposingLeader(playerIndex)]).Select(target => target.InstanceId).ToArray();
             return BeginPendingHandPlay(playerIndex, card, targets, "槲寄生符咒：选择对方1张军团");
         }
         if (L12StructuredCardRules.RequiresPreStackHandPlayTarget(card.CardId)
@@ -726,7 +726,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[playerIndex];
         return rule.Condition switch
         {
-            "controller-morale-less-than-opponent" => player.Morale.Count < State.Players[1 - playerIndex].Morale.Count
+            "controller-morale-less-than-opponent" => player.Morale.Count < State.Players[OpposingLeader(playerIndex)].Morale.Count
                 ? rule.Adjustment : 0,
             "grave-faction-legions-per-threshold" when rule.Threshold > 0 && rule.Faction is not null
                 => CountGraveFactionLegions(player, rule.Faction) / rule.Threshold * rule.Adjustment,
@@ -741,7 +741,7 @@ public sealed partial class L12GameEngine
 
     private CommandResult SetCounterTactic(int playerIndex, L12CardInstance card, L12Command command)
     {
-        if (command.Row != 1 || command.Slot is null or < 0 or > 2) return CommandResult.Reject("反击战术必须覆盖在后排阵地");
+        if (command.Row != 1 || command.Slot is null or < 0 || command.Slot >= BoardColumns) return CommandResult.Reject("反击战术必须覆盖在后排阵地");
         var player = State.Players[playerIndex];
         var slot = command.Slot.Value;
         var occupant = player.Field[1][slot];
@@ -779,7 +779,7 @@ public sealed partial class L12GameEngine
 
     private string? HandLegionSlotBlockReason(int actor, L12PlayerState battlefield, L12Command command)
     {
-        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2)
+        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 || command.Slot >= BoardColumns)
             return "请选择合法阵地";
         if (command.Row == 1 && L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId))
             return "《腐秽大地》持续期间后排无法放置军团";
@@ -791,7 +791,7 @@ public sealed partial class L12GameEngine
            || CanReplaceOwnCoveredCounter(actor, battlefield, row, occupant);
 
     private IEnumerable<int> AvailableCounterSlots(L12PlayerState player)
-        => Enumerable.Range(0, 3).Where(slot => CanUseEntrySlot(player.PlayerIndex, player, 1, slot));
+        => Enumerable.Range(0, player.Field[1].Length).Where(slot => CanUseEntrySlot(player.PlayerIndex, player, 1, slot));
 
     private bool CanReplaceOwnCoveredCounter(int actingPlayerIndex, L12PlayerState battlefield,
         int row, L12CardInstance? occupant)
@@ -842,7 +842,7 @@ public sealed partial class L12GameEngine
         if (!CanAct(playerIndex)) return CommandResult.Reject("只能在自己的主要阶段进攻");
         if (command.Target is null) return CommandResult.Reject("缺少进攻目标");
         var attacker = FindOnField(State.Players[playerIndex], command.CardInstanceId, out var row, out _);
-        if (attacker is null) return CommandResult.Reject("进攻军团不在战场");
+        if (attacker is null || !ControlsFieldCard(playerIndex, attacker)) return CommandResult.Reject("请选择自己控制的进攻军团");
         if (L12StructuredCardRules.CannotAttack(attacker, row)) return CommandResult.Reject("该军团不能进攻");
         if (!CanAttackFromRow(attacker, row)) return CommandResult.Reject("该军团在当前位置无法进攻");
         if (attacker.Tapped) return CommandResult.Reject("休整军团不能进攻");
@@ -850,7 +850,7 @@ public sealed partial class L12GameEngine
         if (!TryValidateAttackTarget(playerIndex, attacker, row, command.Target,
                 out var attackTarget, out var isRanged, out var attackError))
             return CommandResult.Reject(attackError);
-        var defender = State.Players[1 - playerIndex];
+        var defender = State.Players[OpposingLeader(playerIndex)];
 
         if (L12StructuredCardRules.RequiresStarterDisasterAttackDiscard(State.ActiveDisaster?.CardId, attacker))
         {
@@ -1080,7 +1080,7 @@ public sealed partial class L12GameEngine
         isRanged = false;
         error = string.Empty;
 
-        var defender = State.Players[1 - playerIndex];
+        var defender = State.Players[OpposingLeader(playerIndex)];
         if (target.Type == "master")
             return CanAttackMasterTarget(playerIndex, attacker, row, defender, out error);
         if (target.Type != "legion")
@@ -1126,7 +1126,7 @@ public sealed partial class L12GameEngine
     private bool IsBackRowLegionTarget(int playerIndex, L12AttackTarget target)
     {
         if (target.Type != "legion") return false;
-        var defender = State.Players[1 - playerIndex];
+        var defender = State.Players[OpposingLeader(playerIndex)];
         return FindOnField(defender, target.InstanceId, out var targetRow, out _) is not null && targetRow == 1;
     }
 
@@ -1137,7 +1137,7 @@ public sealed partial class L12GameEngine
     private bool HasMandatoryDisasterLegionTarget(int playerIndex, L12CardInstance attacker, int row, L12PlayerState defender)
     {
         for (var targetRow = 0; targetRow < 2; targetRow++)
-        for (var slot = 0; slot < 3; slot++)
+        for (var slot = 0; slot < defender.Field[targetRow].Length; slot++)
         {
             var target = defender.Field[targetRow][slot];
             if (target is null) continue;
@@ -1229,7 +1229,7 @@ public sealed partial class L12GameEngine
         if (State.Phase != L12Phase.Defense || pending is null || pending.Stage != L12CombatStage.DefenseChoice)
             return CommandResult.Reject("当前没有待选择的抵挡或支援");
         if (State.EffectStack.Count > 0 || State.PendingPrompts.Count > 0) return CommandResult.Reject("进攻响应仍在结算");
-        if (playerIndex == pending.AttackerPlayer) return CommandResult.Reject("进攻方不能代替防守方结算");
+        if (SameSide(playerIndex, pending.AttackerPlayer)) return CommandResult.Reject("进攻方不能代替防守方结算");
         if (TryAbortCombatAtSafeBoundary(pending, playerIndex)) return CommandResult.Ok();
         var attackerPlayer = State.Players[pending.AttackerPlayer];
         var defender = State.Players[playerIndex];
@@ -1244,6 +1244,11 @@ public sealed partial class L12GameEngine
         var validation = ValidateDefenseChoice(playerIndex, pending, attacker, blockIds, supportIds);
         if (!validation.Accepted) return validation;
 
+        if (State.Variant is not null)
+        {
+            if (pending.DefendingSeat is not null) return CommandResult.Reject("防御已声明");
+            pending.DefendingSeat = playerIndex;
+        }
         var declaredDefense = pending.Target.Type == "master" ? blockIds.Count > 0 : supportIds.Count > 0;
         if (declaredDefense)
         {
@@ -1290,7 +1295,7 @@ public sealed partial class L12GameEngine
         foreach (var supportId in supportIds)
         {
             var support = FindOnField(defender, supportId, out var supportRow, out var supportSlot);
-            if (support is null || !IsFieldLegion(support) || supportRow != 1)
+            if (support is null || !ControlsFieldCard(playerIndex, support) || !IsFieldLegion(support) || supportRow != 1)
                 return CommandResult.Reject("只能选择我方后排军团进行支援");
             if (supportSlot != targetSlot && !L12StructuredCardRules.HasCooperativeSupport(support, supportRow))
                 return CommandResult.Reject("非同列后排军团必须具有协防");
@@ -1306,7 +1311,7 @@ public sealed partial class L12GameEngine
     private bool HasLegalLegionSupport(L12PendingDefense pending)
     {
         if (pending.Target.Type != "legion" || pending.SureHit) return false;
-        var defender = State.Players[1 - pending.AttackerPlayer];
+        var defender = State.Players[DefendingSeat(pending)];
         var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var target = FindOnField(defender, pending.Target.InstanceId, out var targetRow, out var targetSlot);
         if (attacker is null || target is null || targetRow != 0 || defender.BackRowCannotSupport
@@ -1327,8 +1332,8 @@ public sealed partial class L12GameEngine
         var pending = State.PendingDefense;
         if (pending is null || pending.Stage != L12CombatStage.DefenseChoice
             || pending.Target.Type != "legion" || HasLegalLegionSupport(pending)) return false;
-        AddEvent("support-skipped", 1 - pending.AttackerPlayer, "没有可进行支援的军团，跳过支援选择");
-        ResolveDefenseCore(1 - pending.AttackerPlayer, [], [], forceInvalid: false);
+        AddEvent("support-skipped", DefendingSeat(pending), "没有可进行支援的军团，跳过支援选择");
+        ResolveDefenseCore(DefendingSeat(pending), [], [], forceInvalid: false);
         return true;
     }
 
@@ -1369,7 +1374,7 @@ public sealed partial class L12GameEngine
             var ids = forceInvalid ? [] : declaredBlockIds;
             var cards = defender.Hand.Where(card => ids.Contains(card.InstanceId) && card.CardType == "legion").ToList();
             pending.Stage = L12CombatStage.AttackerAfterAttack;
-            var masterHpBefore = defender.Hp;
+            var masterHpBefore = DamageCapacity(defender);
             if (cards.Count == 0)
             {
                 var disasterBonus = ResolveDeclaredMasterAttackDisasterBonus(pending);
@@ -1389,7 +1394,7 @@ public sealed partial class L12GameEngine
                 ResetCardForPrivateZone(card);
                 defender.Graveyard.Add(card);
             }
-            var actualMasterDamage = Math.Max(0, masterHpBefore - defender.Hp);
+            var actualMasterDamage = Math.Max(0, masterHpBefore - DamageCapacity(defender));
             AddPlayerCombatEvent("defense", playerIndex, cards.Count == 0
                 ? $"{defender.Name} 的主宰受到 {actualMasterDamage} 点伤害"
                 : $"{defender.Name} 弃置 {cards.Count} 张军团抵挡",
@@ -1572,7 +1577,7 @@ public sealed partial class L12GameEngine
         {
             // A recovered duplicate prompt cannot reverse an already persisted yes/no decision.
             player.UsedAbilities.Remove(PendingCardLethalSubstitutionKey(card));
-            ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
+            ResolveDefenseCore(DefendingSeat(pending), pending.DeclaredBlockIds,
                 pending.DeclaredSupportIds, pending.ForceInvalidDefense);
             return;
         }
@@ -1580,7 +1585,7 @@ public sealed partial class L12GameEngine
         {
             var appliedSubstitution = ResolveCombatCardLethalSubstitution(player, card, pending, prompt, choice);
             pending.LethalReplacementDecisions[card.InstanceId] = appliedSubstitution;
-            ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
+            ResolveDefenseCore(DefendingSeat(pending), pending.DeclaredBlockIds,
                 pending.DeclaredSupportIds, pending.ForceInvalidDefense);
             return;
         }
@@ -1588,7 +1593,7 @@ public sealed partial class L12GameEngine
         {
             pending.LethalReplacementDecisions[card.InstanceId] =
                 TryApplyLakeLadySwordReplacement(player, card, "致命进攻");
-            ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
+            ResolveDefenseCore(DefendingSeat(pending), pending.DeclaredBlockIds,
                 pending.DeclaredSupportIds, pending.ForceInvalidDefense);
             return;
         }
@@ -1605,7 +1610,7 @@ public sealed partial class L12GameEngine
                 new("触发 致命代替", "消耗并翻转1神力，未阵亡且保持原状态",
                     card.InstanceId, card.Name, card.InstanceId, card.Name), card);
         }
-        ResolveDefenseCore(1 - pending.AttackerPlayer, pending.DeclaredBlockIds,
+        ResolveDefenseCore(DefendingSeat(pending), pending.DeclaredBlockIds,
             pending.DeclaredSupportIds, pending.ForceInvalidDefense);
     }
 
@@ -1614,7 +1619,7 @@ public sealed partial class L12GameEngine
         var player = State.Players[playerIndex];
         if (State.Phase == L12Phase.GameOver
             || FindOnField(player, attacker.InstanceId, out var row, out _) is null) return;
-        var opponent = State.Players[1 - playerIndex];
+        var opponent = State.Players[OpposingLeader(playerIndex)];
         if (!CanAttackMasterTarget(playerIndex, attacker, row, opponent, out var error))
         {
             AddEvent("effect-failed", playerIndex, $"{attacker.Name}的贯穿进攻失败：{error}", attacker);
@@ -1650,9 +1655,10 @@ public sealed partial class L12GameEngine
     private CommandResult Move(int playerIndex, L12Command command)
     {
         if (!CanAct(playerIndex)) return CommandResult.Reject("只能在自己的主要阶段位移");
-        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2) return CommandResult.Reject("目标阵地无效");
+        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 || command.Slot >= BoardColumns) return CommandResult.Reject("目标阵地无效");
         var player = State.Players[playerIndex];
         var card = FindOnField(player, command.CardInstanceId, out var sourceRow, out var sourceSlot);
+        if (!ControlsFieldCard(playerIndex, card)) return CommandResult.Reject("不能移动队友控制的牌");
         if (card is null || !IsFieldLegion(card) || card.Tapped || card.Hidden) return CommandResult.Reject("只能移动活跃且未覆盖的军团");
         var targetRow = command.Row.GetValueOrDefault();
         var targetSlot = command.Slot.GetValueOrDefault();
@@ -1692,9 +1698,10 @@ public sealed partial class L12GameEngine
     {
         if (CavalryMoveTimingUnavailableReason(playerIndex) is { } timingReason)
             return CommandResult.Reject(timingReason);
-        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 or > 2) return CommandResult.Reject("目标阵地无效");
+        if (command.Row is null or < 0 or > 1 || command.Slot is null or < 0 || command.Slot >= BoardColumns) return CommandResult.Reject("目标阵地无效");
         var player = State.Players[playerIndex];
         var card = FindOnField(player, command.CardInstanceId, out var sourceRow, out var sourceSlot);
+        if (!ControlsFieldCard(playerIndex, card)) return CommandResult.Reject("不能移动队友控制的牌");
         if (card is null) return CommandResult.Reject("只能令我方战场军团进行骑兵位移");
         if (CavalryMoveSourceUnavailableReason(player, card, sourceRow) is { } unavailable)
             return CommandResult.Reject(unavailable);

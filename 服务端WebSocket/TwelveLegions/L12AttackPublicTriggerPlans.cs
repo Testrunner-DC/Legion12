@@ -116,7 +116,7 @@ public sealed partial class L12GameEngine
         }
 
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var plan = AttackPublicTriggerPlans.GetValueOrDefault(candidate.SourceCardId);
         var steps = new List<L12ActivationSelectionStep>();
 
@@ -265,7 +265,7 @@ public sealed partial class L12GameEngine
         L12CardInstance source)
     {
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var costAvailable = plan.CostKind switch
         {
             "return-morale" => CanReturnMorale(player, 1),
@@ -307,7 +307,7 @@ public sealed partial class L12GameEngine
             return false;
 
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var mode = activation.DeclaredValues.GetValueOrDefault("mode", []).SingleOrDefault();
         if (mode == "mode:none")
         {
@@ -513,7 +513,7 @@ public sealed partial class L12GameEngine
         if (planId == "miyamoto") return false;
 
         var player = State.Players[item.Controller];
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         var source = FindOnField(player, item.SourceInstanceId, out _, out _);
         var targetId = PublicTriggerDeclared(item, "target");
 

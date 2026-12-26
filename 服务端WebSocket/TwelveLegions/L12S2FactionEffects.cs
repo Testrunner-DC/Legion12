@@ -292,7 +292,7 @@ public sealed partial class L12GameEngine
             case "limu-draw":
                 if (player.Library.Count > 0)
                 {
-                    if (!Draw(player, 1)) SetWinner(1 - item.Controller, "〈李牧〉效果抽牌时牌库为空");
+                    if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "〈李牧〉效果抽牌时牌库为空");
                 }
                 else
                     AddEvent("effect-cancelled", item.Controller, "李牧结算抽牌效果时牌库已空；无法抽牌", card);
@@ -347,7 +347,7 @@ public sealed partial class L12GameEngine
                     FinishStackItem(item);
                     return true;
                 }
-                PromptDiscard(item, 1 - item.Controller, 1, "海伦：对方弃置1张手牌", "s2-helen-entry-discard");
+                PromptDiscard(item, OpposingLeader(item.Controller), 1, "海伦：对方弃置1张手牌", "s2-helen-entry-discard");
                 return true;
             case "亚里士多德":
                 return PromptS2FlipMorale(item, card, optional: true);
@@ -412,7 +412,7 @@ public sealed partial class L12GameEngine
             case "克劳迪娅":
             {
                 if (player.SpecialZones.Runes < 1) { FinishStackItem(item); return true; }
-                var targets = PublicLegions(State.Players[1 - item.Controller]).Select(target => target.InstanceId).ToList();
+                var targets = PublicLegions(State.Players[OpposingLeader(item.Controller)]).Select(target => target.InstanceId).ToList();
                 if (targets.Count == 0) { FinishStackItem(item); return true; }
                 targets.Add("skip");
                 CreatePrompt(item.Controller, "optional-target", "克劳迪娅：可消耗1符文，选择对方1张军团本回合兵力-2000",
@@ -580,7 +580,7 @@ public sealed partial class L12GameEngine
             }
             case "伊姆何泰普":
             {
-                if (player.Hand.Count >= State.Players[1 - item.Controller].Hand.Count) { FinishStackItem(item); return true; }
+                if (player.Hand.Count >= State.Players[OpposingLeader(item.Controller)].Hand.Count) { FinishStackItem(item); return true; }
                 var recoverChoices = player.Graveyard.Where(candidate => L12StructuredCardRules.HasFaction(player, candidate, "taiyangcheng")
                         && candidate.CardType == "legion" && candidate.Cost >= 6)
                     .ToArray();
@@ -668,7 +668,7 @@ public sealed partial class L12GameEngine
                 return;
             case "珀尔修斯·晋升":
             {
-                var targetChoices = State.Players[1 - item.Controller].Field.SelectMany(row => row)
+                var targetChoices = State.Players[OpposingLeader(item.Controller)].Field.SelectMany(row => row)
                     .Where(target => target is { Tapped: true } && IsFieldLegion(target) && !target.Hidden)
                     .Cast<L12CardInstance>()
                     .ToArray();
@@ -709,7 +709,7 @@ public sealed partial class L12GameEngine
             HealMaster(item.Controller, 1, "〈密米尔之泉〉");
             if (!Draw(player, 1))
             {
-                SetWinner(1 - item.Controller, "〈密米尔之泉〉抽牌时牌库为空");
+                SetWinner(OpposingLeader(item.Controller), "〈密米尔之泉〉抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             }
@@ -741,7 +741,7 @@ public sealed partial class L12GameEngine
             if (mode == "mode:row-cost")
             {
                 var tenkaRow = CompositeDeclared(item, "row").SingleOrDefault() == "row:1" ? 1 : 0;
-                foreach (var target in State.Players[1 - item.Controller].Field[tenkaRow]
+                foreach (var target in State.Players[OpposingLeader(item.Controller)].Field[tenkaRow]
                              .Where(target => target is not null && IsFieldLegion(target)).Cast<L12CardInstance>())
                     AddTimedModifier(target, 0, -2, ExpiryAtNextOwnEnd(item.Controller), "天下布武");
                 AddEvent("effect", item.Controller, $"天下布武：对方{(tenkaRow == 0 ? "前排" : "后排")}所有军团本回合费用-2", card);
@@ -1031,14 +1031,14 @@ public sealed partial class L12GameEngine
                 if (item.Data.GetValueOrDefault("cause") != "effect") { FinishStackItem(item); return true; }
                 if (PublicTriggerDeclared(item, "mode") == "mode:heal")
                     HealMaster(item.Controller, 1, "格温莉安阵亡时效果", legionEffect: true);
-                else if (!Draw(player, 1)) SetWinner(1 - item.Controller, "格温莉安效果抽牌时牌库为空");
+                else if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "格温莉安效果抽牌时牌库为空");
                 AddEvent("effect", item.Controller, $"格温莉安因效果阵亡，选择{(PublicTriggerDeclared(item, "mode") == "mode:heal" ? "主宰恢复1点血量" : "抽取1张牌")}", card);
                 FinishStackItem(item); return true;
             case "雷神之锤":
                 if (PublicTriggerDeclared(item, "mode") != "mode:use") { FinishStackItem(item); return true; }
                 if (!Draw(player, 1))
                 {
-                    SetWinner(1 - item.Controller, "雷神之锤阵亡效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "雷神之锤阵亡效果抽牌时牌库为空");
                     FinishStackItem(item); return true;
                 }
                 AddEvent("draw", item.Controller, "雷神之锤阵亡时抽取1张牌", card);
@@ -1097,8 +1097,8 @@ public sealed partial class L12GameEngine
         }
         if (ability == "avalonDebuff" && source.CardId == "S02-06D1")
         {
-            if (player.MasterTapped) return CommandResult.Reject("彼界 阿瓦隆必须为活跃状态");
-            var choices = PublicLegions(State.Players[1 - playerIndex]).Select(card => card.InstanceId).ToArray();
+            if (IsActiveRestSourceRested(player, source)) return CommandResult.Reject("彼界 阿瓦隆必须为活跃状态");
+            var choices = PublicLegions(State.Players[OpposingLeader(playerIndex)]).Select(card => card.InstanceId).ToArray();
             if (choices.Length == 0) return CommandResult.Reject("对方战场没有可选择的军团");
             return BeginPendingActivation(playerIndex, source, ability, choices,
                 "彼界 阿瓦隆：选择对方1张军团，本回合兵力-4000");
@@ -1175,7 +1175,7 @@ public sealed partial class L12GameEngine
         }
         if (ability == "merlinRune" && source.CardId == "S02-0603")
         {
-            var enemy = PublicLegions(State.Players[1 - playerIndex]).Select(card => card.InstanceId).ToList();
+            var enemy = PublicLegions(State.Players[OpposingLeader(playerIndex)]).Select(card => card.InstanceId).ToList();
             var modes = new List<string>();
             var unavailable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (player.SpecialZones.Runes < 1)
@@ -1268,7 +1268,7 @@ public sealed partial class L12GameEngine
         if (ability == "scarabDebuff" && source.CardId == "S02-0205")
         {
             if (player.Hand.Count == 0) return CommandResult.Reject("需要弃置1张手牌");
-            var choices = State.Players[1 - playerIndex].Field.SelectMany(row => row)
+            var choices = State.Players[OpposingLeader(playerIndex)].Field.SelectMany(row => row)
                 .Where(card => card is not null && IsFieldLegion(card) && !card.Hidden).Select(card => card!.InstanceId).ToArray();
             return BeginPendingActivationSequence(playerIndex, source, ability,
             [
@@ -1380,7 +1380,7 @@ public sealed partial class L12GameEngine
 
     private L12TriggerCandidate? BuildMorriganEnemyDeathCandidate(int defeatedController)
     {
-        var controller = 1 - defeatedController;
+        var controller = OpposingLeader(defeatedController);
         var player = State.Players[controller];
         var onceKey = L12MasterTriggeredUsageRules.Key("morriganEnemyDeathRune", player.PlayerIndex, State.TurnSerial);
         var pendingKey = $"{onceKey}:pending";
@@ -1498,8 +1498,8 @@ public sealed partial class L12GameEngine
         if (ability == "avalonDebuff" && source.CardId == "S02-06D1")
         {
             var declared = DeclaredEnemyTarget(playerIndex, target);
-            if (player.MasterTapped || declared is null) return CommandResult.Reject("彼界 阿瓦隆必须为活跃状态且目标合法");
-            player.MasterTapped = true;
+            if (IsActiveRestSourceRested(player, source) || declared is null) return CommandResult.Reject("彼界 阿瓦隆必须为活跃状态且目标合法");
+            RestMasterOrCity(player, source);
             PushEffect(playerIndex, source, "active", "主神主动休整效果", data: new Dictionary<string, string>
             {
                 ["ability"] = ability,
@@ -1909,7 +1909,7 @@ public sealed partial class L12GameEngine
             {
                 AddEvent("effect-failed", item.Controller,
                     "奥林匹斯神力效果抽牌时牌库为空", source);
-                SetWinner(1 - item.Controller, "奥林匹斯神力效果抽牌时牌库为空");
+                SetWinner(OpposingLeader(item.Controller), "奥林匹斯神力效果抽牌时牌库为空");
             }
             FinishStackItem(item);
             return true;
@@ -1960,7 +1960,7 @@ public sealed partial class L12GameEngine
             if (item.Data.GetValueOrDefault("mode") == "mode:trial")
                 AdvanceTrial(item.Controller, 1, CreateCard("S02-06S1", $"rune-effect-{State.TurnSerial}"));
             else if (!Draw(player, 1))
-                SetWinner(1 - item.Controller, "符文效果抽牌时牌库为空");
+                SetWinner(OpposingLeader(item.Controller), "符文效果抽牌时牌库为空");
             FinishStackItem(item);
             return true;
         }
@@ -2134,7 +2134,7 @@ public sealed partial class L12GameEngine
         {
             if (!Draw(player, 1))
             {
-                SetWinner(1 - item.Controller, "加拉哈德效果抽牌时牌库为空");
+                SetWinner(OpposingLeader(item.Controller), "加拉哈德效果抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             }
@@ -2448,8 +2448,7 @@ public sealed partial class L12GameEngine
             case "s2-heracles-entry-damage":
                 if (chosen[0] == "yes")
                 {
-                    DamageMasterNonLethal(0, 1, "赫拉克勒斯·晋升的登场时效果");
-                    DamageMasterNonLethal(1, 1, "赫拉克勒斯·晋升的登场时效果");
+                    foreach (var seat in State.Players) DamageMasterNonLethal(seat.PlayerIndex, 1, "赫拉克勒斯·晋升的登场时效果");
                 }
                 FinishStackItem(item);
                 return true;
@@ -2564,7 +2563,7 @@ public sealed partial class L12GameEngine
                 }
                 if (!Draw(player, 2))
                 {
-                    SetWinner(1 - item.Controller, "赫拉克勒斯登场效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "赫拉克勒斯登场效果抽牌时牌库为空");
                     FinishStackItem(item);
                     return true;
                 }
@@ -3214,7 +3213,7 @@ public sealed partial class L12GameEngine
     private void ContinueHeraclesPromotionTargetChoice(L12StackItem item)
     {
         var maxCost = int.TryParse(item.Data.GetValueOrDefault("heracles-shown-cost"), out var parsed) ? parsed : -1;
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         var targetChoices = opponent.Field.SelectMany(row => row)
             .Where(target => target is not null && IsFieldLegion(target) && !target.Hidden && L12StructuredCardRules.CurrentCostAtMost(target, maxCost))
             .Cast<L12CardInstance>()
@@ -3346,7 +3345,7 @@ public sealed partial class L12GameEngine
     {
         var pending = State.PendingDefense;
         if (pending?.Target.Type != "legion") return;
-        var defender = State.Players[1 - item.Controller];
+        var defender = State.Players[OpposingLeader(item.Controller)];
         var target = FindOnField(defender, pending.Target.InstanceId, out var row, out var slot);
         if (target is null) return;
         var adjacent = new[] { slot - 1, slot + 1 }

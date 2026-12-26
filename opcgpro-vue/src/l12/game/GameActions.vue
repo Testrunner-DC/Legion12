@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sideOf } from '../variantAccess'
 import { computed } from 'vue'
 import type { GameState, PlayerView } from '../types'
 import { l12State } from '../net'
@@ -41,28 +42,28 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <small class="action-actor-badge" :class="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? 'self' : 'opponent'">{{ (game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex ? '你的操作' : '对方操作' }}</small>
       <p v-if="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex" class="waiting">请完成当前选择…</p>
     </template>
-    <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'master'">
+    <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && sideOf(game, me.playerIndex) !== sideOf(game, game.pendingDefense.attackerPlayer) && defenseTargetType === 'master'">
       <small class="action-actor-badge self">{{ attackerName || '对方' }} <span>进攻主宰</span></small>
       <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [] })">不抵挡</button>
       <button class="primary" data-tutorial-action="confirm-defense" :disabled="!blockReady || busy" @click="emit('command', 'resolveDefense')">确认抵挡</button>
     </template>
-    <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'legion'">
+    <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && sideOf(game, me.playerIndex) !== sideOf(game, game.pendingDefense.attackerPlayer) && defenseTargetType === 'legion'">
       <small class="action-actor-badge self" aria-label="你在防守">{{ attackerName || '对方' }} <span>进攻{{ targetName || '军团' }}</span></small>
       <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" :can-support="canSupport" />
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [], supportInstanceId: null })">不支援</button>
       <button class="primary" data-tutorial-action="confirm-defense" :disabled="!supportReady || busy" @click="emit('command', 'resolveDefense')">确认支援</button>
     </template>
-    <template v-else-if="game.activePlayer === me.playerIndex && ['Disaster','Reset','Draw','Morale','End'].includes(game.phase)">
+    <template v-else-if="sideOf(game, game.activePlayer) === sideOf(game, me.playerIndex) && ['Disaster','Reset','Draw','Morale','End'].includes(game.phase)">
       <small class="action-actor-badge neutral">我方阶段</small>
       <p>服务器正在依次执行阶段步骤…</p>
     </template>
-    <template v-else-if="game.activePlayer === me.playerIndex && game.phase === 'Main'">
+    <template v-else-if="sideOf(game, game.activePlayer) === sideOf(game, me.playerIndex) && game.phase === 'Main'">
       <small class="action-actor-badge self">你的操作</small>
       <small v-if="me.playerIndex === game.you && me.nextLegionChargeMaxCost != null" class="charge-condition"
         :title="`全军出击：本回合下一张费用不高于 ${me.nextLegionChargeMaxCost} 的军团获得冲锋。`">本回合下张<wbr><span>≤{{ me.nextLegionChargeMaxCost }}费军团</span>获冲锋</small>
       <p class="card-action-hint">点击主宰查看并发动主宰效果；点击手牌或战场军团后显示可执行操作。</p>
-      <button data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : '结束回合' }}</button>
+      <button data-tutorial-action="end-turn" :disabled="busy" @click="emit('command','endTurn')">{{ busy ? '处理中…' : ((game.variant?.endMask ?? 0) & (1 << me.playerIndex)) ? '取消结束' : '结束回合' }}</button>
     </template>
     <small v-else class="action-actor-badge opponent">等待对方操作</small>
   </div>

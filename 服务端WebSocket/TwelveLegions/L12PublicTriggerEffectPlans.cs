@@ -72,7 +72,7 @@ public sealed partial class L12GameEngine
         var plan = Batch6JBPublicTriggerPlan(candidate.SourceCardId, candidate.Trigger, candidate.Data);
         if (plan is null || candidate.Data.GetValueOrDefault("batch6JBConditionLocked") == "true") return true;
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var fieldSource = FindOnField(player, candidate.SourceInstanceId, out _, out _);
         var sourceOnField = fieldSource is not null;
         var legal = plan switch
@@ -113,7 +113,7 @@ public sealed partial class L12GameEngine
         if (candidate.Data.GetValueOrDefault("batch6IBConditionLocked") == "true") return true;
 
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         var legal = plan switch
         {
             "grave-to-hand" => TryGetGraveToHandTriggerSpec(candidate.SourceCardId, candidate.Trigger, out var recovery)
@@ -126,7 +126,7 @@ public sealed partial class L12GameEngine
                     candidate.Trigger, out var summon)
                 && LegalGraveLegionSummonTargets(summon, player).Length > 0,
             "harald-kill" => PublicLegions(opponent).Any(card => card.Troops <= 2000),
-            "uesugi-counters" => Enumerable.Range(0, 3).Any(slot => player.Field[1][slot] is null)
+            "uesugi-counters" => Enumerable.Range(0, player.Field[0].Length).Any(slot => player.Field[1][slot] is null)
                 && player.Hand.Any(card => IsCounterTactic(card.CardId)),
             "hand-legion-summon" => TryGetHandLegionSummonTriggerSpec(candidate.SourceCardId,
                     candidate.Trigger, out var handSummon)
@@ -157,7 +157,7 @@ public sealed partial class L12GameEngine
         L12SimpleResourceTriggerSpec spec)
     {
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         if (spec.TargetFilter is not null && !SimpleResourceMoraleTargets(player, spec).Any()) return false;
         return spec.CandidateCondition switch
         {
@@ -336,7 +336,7 @@ public sealed partial class L12GameEngine
         var source = FindAuthoritativeCard(candidate.SourceInstanceId)
             ?? candidate.SourceSnapshot ?? CreatePlayerCard(candidate.SourceCardId, candidate.SourceInstanceId, candidate.Controller);
         var controller = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         foreach (var atom in program.Atoms.TakeWhile(atom => atom.Kind != L12AtomKinds.Optional)
                      .Where(atom => atom.Kind == L12AtomKinds.Condition))
         {
@@ -438,7 +438,7 @@ public sealed partial class L12GameEngine
         if (TryBeginBatch6JAEnterDeclaration(candidate, source))
             return true;
         var player = State.Players[candidate.Controller];
-        var opponent = State.Players[1 - candidate.Controller];
+        var opponent = State.Players[OpposingLeader(candidate.Controller)];
         List<L12ActivationSelectionStep>? steps = null;
         var batch6JBPlan = Batch6JBPublicTriggerPlan(candidate.SourceCardId, candidate.Trigger, candidate.Data);
         var batch6IBPlan = Batch6IBPublicTriggerPlan(candidate.SourceCardId, candidate.Trigger);
@@ -485,7 +485,7 @@ public sealed partial class L12GameEngine
                 PublicTriggerStep("target-morale", "moraleTarget",
                     "花木兰：预先选择对方1张休整士气，使其下个重置阶段无法转为活跃",
                     opponent.Morale.Where(card => card.Tapped).Select(card => card.InstanceId),
-                    targetPlayerIndex: 1 - candidate.Controller, allowCancel: false),
+                    targetPlayerIndex: OpposingLeader(candidate.Controller), allowCancel: false),
             ];
         }
         else if (batch6JBPlan == "gustav-ready")
@@ -602,7 +602,7 @@ public sealed partial class L12GameEngine
         else if (batch6IBPlan == "uesugi-counters")
         {
             var counters = player.Hand.Where(card => IsCounterDeploymentCandidate(card)).Select(card => card.InstanceId).ToList();
-            var backSlots = Enumerable.Range(0, 3).Where(slot => player.Field[1][slot] is null)
+            var backSlots = Enumerable.Range(0, player.Field[0].Length).Where(slot => player.Field[1][slot] is null)
                 .Select(slot => $"1:{slot}").ToList();
             var maximum = Math.Min(2, Math.Min(counters.Count, backSlots.Count));
             steps =
@@ -814,7 +814,7 @@ public sealed partial class L12GameEngine
             case ("S02-0523", "trojan-after-attack", _):
             {
                 var hostIndex = int.TryParse(candidate.Data.GetValueOrDefault("attacker"), out var attacker)
-                    && attacker is >= 0 and <= 1 ? attacker : 1 - candidate.Controller;
+                    && attacker is >= 0 and <= 1 ? attacker : OpposingLeader(candidate.Controller);
                 var slots = AllEmptyBattlefieldSlots(State.Players[hostIndex]).ToList();
                 steps =
                 [
@@ -828,7 +828,7 @@ public sealed partial class L12GameEngine
             case ("S01-02M3", "medjed-master-damage", _):
             {
                 candidate.Data["cleanupReservation"] = "pending:medjedDamageResponse";
-                var guards = player.Graveyard.Where(card => State.ActivePlayer == 1 - candidate.Controller
+                var guards = player.Graveyard.Where(card => State.ActivePlayer == OpposingLeader(candidate.Controller)
                         && card.CardId == PublicTriggerTombGuardCard && EmptySlots(player).Any())
                     .Select(card => card.InstanceId).Prepend("mode:none").ToList();
                 steps =
@@ -860,7 +860,7 @@ public sealed partial class L12GameEngine
             }
             case ("S02-01S1", "master-morale-return", _) when candidate.Data.GetValueOrDefault("mode") == "xiaotian":
             {
-                var slots = Enumerable.Range(0, 3).Where(slot => player.Field[0][slot] is null
+                var slots = Enumerable.Range(0, player.Field[0].Length).Where(slot => player.Field[0][slot] is null
                         && CanPlaceDerivedSpecialCard(player, candidate.SourceCardId, candidate.SourceInstanceId))
                     .Select(slot => $"0:{slot}").ToList();
                 steps =
@@ -903,7 +903,7 @@ public sealed partial class L12GameEngine
                 // 所以 PublicLegions(player) 已经包含它，绝不能再 +1（那会双重计数，恰好吞掉
                 // "登场后仍少一张"的合法选择）。条件不成立就不给步骤，避免玩家选完才失败
                 // （BUG-20261118-8fe7d553）。
-                var opponentLegions = PublicLegions(State.Players[1 - candidate.Controller]).Count();
+                var opponentLegions = PublicLegions(State.Players[OpposingLeader(candidate.Controller)]).Count();
                 var guards = PublicLegions(player).Count() < opponentLegions
                     ? player.Graveyard.Where(card => card.CardId == PublicTriggerTombGuardCard)
                         .Select(card => card.InstanceId).ToList()
@@ -1339,7 +1339,7 @@ public sealed partial class L12GameEngine
         {
             var target = activation.DeclaredValues.GetValueOrDefault("moraleTarget", []).SingleOrDefault();
             if (target is null || State.ActivePlayer == candidate.Controller
-                || !State.Players[1 - candidate.Controller].Morale.Any(card => card.InstanceId == target && card.Tapped))
+                || !State.Players[OpposingLeader(candidate.Controller)].Morale.Any(card => card.InstanceId == target && card.Tapped))
                 error = "花木兰声明的对方休整士气目标已失效；效果未入栈";
         }
         else if (batch6JBPlan == "gustav-ready")
@@ -1428,7 +1428,7 @@ public sealed partial class L12GameEngine
                 || cards.Distinct(StringComparer.OrdinalIgnoreCase).Count() != cards.Count
                 || slots.Distinct(StringComparer.OrdinalIgnoreCase).Count() != slots.Length
                 || cards.Any(id => !player.Hand.Any(card => card.InstanceId == id && IsCounterTactic(card.CardId)))
-                || slots.Any(slot => !Enumerable.Range(0, 3).Where(index => player.Field[1][index] is null)
+                || slots.Any(slot => !Enumerable.Range(0, player.Field[0].Length).Where(index => player.Field[1][index] is null)
                     .Select(index => $"1:{index}").Contains(slot, StringComparer.OrdinalIgnoreCase))))
                 error = "上杉谦信声明的私密反击战术或公开后排位置已失效；效果未入栈";
         }
@@ -1551,7 +1551,7 @@ public sealed partial class L12GameEngine
         else if (key.Item1 == "S02-0523")
         {
             var hostIndex = int.TryParse(candidate.Data.GetValueOrDefault("attacker"), out var attacker)
-                && attacker is >= 0 and <= 1 ? attacker : 1 - candidate.Controller;
+                && attacker is >= 0 and <= 1 ? attacker : OpposingLeader(candidate.Controller);
             var slot = activation.DeclaredValues.GetValueOrDefault("slot", []).SingleOrDefault();
             if (!IsSetTrojanHorse(FindOnField(player, candidate.SourceInstanceId, out _, out _))
                 || slot is null || !AllEmptyBattlefieldSlots(State.Players[hostIndex]).Contains(slot, StringComparer.OrdinalIgnoreCase))
@@ -1560,7 +1560,7 @@ public sealed partial class L12GameEngine
         else if (key.Item1 == "S01-02M3")
         {
             var slot = activation.DeclaredValues.GetValueOrDefault("entrySlot", []).SingleOrDefault();
-            if (State.ActivePlayer != 1 - candidate.Controller
+            if (State.ActivePlayer != OpposingLeader(candidate.Controller)
                 || entryCard is null || !player.Graveyard.Any(card => card.InstanceId == entryCard
                     && card.CardId == PublicTriggerTombGuardCard)
                 || slot is null || !EmptySlots(player).Contains(slot, StringComparer.OrdinalIgnoreCase)
@@ -1594,7 +1594,7 @@ public sealed partial class L12GameEngine
             var slot = activation.DeclaredValues.GetValueOrDefault("slot", []).SingleOrDefault();
             if (string.IsNullOrWhiteSpace(onceKey) || player.UsedAbilities.Contains(onceKey)
                 || !CanPlaceDerivedSpecialCard(player, candidate.SourceCardId, candidate.SourceInstanceId)
-                || slot is null || !Enumerable.Range(0, 3).Where(index => player.Field[0][index] is null)
+                || slot is null || !Enumerable.Range(0, player.Field[0].Length).Where(index => player.Field[0][index] is null)
                     .Select(index => $"0:{index}").Contains(slot, StringComparer.OrdinalIgnoreCase))
                 error = "哮天犬·稚的登场数量或公开位置已失效；效果未入栈";
             else

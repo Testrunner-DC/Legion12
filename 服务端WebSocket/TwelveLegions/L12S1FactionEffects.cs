@@ -142,7 +142,7 @@ public sealed partial class L12GameEngine
             {
                 var declaredGuards = PublicTriggerDeclared(item, "entryCards")
                     .Split('|', StringSplitOptions.RemoveEmptyEntries);
-                if (PublicLegions(player).Count() >= PublicLegions(State.Players[1 - item.Controller]).Count())
+                if (PublicLegions(player).Count() >= PublicLegions(State.Players[OpposingLeader(item.Controller)]).Count())
                 {
                     if (declaredGuards.Length > 0)
                         RecordTargetSettlementFailure(item, string.Join('|', declaredGuards),
@@ -176,8 +176,8 @@ public sealed partial class L12GameEngine
                 }
                 FinishStackItem(item); return true;
             case "纳芙蒂蒂":
-                if (State.Players[1 - item.Controller].Hand.Count >= 6)
-                    PromptDiscard(item, 1 - item.Controller, 1, "纳芙蒂蒂：对方弃置1张手牌", "nefertiti-discard");
+                if (State.Players[OpposingLeader(item.Controller)].Hand.Count >= 6)
+                    PromptDiscard(item, OpposingLeader(item.Controller), 1, "纳芙蒂蒂：对方弃置1张手牌", "nefertiti-discard");
                 else FinishStackItem(item);
                 return true;
             case "托勒密十三世":
@@ -495,7 +495,7 @@ public sealed partial class L12GameEngine
                 else AddEvent("effect-cancelled", item.Controller, "图坦卡蒙已声明的墓地目标失效；效果取消", card);
                 FinishStackItem(item); return true;
             }
-            case "纳芙蒂蒂": if (player.Hand.Count < State.Players[1 - item.Controller].Hand.Count) { DamageMaster(1 - item.Controller, 1, "纳芙蒂蒂阵亡效果"); HealMaster(item.Controller, 1, "纳芙蒂蒂阵亡效果", legionEffect: true); } FinishStackItem(item); return true;
+            case "纳芙蒂蒂": if (player.Hand.Count < State.Players[OpposingLeader(item.Controller)].Hand.Count) { DamageMaster(OpposingLeader(item.Controller), 1, "纳芙蒂蒂阵亡效果"); HealMaster(item.Controller, 1, "纳芙蒂蒂阵亡效果", legionEffect: true); } FinishStackItem(item); return true;
             case "尼托克丽丝":
             {
                 _ = TrySummonFromAnyPrivateZone(player, player.PlayerIndex,
@@ -590,16 +590,16 @@ public sealed partial class L12GameEngine
     private void ResolveS1FactionAfterDamage(L12StackItem item)
     {
         if (item.SourceCardId != "S01-0308") { FinishStackItem(item); return; }
-        var opponent = State.Players[1 - item.Controller];
+        var opponent = State.Players[OpposingLeader(item.Controller)];
         if (opponent.Hand.Count == 0) { FinishStackItem(item); return; }
-        CreatePrompt(1 - item.Controller, "discard", "血斧艾瑞克对主宰造成伤害：弃置1张手牌", opponent.Hand.Select(card => card.InstanceId), 1, 1,
+        CreatePrompt(OpposingLeader(item.Controller), "discard", "血斧艾瑞克对主宰造成伤害：弃置1张手牌", opponent.Hand.Select(card => card.InstanceId), 1, 1,
             "card-effect", item.StackItemId, data: new Dictionary<string, string> { ["action"] = "erik-discard" });
     }
 
     private bool TryContinueS1Faction(L12StackItem item, L12Prompt prompt, List<string> chosen, L12Command command)
     {
         var action = prompt.Data.GetValueOrDefault("action") ?? string.Empty;
-        var player = State.Players[item.Controller]; var enemy = State.Players[1 - item.Controller]; var source = FindSource(item);
+        var player = State.Players[item.Controller]; var enemy = State.Players[OpposingLeader(item.Controller)]; var source = FindSource(item);
         switch (action)
         {
             case "thutmose-kill": if (chosen[0] != "skip") KillTarget(item, chosen[0], $"被{source?.Name}击杀"); FinishStackItem(item); return true;
@@ -682,7 +682,7 @@ public sealed partial class L12GameEngine
                         L12PromptWaitingAction.TargetSelection),
                     "结算时若所选对象仍位于对方战场且仍是军团，使其本回合兵力-2000；否则目标效果失败，已经处理的主宰伤害与牌库弃置不会返还。");
                 return true;
-            case "egil-debuff": { var target = DeclaredEnemyTarget(item.Controller, chosen[0]); if (target is not null) ApplyPlayerThisTurnTroopsModifier(target, -2000, 1 - item.Controller, "夺命诗人埃吉尔"); else RecordTargetSettlementFailure(item, chosen[0], "所选对方军团已离场或不再是军团"); FinishStackItem(item); return true; }
+            case "egil-debuff": { var target = DeclaredEnemyTarget(item.Controller, chosen[0]); if (target is not null) ApplyPlayerThisTurnTroopsModifier(target, -2000, OpposingLeader(item.Controller), "夺命诗人埃吉尔"); else RecordTargetSettlementFailure(item, chosen[0], "所选对方军团已离场或不再是军团"); FinishStackItem(item); return true; }
             case "gram-bottom":
                 if (chosen[0] != "skip") ReturnEnemyFieldToLibraryBottom(item.Controller, chosen[0]);
                 FinishStackItem(item); return true;
@@ -731,7 +731,7 @@ public sealed partial class L12GameEngine
     {
         if (!GetS1FactionAbilities(source.CardId).Any(entry => entry.Id == ability)) return null;
         var player = State.Players[playerIndex];
-        var enemy = State.Players[1 - playerIndex];
+        var enemy = State.Players[OpposingLeader(playerIndex)];
         if (TryBeginPublicActiveDeclaration(playerIndex, source, ability) is { } publicDeclaration)
             return publicDeclaration;
         if (EvaluateSingleActiveSelection(player, source, ability) is { } selection)
@@ -893,7 +893,7 @@ public sealed partial class L12GameEngine
                 var battlefield = declared.Length == 3 ? ParseEffectEntryBattlefieldChoice(declared[1]) : null;
                 var (row, slot) = declared.Length == 3 ? ParseSlot(declared[2]) : (-1, -1);
                 if (source.Tapped || guard is null || battlefield != playerIndex
-                    || row is < 0 or > 1 || slot is < 0 or > 2 || player.Field[row][slot] is not null)
+                    || row is < 0 or > 1 || (uint)slot >= (uint)BoardColumns || player.Field[row][slot] is not null)
                     return CommandResult.Reject("需要活跃的克利奥帕特拉七世及完整、合法的陵墓守卫登场声明");
                 if (!ConsumeMorale(1)) return CommandResult.Reject("需要1张活跃士气");
                 source.Tapped = true;
@@ -907,7 +907,7 @@ public sealed partial class L12GameEngine
                     : null;
                 var battlefield = declared.Length == 3 ? ParseEffectEntryBattlefieldChoice(declared[1]) : null;
                 var (row, slot) = declared.Length == 3 ? ParseSlot(declared[2]) : (-1, -1);
-                if (guard is null || battlefield != playerIndex || row is < 0 or > 1 || slot is < 0 or > 2
+                if (guard is null || battlefield != playerIndex || row is < 0 or > 1 || (uint)slot >= (uint)BoardColumns
                     || player.Field[row][slot] is not null)
                     return CommandResult.Reject("太阳城阵营效果选择的陵墓守卫或登场位置已失效");
                 if (!ConsumeMorale(2)) return CommandResult.Reject("需要2张活跃士气");
@@ -932,7 +932,7 @@ public sealed partial class L12GameEngine
                 var battlefield = declared.Length == 3 ? ParseEffectEntryBattlefieldChoice(declared[1]) : null;
                 var (row, slot) = declared.Length == 3 ? ParseSlot(declared[2]) : (-1, -1);
                 var occupant = row is >= 0 and <= 1 && slot is >= 0 and <= 2 ? player.Field[row][slot] : null;
-                if (legion is null || battlefield != playerIndex || row is < 0 or > 1 || slot is < 0 or > 2
+                if (legion is null || battlefield != playerIndex || row is < 0 or > 1 || (uint)slot >= (uint)BoardColumns
                     || occupant is not null && occupant.InstanceId != source.InstanceId)
                     return CommandResult.Reject("阿尔维达声明的军团或登场位置已失效");
                 if (!RemoveFromField(player, source, true, "被主动效果弃置", leaveKind: L12FieldLeaveKind.Discard))
@@ -942,7 +942,7 @@ public sealed partial class L12GameEngine
             case "olgaDebuff" when source.CardId == "S01-0314":
                 if (string.IsNullOrWhiteSpace(target)
                     ? EvaluateSingleActiveSelection(player, source, ability)!.Choices.Length != 0
-                    : !IsEnemyTargetLegal(playerIndex, target, card => FindOnField(State.Players[1 - playerIndex], card.InstanceId, out var row, out _) is not null && row == 0))
+                    : !IsEnemyTargetLegal(playerIndex, target, card => FindOnField(State.Players[OpposingLeader(playerIndex)], card.InstanceId, out var row, out _) is not null && row == 0))
                     return CommandResult.Reject("目标不再合法");
                 if (!RemoveFromField(player, source, true, "被主动效果弃置", leaveKind: L12FieldLeaveKind.Discard))
                     return CommandResult.Reject("无法弃置来源军团支付费用");
@@ -966,8 +966,7 @@ public sealed partial class L12GameEngine
                 var paid = declared.CurrentCost;
                 if (!declared.HasPrintedCost || paid < 0 || paid > 0 && !returnMoralePrepaid && !ReturnMorale(player, paid))
                     return CommandResult.Reject("士气不足以支付所选目标费用");
-                source.Tapped = true;
-                player.MasterTapped = true;
+                RestMasterOrCity(player, source);
                 break;
             }
             case "mengpoSilence" when source.CardId == "S01-01M2":
@@ -977,7 +976,7 @@ public sealed partial class L12GameEngine
             case "mengpoMorale" when source.CardId == "S01-01M2":
             {
                 var discard = player.Hand.FirstOrDefault(card => card.InstanceId == target);
-                if (player.Morale.Count >= State.Players[1 - playerIndex].Morale.Count || discard is null)
+                if (player.Morale.Count >= State.Players[OpposingLeader(playerIndex)].Morale.Count || discard is null)
                     return CommandResult.Reject("士气需少于对方，且声明的弃牌费用必须保持合法");
                 MoveHandToGrave(player, discard.InstanceId, causedByEffect: false, source);
                 RecordLimitedActiveAbilityUse(player, source, ability);
@@ -1089,11 +1088,10 @@ public sealed partial class L12GameEngine
                 if (targetIds[0] != "mode:none" && lowTarget is null || targetIds[1] != "mode:none" && broadTarget is null
                     || lowTarget is not null && broadTarget?.InstanceId == lowTarget.InstanceId)
                     return CommandResult.Reject("英灵殿声明的击杀目标不再合法");
-                if (lowTarget is null && PublicLegions(State.Players[1 - playerIndex]).Any(card => card.Troops <= 1000)
-                    || broadTarget is null && PublicLegions(State.Players[1 - playerIndex]).Any(card => card.Troops <= 5000 && card.InstanceId != lowTarget?.InstanceId))
+                if (lowTarget is null && PublicLegions(State.Players[OpposingLeader(playerIndex)]).Any(card => card.Troops <= 1000)
+                    || broadTarget is null && PublicLegions(State.Players[OpposingLeader(playerIndex)]).Any(card => card.Troops <= 5000 && card.InstanceId != lowTarget?.InstanceId))
                     return CommandResult.Reject("仍存在必须选择的合法击杀目标");
-                source.Tapped = true;
-                player.MasterTapped = true;
+                RestMasterOrCity(player, source);
                 MoveGraveToLibraryBottom(player, graveCards);
                 break;
             }
@@ -1141,8 +1139,7 @@ public sealed partial class L12GameEngine
                         && L12StructuredCardRules.HasFaction(player, card, "gaotianyuan")
                         && CanEnterHandOrLibrary(card)))
                     return CommandResult.Reject("黄泉之门必须为活跃状态且墓地目标需保持合法");
-                source.Tapped = true;
-                player.MasterTapped = true;
+                RestMasterOrCity(player, source);
                 break;
             case "amaterasuKill" when source.CardId == "S01-04M1":
             {
@@ -1152,7 +1149,7 @@ public sealed partial class L12GameEngine
                     ? DeclaredEnemyTarget(playerIndex, declared[1], card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card,
                         card.InstanceId == debuff?.InstanceId ? -1 : 0, 0))
                     : null;
-                var hasRequiredKill = debuff is not null && PublicLegions(State.Players[1 - playerIndex])
+                var hasRequiredKill = debuff is not null && PublicLegions(State.Players[OpposingLeader(playerIndex)])
                     .Any(card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card,
                         card.InstanceId == debuff.InstanceId ? -1 : 0, 0));
                 if (debuff is null || kill is null
@@ -1431,11 +1428,11 @@ public sealed partial class L12GameEngine
                     item.Data["effectResultStatus"] = "failed";
                     AddEvent("effect-failed", item.Controller, "安卡神碑效果抽牌时牌库为空",
                         source is null ? [] : [source]);
-                    SetWinner(1 - item.Controller, "安卡神碑效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "安卡神碑效果抽牌时牌库为空");
                 }
                 FinishStackItem(item);
                 return true;
-            case "gramDamage": DamageMasterNonLethal(1 - item.Controller, 1, "神剑格拉墨"); FinishStackItem(item); return true;
+            case "gramDamage": DamageMasterNonLethal(OpposingLeader(item.Controller), 1, "神剑格拉墨"); FinishStackItem(item); return true;
             case "isisCanopic":
             {
                 var declared = item.Data.GetValueOrDefault("target", string.Empty)
@@ -1547,7 +1544,7 @@ public sealed partial class L12GameEngine
                         Draw(player, 1);
                         break;
                     case "yomi-cost-debuff":
-                        foreach (var enemyTarget in PublicLegions(State.Players[1 - item.Controller]))
+                        foreach (var enemyTarget in PublicLegions(State.Players[OpposingLeader(item.Controller)]))
                             enemyTarget.CostModifier--;
                         break;
                     case "yomi-kill3":
@@ -1680,7 +1677,7 @@ public sealed partial class L12GameEngine
 
     private void ApplySunKingAttack(L12StackItem item)
     {
-        foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
+        foreach (var target in PublicLegions(State.Players[OpposingLeader(item.Controller)]))
             AddTimedModifier(target, -1000, 0, State.TurnSerial, "图特摩斯三世");
         PromptEnemyByTroops(item, "thutmose-kill", "选择对方1张兵力不高于1000的军团并击杀", 1000, true,
             new("图特摩斯三世",
@@ -1697,7 +1694,7 @@ public sealed partial class L12GameEngine
 
     private void ApplySunKingDebuff(L12StackItem item)
     {
-        foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
+        foreach (var target in PublicLegions(State.Players[OpposingLeader(item.Controller)]))
             AddTimedModifier(target, -1000, 0, State.TurnSerial, "图特摩斯三世");
         // 后续击杀段必须在兵力归零的军团完成状态检查与阵亡入队之后，
         // 再按真实战场枚举目标，不能把已阵亡对象留在延后声明中。
@@ -1724,7 +1721,7 @@ public sealed partial class L12GameEngine
             FinishStackItem(item);
             return;
         }
-        var enemy = State.Players[1 - item.Controller];
+        var enemy = State.Players[OpposingLeader(item.Controller)];
         var choices = PublicLegions(enemy).Where(target => target.Troops <= maxTroops
                 && (predicate?.Invoke(target) ?? true)
                 && (row is null || FindOnField(enemy, target.InstanceId, out var targetRow, out _) is not null && targetRow == row))
@@ -2120,7 +2117,7 @@ public sealed partial class L12GameEngine
 
     private void ReturnEnemyFieldToLibraryBottom(int controller, string instanceId)
     {
-        var enemy = State.Players[1 - controller];
+        var enemy = State.Players[OpposingLeader(controller)];
         var card = FindOnField(enemy, instanceId, out _, out _);
         if (card is not null && !L12SpecialDeckRules.IsDerivedSpecialCard(card))
             MoveFieldCardToZone(enemy, card, "library-bottom", "返回牌库底部");

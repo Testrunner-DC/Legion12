@@ -227,7 +227,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return true;
             }
             case "高杉晋作":
-                if (!Draw(player, 1)) { SetWinner(1 - item.Controller, "高杉晋作效果抽牌时牌库为空"); FinishStackItem(item); return true; }
+                if (!Draw(player, 1)) { SetWinner(OpposingLeader(item.Controller), "高杉晋作效果抽牌时牌库为空"); FinishStackItem(item); return true; }
                 PromptEnemyLegion(item, "takasugi-debuff", "高杉晋作：选择对方1张军团，本回合费用-2", _ => true, false);
                 return true;
             case "安倍晴明":
@@ -249,7 +249,7 @@ public sealed partial class L12GameEngine
     private bool TryResolveS1ExtendedTactic(L12StackItem item, L12CardInstance card)
     {
         var player = State.Players[item.Controller];
-        var enemy = State.Players[1 - item.Controller];
+        var enemy = State.Players[OpposingLeader(item.Controller)];
         switch (AtomicFlowKey(item, card))
         {
             case "volley-effect":
@@ -281,7 +281,7 @@ public sealed partial class L12GameEngine
                 return true;
             }
             case "evil-ritual-effect":
-                DamageMasterNonLethal(1 - item.Controller, 1, card.Name);
+                DamageMasterNonLethal(OpposingLeader(item.Controller), 1, card.Name);
                 FinishStackItem(item);
                 return true;
             case "strategic-transfer-effect":
@@ -322,7 +322,7 @@ public sealed partial class L12GameEngine
                         $"〈伪造密令〉使〈{target.Name}〉位移",
                         new([BattlefieldMovementFact(target, enemy.PlayerIndex,
                             row, slot, nextRow, nextSlot)]), target);
-                    RecordLegionMovement(1 - item.Controller, target, row, nextRow);
+                    RecordLegionMovement(OpposingLeader(item.Controller), target, row, nextRow);
                 }
                 FinishStackItem(item);
                 return true;
@@ -370,15 +370,16 @@ public sealed partial class L12GameEngine
                 return true;
             }
             case "兵临城下":
-                foreach (var target in State.Players[1 - item.Controller].Field[0].Where(target => target is not null).Cast<L12CardInstance>())
+                foreach (var target in State.Players[OpposingLeader(item.Controller)].Field[0].Where(target => target is not null).Cast<L12CardInstance>())
                     AddTimedModifier(target, -1000, 0, State.TurnSerial, "兵临城下");
-                State.Players[1 - item.Controller].BackRowCannotSupport = true;
+                State.Players[OpposingLeader(item.Controller)].BackRowCannotSupport = true;
                 AddEvent("effect", item.Controller, "兵临城下：对方前排军团本回合兵力-1000，后排军团无法支援", card);
                 FinishStackItem(item);
                 return true;
             case "前线侦查":
             case "scout-reveal":
             {
+                enemy = State.Players[PrivateOpponent(item.Controller)];
                 AddPresentationEvent("effect", item.Controller,
                     $"前线侦查查看对方全部{enemy.Hand.Count}张手牌", "S01-0013", "opponent-hand",
                     new Dictionary<string, string>(StringComparer.Ordinal)
@@ -391,8 +392,9 @@ public sealed partial class L12GameEngine
             }
             case "scout-shuffle-effect":
             {
+                enemy = State.Players[PrivateOpponent(item.Controller)];
                 if (enemy.Hand.Count == 0) { FinishStackItem(item); return true; }
-                CreatePrompt(1 - item.Controller, "card", "前线侦查：选择1张手牌洗回牌库",
+                CreatePrompt(enemy.PlayerIndex, "card", "前线侦查：选择1张手牌洗回牌库",
                     enemy.Hand.Select(card => card.InstanceId), 1, 1, "card-effect", item.StackItemId,
                     data: new Dictionary<string, string> { ["action"] = "scout-shuffle" });
                 return true;
@@ -402,11 +404,11 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item);
                 return true;
             case "camp-draw":
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "野外扎营抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "野外扎营抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             case "ritual-draw":
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "祭天仪式抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "祭天仪式抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             case "ritual-disaster":
@@ -453,7 +455,7 @@ public sealed partial class L12GameEngine
                 return true;
             }
             case "墨子":
-                if (!Draw(player, 1)) SetWinner(1 - item.Controller, "墨子阵亡效果抽牌时牌库为空");
+                if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "墨子阵亡效果抽牌时牌库为空");
                 FinishStackItem(item);
                 return true;
             case "诸葛亮":
@@ -502,7 +504,7 @@ public sealed partial class L12GameEngine
                 if (State.TachibanaDeathFieldCostProtocolEnabled)
                     (player.TachibanaDeathFieldCostGrantedTurns ??= []).Add(State.TurnSerial);
                 else
-                    foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
+                    foreach (var target in PublicLegions(State.Players[OpposingLeader(item.Controller)]))
                         AddTimedModifierUntilNextOwnEnd(target, 0, -1, item.Controller, "立花誾千代");
                 AddEvent("effect", item.Controller, "立花誾千代阵亡：直到下个我方回合结束前，对方所有军团费用-1", card);
                 FinishStackItem(item);
@@ -518,7 +520,7 @@ public sealed partial class L12GameEngine
     {
         var action = prompt.Data.GetValueOrDefault("action") ?? string.Empty;
         var player = State.Players[item.Controller];
-        var enemy = State.Players[1 - item.Controller];
+        var enemy = State.Players[OpposingLeader(item.Controller)];
         var source = FindSource(item);
         switch (action)
         {
@@ -526,7 +528,7 @@ public sealed partial class L12GameEngine
             {
                 if (!CommitSimultaneousPrivateSelection(item, prompt, "teach-discard",
                         "teach-discard", chosen)) return true;
-                for (var chooserIndex = 0; chooserIndex < 2; chooserIndex++)
+                for (var chooserIndex = 0; chooserIndex < State.Players.Length; chooserIndex++)
                 {
                     var chooser = State.Players[chooserIndex];
                     var selected = item.Data.GetValueOrDefault($"teach-discard:{chooserIndex}")?
@@ -605,6 +607,8 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return true;
             case "scout-shuffle":
             {
+                if (State.Variant is not null && !SameSide(prompt.PlayerIndex, item.Controller))
+                    enemy = State.Players[prompt.PlayerIndex];
                 var target = enemy.Hand.FirstOrDefault(candidate => candidate.InstanceId == chosen[0]);
                 if (target is null)
                 {
@@ -852,7 +856,7 @@ public sealed partial class L12GameEngine
     private void BeginBlackbeardSimultaneousDiscard(L12StackItem item)
     {
         var prompted = 0;
-        for (var playerIndex = 0; playerIndex < 2; playerIndex++)
+        for (var playerIndex = 0; playerIndex < State.Players.Length; playerIndex++)
         {
             var hand = State.Players[playerIndex].Hand;
             var actual = Math.Min(2, hand.Count);
@@ -1100,7 +1104,7 @@ public sealed partial class L12GameEngine
     {
         if (top.Controller == playerIndex) return false;
         var timing = ResponseTimingContext(top);
-        var defendingPlayer = State.PendingDefense is null ? -1 : 1 - State.PendingDefense.AttackerPlayer;
+        var defendingPlayer = State.PendingDefense is null ? -1 : DefendingSeat(State.PendingDefense);
         if (RequiresMoraleResponseCost(cardId) && !CanReturnMorale(State.Players[playerIndex], 1)) return false;
         if (L12StructuredCardRules.RequiresOwnLegionResponseTarget(cardId))
             return PublicLegions(State.Players[playerIndex]).Any()
@@ -1207,7 +1211,7 @@ public sealed partial class L12GameEngine
                 var declared = item.Data.GetValueOrDefault("declaredTargets");
                 if (declared == "mode:all")
                 {
-                    var targets = PublicLegions(State.Players[1 - item.Controller])
+                    var targets = PublicLegions(State.Players[OpposingLeader(item.Controller)])
                         .Where(card => card.Tapped).ToArray();
                     if (targets.Length == 0) item.Data["effectResultStatus"] = "skipped";
                     foreach (var target in targets)
@@ -1215,7 +1219,7 @@ public sealed partial class L12GameEngine
                 }
                 else
                 {
-                    var target = PublicLegions(State.Players[1 - item.Controller])
+                    var target = PublicLegions(State.Players[OpposingLeader(item.Controller)])
                         .FirstOrDefault(card => card.InstanceId == declared && card.Tapped);
                     if (target is not null) ApplyCounterModifier(item, target, -2000, 0, "拼死反抗");
                     else RecordTargetSettlementFailure(item, declared,
@@ -1277,7 +1281,7 @@ public sealed partial class L12GameEngine
             }
             case "复仇血鹰":
             case "blood-eagle-debuff":
-                foreach (var target in PublicLegions(State.Players[1 - item.Controller]))
+                foreach (var target in PublicLegions(State.Players[OpposingLeader(item.Controller)]))
                     ApplyCounterModifier(item, target, -1000, 0, "复仇血鹰", targeted: false);
                 FinishStackItem(item);
                 return;
@@ -1370,9 +1374,9 @@ public sealed partial class L12GameEngine
             }
             case "智慧法典 卷一":
             {
-                var opponent = State.Players[1 - item.Controller];
+                var opponent = State.Players[State.EffectStack.FirstOrDefault(t => t.StackItemId == item.Targets.FirstOrDefault())?.Controller ?? OpposingLeader(item.Controller)];
                 var choices = opponent.Hand.Select(card => card.InstanceId).Append("abandon").ToArray();
-                CreatePrompt(1 - item.Controller, "optional-card", "智慧法典：弃置1张手牌以继续发动本次效果，或放弃当前效果",
+                CreatePrompt(opponent.PlayerIndex, "optional-card", "智慧法典：弃置1张手牌以继续发动本次效果，或放弃当前效果",
                     choices, 1, 1, "card-effect", item.StackItemId, data: new Dictionary<string, string>
                     {
                         ["action"] = "wisdom-discard",

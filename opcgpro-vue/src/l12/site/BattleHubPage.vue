@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import BattleResumeActions from './BattleResumeActions.vue'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { cancelMatchmaking, connect, createRoom, joinMatchmaking, joinRoom, l12State, leaveRoom, selectCustomDeck, setReady, spectateRoom, updateRoomOptions, type RoomOptions } from '@/l12/net'
+import { cancelMatchmaking, connect, createRoom, joinMatchmaking, joinRoom, l12State, leaveRoom, moveVariantSeat, selectCustomDeck, setReady, spectateRoom, updateRoomOptions, type RoomOptions } from '@/l12/net'
 import { deckCountSummary, ensureOfficialPrebuiltDecks, L12_DECK_SELECTION_SCOPES, loadDeckCatalog, loadPrivateDeckBody,
   loadSavedDecksState, initializeDeckCache, loadSavedDecks, hasSavedDeckSelection, deckErrorBelongsToCurrentAccount, loadSelectedDeckName, saveSelectedDeckName,
   validateDeck, type DeckCard, type L12DeckSelectionScope, type PrivateDeckSummary, type SavedL12Deck } from '@/l12/decks'
@@ -17,6 +17,11 @@ import PublicWatchPanel from './PublicWatchPanel.vue'
 import TutorialPage from './TutorialPage.vue'
 import { maintenanceCountdown } from './maintenanceCountdown'
 import { isFriendlyDisasterMode, loadFriendlyDisasterMode, saveFriendlyDisasterMode } from '@/l12/friendlyRoomPreferences'
+import { useDirectorAccess } from '@/l12/directorAccess'
+import { variantsOpen } from '@/l12/variantAccess'
+import type { MatchVariant } from '@/l12/types'
+import VariantRoster from '@/l12/VariantRoster.vue'
+import VariantModePicker from '@/l12/VariantModePicker.vue'
 import rankedArt from '@/assets/l12/ranked'
 import matchModeWide from '@/assets/l12/battle/Match_1_w.png'
 import matchModeMobile from '@/assets/l12/battle/Match_1_m.png'
@@ -156,6 +161,43 @@ const selectorCurrentName = computed(() => selectedDeckNames.value[deckSelectorS
 const me = computed(() => l12State.room?.players.find(player => player.playerIndex === l12State.room?.yourPlayerIndex))
 const isRoomHost = computed(() => l12State.room?.yourPlayerIndex === 0)
 const editableRoomOptions = ref<RoomOptions>({ ...roomOptions.value })
+const directorAccess = useDirectorAccess()
+const wideScreen = computed(() => Boolean(unref(directorAccess.wide)))
+const variantsEnabled = computed(() => Boolean(unref(variantsOpen)))
+const activeVariantRoom = computed(() => variantsEnabled.value && !props.matchmakingOnly ? l12State.room?.variant : undefined)
+const variantOccupied = computed(() => {
+  const room = l12State.room
+  const variant = activeVariantRoom.value
+  if (!room) return 0
+  if (!variant) return room.players.length
+  const seated = variant.seats.filter(seat => Number.isInteger(seat) && seat >= 0).length
+  return Math.max(seated, room.players.length)
+})
+const variantOverCapacity = computed(() => Boolean(activeVariantRoom.value && variantOccupied.value > activeVariantRoom.value.capacity))
+const variantPlayers = computed(() => l12State.room?.players ?? [])
+const createVariantMode = computed<MatchVariant | 'standard'>(() => roomOptions.value.variantId ?? 'standard')
+const editVariantMode = computed<MatchVariant | 'standard'>(() => editableRoomOptions.value.variantId ?? l12State.room?.variant?.variantId ?? 'standard')
+const createVariantSelected = computed(() => createVariantMode.value !== 'standard')
+const editVariantSelected = computed(() => editVariantMode.value !== 'standard')
+const variantReadyBlocked = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || variantOverCapacity.value || l12State.room?.started)))
+const variantRosterDisabled = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || l12State.room?.started)))
+
+function onCreateVariantModeChange(value: MatchVariant | 'standard') {
+  roomOptions.value.variantId = value
+  if (value !== 'standard') roomOptions.value.disasterMode = 'all'
+}
+function onEditVariantModeChange(value: MatchVariant | 'standard') {
+  editableRoomOptions.value.variantId = value
+  if (value !== 'standard') editableRoomOptions.value.disasterMode = 'all'
+}
+function onVariantSeatMove(seat: number, revision: number) {
+  if (!activeVariantRoom.value) return
+  moveVariantSeat(seat, revision)
+}
+function onVariantDeckPick(playerIndex: number) {
+  if (!activeVariantRoom.value || playerIndex !== l12State.room?.yourPlayerIndex) return
+  openDeckSelector()
+}
 
 function friendlyUsesRestrictions() {
   return l12State.room?.options?.useCardRestrictions ?? roomOptions.value.useCardRestrictions
@@ -175,11 +217,16 @@ function friendlyRulesKey() {
     ? `restricted:${operationsPolicy.value?.version ?? 'unversioned'}`
     : 'open'
 }
+function roomHasCity(scope: L12DeckSelectionScope) {
+  const v = activeVariantRoom.value
+  if (scope !== 'friendly' || !v) return false
+  return v.variantId === 'fury' || (v.variantId === 'deity' && v.seats[0] === l12State.room?.yourPlayerIndex)
+}
 function deckError(deck: SavedL12Deck | undefined, scope = activeDeckScope.value) {
   if (selectionMessages.value[scope]) return selectionMessages.value[scope]
   if (!deck) return '尚未选择牌库'
   if (!catalog.value.length || (scopeNeedsPolicy(scope) && !operationsPolicy.value)) return '正在加载当前模式规则'
-  return validateDeck(deck, catalog.value, restrictionsForScope(scope))
+  return validateDeck(deck, catalog.value, restrictionsForScope(scope), roomHasCity(scope))
 }
 const currentDeckError = computed(() => deckError(currentDeck.value))
 const selectorRestrictions = computed(() => restrictionsForScope(deckSelectorScope.value))
@@ -327,7 +374,7 @@ async function confirmDeckSelection(candidate: DeckSelectionCandidate) {
     if (deck.id !== id || deck.revision !== revision) throw new Error('服务器返回了不同的牌库身份或修订，请重新选择')
     const invalid = !catalog.value.length || (scopeNeedsPolicy(scope) && !operationsPolicy.value)
       ? '正在加载当前模式规则'
-      : validateDeck(deck, catalog.value, restrictionsForScope(scope))
+      : validateDeck(deck, catalog.value, restrictionsForScope(scope), roomHasCity(scope))
     if (invalid) { deckSelectorError.value = invalid; return }
     await saveSelectedDeckName(scope, deck.name)
     if (!current()) return
@@ -394,6 +441,7 @@ function consumeOperationsPolicy(policy: EffectiveOperationsPolicy) {
   operationsPolicy.value = policy
   policyError.value = ''
   if (roomDefaultsHydrated) return
+  const preservedVariantId = variantsEnabled.value ? roomOptions.value.variantId : undefined
   roomOptions.value = {
     matchModeId: 'friendly',
     spectating: policy.defaultRoomConfig.spectating,
@@ -401,7 +449,9 @@ function consumeOperationsPolicy(policy: EffectiveOperationsPolicy) {
     disasterMode: friendlyDisasterModeChosen ? roomOptions.value.disasterMode
       : isFriendlyDisasterMode(policy.defaultRoomConfig.disasterMode) ? policy.defaultRoomConfig.disasterMode : 'all',
     useCardRestrictions: false,
+    ...(preservedVariantId ? { variantId: preservedVariantId } : {}),
   }
+  if (preservedVariantId && preservedVariantId !== 'standard' && ['none', 'random'].includes(roomOptions.value.disasterMode)) roomOptions.value.disasterMode = 'all'
   roomDefaultsHydrated = true
 }
 
@@ -425,15 +475,20 @@ watch(() => l12State.operationsPolicy, policy => {
   if (policy) consumeOperationsPolicy(policy)
 }, { immediate: true })
 
-watch(() => l12State.room?.options, options => {
+watch(() => [l12State.room?.options, l12State.room?.variant] as const, ([options, variant]) => {
   if (!options) return
-  editableRoomOptions.value = {
+  const next: RoomOptions = {
     matchModeId: 'friendly',
     spectating: options.spectating,
     handVisibility: options.handVisibility,
     disasterMode: options.disasterMode === 'custom' ? 'all' : options.disasterMode,
     useCardRestrictions: options.useCardRestrictions === true,
   }
+  if (variantsEnabled.value) {
+    next.variantId = variant?.variantId ?? options.variantId ?? 'standard'
+    if (next.variantId !== 'standard' && ['none', 'random'].includes(next.disasterMode)) next.disasterMode = 'all'
+  }
+  editableRoomOptions.value = next
 }, { immediate: true, deep: true })
 
 async function refreshGuestDecks(epoch: number, accountId: string | undefined, token: string) {
@@ -653,6 +708,17 @@ async function onMatch() {
 async function toggleReady() {
   if (me.value?.ready) { setReady(false); return }
   if (modeActionPending.value) return
+  if (activeVariantRoom.value) {
+    if (!wideScreen.value) {
+      l12State.notice = '变体对战需要宽屏，请横屏或换用更大的屏幕。'
+      return
+    }
+    if (variantOverCapacity.value) {
+      l12State.notice = '当前人数超过该变体模式上限，无法准备。'
+      return
+    }
+    if (l12State.room?.started) return
+  }
   modeActionPending.value = true
   try {
     if (await syncCurrentRoomDeck()) {
@@ -672,8 +738,44 @@ function operationsAllowed() {
   l12State.notice = '维护即将开始/维护中，对局功能已关闭。'
   return false
 }
-function saveRoomRules() { if (isRoomHost.value) updateRoomOptions(editableRoomOptions.value) }
-async function onCreate() { try { if (operationsAllowed() && await ensureConnected()) createRoom(roomOptions.value) } catch {} }
+function saveRoomRules() {
+  if (!isRoomHost.value) return
+  const options: RoomOptions = { ...editableRoomOptions.value }
+  if (variantsEnabled.value) {
+    const variantId = options.variantId ?? 'standard'
+    if (variantId !== 'standard' && !wideScreen.value) {
+      l12State.notice = '变体对战需要宽屏，请横屏或换用更大的屏幕。'
+      return
+    }
+    options.variantId = variantId
+    if (variantId !== 'standard' && ['none', 'random'].includes(options.disasterMode)) options.disasterMode = 'all'
+    const seatRevision = l12State.room?.variant?.revision ?? l12State.room?.options?.seatRevision
+    if (typeof seatRevision === 'number') options.seatRevision = seatRevision
+  } else {
+    delete options.variantId
+    delete options.seatRevision
+  }
+  updateRoomOptions(options)
+}
+async function onCreate() {
+  try {
+    if (variantsEnabled.value && createVariantSelected.value && !wideScreen.value) {
+      l12State.notice = '变体对战需要宽屏，请横屏或换用更大的屏幕。'
+      return
+    }
+    if (!operationsAllowed() || !(await ensureConnected())) return
+    const options: RoomOptions = { ...roomOptions.value }
+    if (variantsEnabled.value) {
+      options.variantId = createVariantMode.value
+      if (options.variantId !== 'standard' && ['none', 'random'].includes(options.disasterMode)) options.disasterMode = 'all'
+      delete options.seatRevision
+    } else {
+      delete options.variantId
+      delete options.seatRevision
+    }
+    createRoom(options)
+  } catch {}
+}
 async function onJoin() { try { if (operationsAllowed() && await ensureConnected()) joinRoom(roomCode.value.trim()) } catch {} }
 async function onSpectate() { try { if (operationsAllowed() && await ensureConnected()) spectateRoom(roomCode.value.trim()) } catch {} }
 async function copyRoomCode() {
@@ -712,13 +814,26 @@ async function copyRoomCode() {
     </section>
     <section v-else-if="l12State.room && !props.matchmakingOnly" class="room-stage panel">
       <header><div><small>FRIENDLY ROOM</small><h2>友谊战整备室</h2></div><div class="room-code"><code>{{ l12State.room.roomCode }}</code><button type="button" @click="copyRoomCode">{{ roomCodeCopied ? '已复制' : '复制房间码' }}</button></div></header>
-      <div class="versus">
+      <VariantRoster v-if="activeVariantRoom"
+        :variant-id="activeVariantRoom.variantId"
+        :seats="activeVariantRoom.seats"
+        :sides="activeVariantRoom.sides"
+        :revision="activeVariantRoom.revision"
+        :players="variantPlayers"
+        :me="l12State.room.yourPlayerIndex ?? -1"
+        :conflicts="activeVariantRoom.conflicts"
+        :disabled="variantRosterDisabled"
+        @move="onVariantSeatMove"
+        @pick="onVariantDeckPick" />
+      <p v-if="activeVariantRoom && !wideScreen" class="watch-disclosure" role="status">变体对战需要宽屏，请横屏或换用更大的屏幕。</p>
+      <div v-if="!activeVariantRoom" class="versus">
         <article v-for="index in [0,1]" :key="index" :class="{ empty: !l12State.room.players[index] }"><span>PLAYER {{ index + 1 }}</span><b>{{ l12State.room.players[index]?.name || '等待玩家' }}</b><p>{{ visibleDeckLabel(index) }}</p><i class="player-online" :class="{ online: l12State.room.players[index]?.connected }">{{ l12State.room.players[index] ? (l12State.room.players[index]?.connected ? '在线' : '已断开') : '等待加入' }}</i><em>{{ l12State.room.players[index]?.ready ? '已准备' : '未准备' }}</em></article><strong>VS</strong>
       </div>
       <div v-if="l12State.room.options" class="room-rule-summary"><b>房主规则</b><span>好友房</span><span>{{ l12State.room.options.useCardRestrictions ? '启用运营禁限卡' : '不启用运营禁限卡' }}</span><span>{{ optionLabels.spectating[l12State.room.options.spectating] }}</span><span>{{ optionLabels.handVisibility[l12State.room.options.handVisibility] }}</span><span>{{ optionLabels.disasterMode[l12State.room.options.disasterMode] }}</span><span v-if="l12State.room.operationsPolicyVersion">运营规则 v{{ l12State.room.operationsPolicyVersion }}</span></div>
       <section v-if="isRoomHost" class="room-rule-editor">
         <header><b>调整房间规则</b><span>保存后双方准备状态会重置</span></header>
-        <div class="room-settings"><div><b>禁限卡规则</b><select v-model="editableRoomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="editableRoomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="editableRoomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="editableRoomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">全部天灾</option><option value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none">不使用天灾</option></select></div></div>
+        <VariantModePicker v-if="variantsEnabled" :model-value="editVariantMode" :wide="wideScreen" :occupied="variantOccupied" @update:model-value="onEditVariantModeChange" />
+        <div class="room-settings"><div><b>禁限卡规则</b><select v-model="editableRoomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="editableRoomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="editableRoomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="editableRoomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">全部天灾</option><option v-if="!editVariantSelected" value="random">随机天灾</option><option value="season">赛季天灾</option><option value="none" :disabled="variantsEnabled && editVariantSelected">不使用天灾</option></select></div></div>
         <button type="button" @click="saveRoomRules">保存房间规则</button>
       </section>
       <section v-if="!props.matchmakingOnly && operationsPolicy?.announcements?.length" class="long-term-announcements" data-ui-contract="long-term-announcements-above-deck"><article v-for="item in operationsPolicy.announcements" :key="item.id"><b>长期公告</b><span>{{ item.content }}</span></article></section>
@@ -730,7 +845,7 @@ async function copyRoomCode() {
           <span v-if="me?.ready" class="deck-selection-hint">已准备，取消准备后可更换</span>
         </button>
       </section>
-      <footer><button class="leave-room" type="button" @click="leaveRoom()">{{ l12State.room.yourPlayerIndex === 0 ? '关闭房间并返回大厅' : '离开房间并返回大厅' }}</button><router-link to="/decks">管理我的牌库</router-link><button class="primary" :disabled="modeActionPending || l12State.room.players.length < 2 || !!currentDeckError" @click="toggleReady">{{ me?.ready ? '取消准备' : modeActionPending ? '正在校验牌库…' : '准备对战' }}</button></footer>
+      <footer><button class="leave-room" type="button" @click="leaveRoom()">{{ l12State.room.yourPlayerIndex === 0 ? '关闭房间并返回大厅' : '离开房间并返回大厅' }}</button><router-link to="/decks">管理我的牌库</router-link><button class="primary" :disabled="modeActionPending || l12State.room.players.length < 2 || !!currentDeckError || variantReadyBlocked" @click="toggleReady">{{ me?.ready ? '取消准备' : modeActionPending ? '正在校验牌库…' : '准备对战' }}</button></footer>
     </section>
 
     <template v-else>
@@ -821,7 +936,10 @@ async function copyRoomCode() {
 
       <section v-else-if="tab === 'friendly'" class="mode-panel panel friendly-panel"><small>FRIENDLY ROOM</small><h2>创建、加入或观战房间</h2><div class="account-identity" :class="{ missing: !platformState.account }"><span>{{ platformState.account ? '当前账号' : '尚未登录' }}</span><b>{{ platformState.account?.username || '登录后才能创建、加入或观战房间' }}</b><router-link to="/me">{{ platformState.account ? '账号设置 →' : '前往登录 →' }}</router-link></div>
         <div class="friendly-entry-grid"><section class="friendly-entry-card"><small>CREATE ROOM</small><h3>创建好友房</h3><p>使用下方房间规则创建新的对局房间。</p><button class="primary" :disabled="maintenanceActive" @click="onCreate">创建新房间</button></section><section class="friendly-entry-card"><small>JOIN ROOM</small><h3>加入已有房间</h3><p>输入房间码后加入对战或直接观战。</p><input v-model="roomCode" maxlength="6" aria-label="房间码" placeholder="输入 6 位房间码" @keyup.enter="onJoin"/><div class="join-actions"><button :disabled="maintenanceActive" @click="onJoin">加入对战</button><button class="spectate-button" :disabled="maintenanceActive" @click="onSpectate">直接观战</button></div></section></div>
-        <section class="room-settings-block"><header><b>创建房间规则</b><span>仅在创建新房间时使用</span></header><div class="room-settings"><div><b>禁限卡规则</b><select v-model="roomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="roomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="roomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="roomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">全部天灾（禁用与选取）</option><option value="random">随机天灾（3张随机天灾＋最终湮灭）</option><option value="season">赛季天灾（使用当前赛季天灾池）</option><option value="none">不使用天灾（天灾值恒为0）</option></select></div></div></section>
+        <section class="room-settings-block"><header><b>创建房间规则</b><span>仅在创建新房间时使用</span></header>
+          <VariantModePicker v-if="variantsEnabled" :model-value="createVariantMode" :wide="wideScreen" @update:model-value="onCreateVariantModeChange" />
+          <div class="room-settings"><div><b>禁限卡规则</b><select v-model="roomOptions.useCardRestrictions"><option :value="false">不启用运营禁限卡</option><option :value="true">启用运营禁限卡</option></select></div><div><b>观战权限</b><select v-model="roomOptions.spectating"><option value="public">公开观战（大厅展示用户名和主宰）</option><option value="friends">仅限好友观战</option><option value="disabled">禁止观战</option></select></div><div><b>观战者查看手牌</b><select v-model="roomOptions.handVisibility"><option value="request">需要当局玩家同意</option><option value="public">默认公开</option></select></div><div><b>天灾模式</b><select v-model="roomOptions.disasterMode" @change="rememberFriendlyDisasterMode"><option value="all">{{ createVariantSelected ? "全部天灾（按玩法分选 5 张）" : "全部天灾（禁用与选取）" }}</option><option v-if="!createVariantSelected" value="random">随机天灾（3张随机天灾＋最终湮灭）</option><option value="season">赛季天灾（使用当前赛季天灾池）</option><option value="none" :disabled="variantsEnabled && createVariantSelected">不使用天灾（天灾值恒为0）</option></select></div></div>
+        </section>
         <section class="deck-selection-block deck-selection-block--friendly" :class="{ invalid: !!currentDeckError }"><header><div><small>ACTIVE DECK</small><b>好友房牌库</b></div><span :class="{ invalid: !!currentDeckError }">{{ currentDeckError || '符合好友房规则' }}</span></header><button class="deck-selection-trigger" type="button" :aria-label="deckSelectionAriaLabel" @click="openDeckSelector"><DeckCover v-if="currentDeck" variant="compact" :master-id="currentDeck.masterId" :master-name="byId.get(currentDeck.masterId)?.nameZh" :name="currentDeck.name" :catalog="catalog" :cover-card-ids="currentDeck.representativeCardIds" :source-card-ids="currentDeck.cardIds" context="点击封面更换牌库" :meta="`${deckCountSummary(currentDeck.cardIds, byId).label} 张主牌`"/><DeckCover v-else variant="compact" name="未选择牌库" context="点击封面选择牌库" meta="当前没有已保存牌库"/></button></section>
       </section>
 
@@ -832,7 +950,7 @@ async function copyRoomCode() {
       :teleport-target="props.overlayTarget"
       :catalog="catalog" :current-deck-id="selectedDecks[deckSelectorScope]?.id"
       :current-deck-revision="selectedDecks[deckSelectorScope]?.revision" :current-deck-name="selectorCurrentName"
-      :restrictions="selectorRestrictions" :uses-season-restrictions="scopeNeedsPolicy(deckSelectorScope)"
+      :restrictions="selectorRestrictions" :with-city="roomHasCity(deckSelectorScope)" :uses-season-restrictions="scopeNeedsPolicy(deckSelectorScope)"
       :loading="selectorLoading" :disabled="!!(!props.matchmakingOnly && l12State.room && me?.ready)" :confirming="deckSelectorConfirming"
       :action-error="deckSelectorError" @cancel="cancelDeckSelection" @confirm="confirmDeckSelection"/>
     <Teleport :to="props.overlayTarget || 'body'">

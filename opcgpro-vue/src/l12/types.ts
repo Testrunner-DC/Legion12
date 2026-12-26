@@ -254,6 +254,7 @@ export interface RoundReportSide {
 }
 
 export interface GameState {
+  variant?: import('./variantAccess').VariantGame
   battleReport?: { round: number; sides: [RoundReportSide, RoundReportSide] }[]
   battleDurationSeconds?: number
   directorTable?: { name: string; round: number; table: number }
@@ -399,7 +400,19 @@ export interface ActiveTutorialState extends TutorialProjection {
   matchId: string
 }
 
+export type MatchVariant = 'fury' | 'doubleDragon' | 'deity'
+
+export interface VariantRosterState {
+  variantId: MatchVariant
+  revision: number
+  capacity: number
+  seats: number[]
+  sides: number[]
+  conflicts: Array<{ name: string; copies: number }>
+}
+
 export interface RoomState {
+  variant?: VariantRosterState
   roomCode: string
   tournamentId?: string
   tournamentCode?: string
@@ -407,7 +420,7 @@ export interface RoomState {
   yourPlayerIndex: number | null
   players: Array<{ name: string; playerIndex: number; connected: boolean; ready: boolean; deckIndex: number; customDeck?: boolean; deckName: string; masterName: string; faction: string }>
   decks: Array<{ index: number; name: string; masterId: string; masterName: string; faction: string }>
-  options?: { matchModeId: string; spectating: 'public' | 'friends' | 'disabled'; handVisibility: 'request' | 'public'; disasterMode: 'all' | 'random' | 'season' | 'custom' | 'none'; useCardRestrictions?: boolean }
+  options?: { variantId?: MatchVariant | 'standard'; seatRevision?: number; matchModeId: string; spectating: 'public' | 'friends' | 'disabled'; handVisibility: 'request' | 'public'; disasterMode: 'all' | 'random' | 'season' | 'custom' | 'none'; useCardRestrictions?: boolean }
   operationsPolicyVersion?: number
   started: boolean
   sandbox?: boolean

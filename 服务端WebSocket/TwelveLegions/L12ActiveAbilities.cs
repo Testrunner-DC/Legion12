@@ -70,6 +70,8 @@ public sealed partial class L12GameEngine
     {
         var player = State.Players[playerIndex];
         var ability = command.Ability ?? string.Empty;
+        if (!ControlsFieldCard(playerIndex, FindOnField(player, command.CardInstanceId, out _, out _)))
+            return CommandResult.Reject("不能发动队友控制的牌");
         var source = FindOnField(player, command.CardInstanceId, out _, out _)
             ?? (player.Relic?.InstanceId == command.CardInstanceId ? player.Relic : null)
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == command.CardInstanceId)
@@ -78,6 +80,13 @@ public sealed partial class L12GameEngine
                 && IsRegisteredGraveyardActiveAbilitySource(card, ability))
             ?? player.Graveyard.FirstOrDefault(card => card.InstanceId == command.CardInstanceId
                 && card.CardId == "S01-02M2" && ability == "isisVictory");
+        source ??= City(playerIndex, command.CardInstanceId);
+        if (source is not null && City(playerIndex, source.InstanceId) is not null)
+        {
+            if (source.Tapped) return CommandResult.Reject("主城已休整，无法发动其他效果");
+            if (!GetAbilities(source.CardId).Any(view => view.Id == ability && !view.TriggerOnly))
+                return CommandResult.Reject("该主城没有此主动效果");
+        }
         source ??= OpenNezhaToken(player, command.CardInstanceId);
         if (source is null && ability == "destroyInfiltrator"
             && FindPublicCard(command.CardInstanceId, out _) is { CardId: "S01-0004" } infiltrator)
@@ -154,8 +163,7 @@ public sealed partial class L12GameEngine
     }
 
     private static bool IsActiveRestSourceRested(L12PlayerState player, L12CardInstance source)
-        => source.CardType is "master" or "divinity"
-            || source.InstanceId.Equals($"master-{player.PlayerIndex}", StringComparison.OrdinalIgnoreCase)
+        => IsBodySource(player, source)
             ? player.MasterTapped
             : source.Tapped;
 
@@ -173,7 +181,7 @@ public sealed partial class L12GameEngine
         {
             case ("S01-02M3", "medjedDebuff"):
             {
-                var targets = PublicLegions(State.Players[1 - playerIndex]).Select(card => card.InstanceId).ToList();
+                var targets = PublicLegions(State.Players[OpposingLeader(playerIndex)]).Select(card => card.InstanceId).ToList();
                 if (targets.Count == 0) return CommandResult.Reject("对方战场没有可选择的军团");
                 return BeginPendingActivationSequence(playerIndex, source, ability,
                 [
@@ -247,7 +255,7 @@ public sealed partial class L12GameEngine
                 isDivinity ? "主神效果" : "阵营效果", data: data);
             return;
         }
-        var source = FindOnField(player, sourceId, out _, out _)
+        var source = City(player.PlayerIndex, sourceId) ?? FindOnField(player, sourceId, out _, out _)
             ?? (player.Relic?.InstanceId == sourceId ? player.Relic : null)
             ?? player.ExtraRelics.FirstOrDefault(card => card.InstanceId == sourceId)
             ?? (prompt.Data["sourceCardId"] == player.MasterId ? CreateCard(player.MasterId, sourceId) : null);
@@ -328,7 +336,7 @@ public sealed partial class L12GameEngine
                     card => card.Troops <= 4000 && !L12SpecialDeckRules.IsDerivedSpecialCard(card)) is null:
                 return "目标不再合法";
             case ("S01-01M2", "mengpoMorale"):
-                if (player.Morale.Count >= State.Players[1 - playerIndex].Morale.Count
+                if (player.Morale.Count >= State.Players[OpposingLeader(playerIndex)].Morale.Count
                     || declared.Length != 1 || !player.Hand.Any(card => card.InstanceId == declared[0]))
                     return "孟婆的士气条件或弃牌费用已失效";
                 break;
@@ -388,12 +396,13 @@ public sealed partial class L12GameEngine
         IReadOnlyDictionary<L12MoraleCard, bool> MoraleTapped,
         IReadOnlyDictionary<L12CardInstance, bool> PublicCardTapped);
 
-    private static ActiveResourceRollback CaptureActiveResourceRollback(L12PlayerState player)
+    private ActiveResourceRollback CaptureActiveResourceRollback(L12PlayerState player)
     {
         var publicCards = player.Field.SelectMany(row => row).OfType<L12CardInstance>()
             .Concat(player.Relic is null ? [] : [player.Relic])
             .Concat(player.ExtraRelics)
             .Concat(player.Resolving)
+            .Concat(State.Variant?.CityCards[player.PlayerIndex] is { } city ? [city] : Array.Empty<L12CardInstance>())
             .Distinct()
             .ToDictionary(card => card, card => card.Tapped);
         return new ActiveResourceRollback(player.TemporaryMorale, player.MasterMoraleWaiverCredit,
@@ -738,7 +747,7 @@ public sealed partial class L12GameEngine
                     ? DeclaredEnemyTarget(playerIndex, declared[1], card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card,
                         card.InstanceId == debuff?.InstanceId ? -1 : 0, 0))
                     : null;
-                var hasRequiredKill = debuff is not null && PublicLegions(State.Players[1 - playerIndex])
+                var hasRequiredKill = debuff is not null && PublicLegions(State.Players[OpposingLeader(playerIndex)])
                     .Any(card => L12StructuredCardRules.ProjectedCurrentCostAtMost(card,
                         card.InstanceId == debuff.InstanceId ? -1 : 0, 0));
                 return debuff is not null && (kill is not null
@@ -884,7 +893,7 @@ public sealed partial class L12GameEngine
             case "drawCycle":
                 if (AtomicFlowKey(item) == "yangjian-draw")
                 {
-                    if (!Draw(player, 1)) SetWinner(1 - item.Controller, "杨戬效果抽牌时牌库为空");
+                    if (!Draw(player, 1)) SetWinner(OpposingLeader(item.Controller), "杨戬效果抽牌时牌库为空");
                     FinishStackItem(item); return;
                 }
                 if (AtomicFlowKey(item) == "yangjian-return")
@@ -901,7 +910,7 @@ public sealed partial class L12GameEngine
                 }
                 FinishStackItem(item); return;
             case "nonLethal":
-                DamageMasterNonLethalFromEffect(item, 1 - item.Controller, 1, "杨戬的主宰效果");
+                DamageMasterNonLethalFromEffect(item, OpposingLeader(item.Controller), 1, "杨戬的主宰效果");
                 FinishStackItem(item); return;
             case "frontBuff":
                 AddGrant(player, $"susano-buff:{item.Data["target"]}"); FinishStackItem(item); return;
@@ -962,7 +971,7 @@ public sealed partial class L12GameEngine
                     item.Data["effectResultStatus"] = "failed";
                     AddEvent("effect-failed", item.Controller, "山河社稷图效果抽牌时牌库为空",
                         source is null ? [] : [source]);
-                    SetWinner(1 - item.Controller, "山河社稷图效果抽牌时牌库为空");
+                    SetWinner(OpposingLeader(item.Controller), "山河社稷图效果抽牌时牌库为空");
                 }
                 FinishStackItem(item); return;
             case "artifactSearch":
@@ -993,7 +1002,7 @@ public sealed partial class L12GameEngine
             }
             case "kusanagiDebuff":
             {
-                var target = PublicLegions(State.Players[1 - item.Controller])
+                var target = PublicLegions(State.Players[OpposingLeader(item.Controller)])
                     .FirstOrDefault(card => card.InstanceId == item.Data["target"]);
                 if (target is not null) target.CostModifier--;
                 FinishStackItem(item); return;
@@ -1011,7 +1020,7 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return;
             case "factionDrawMove":
             {
-                if (!Draw(player, 1)) { SetWinner(1 - item.Controller, "高天原阵营效果抽牌时牌库为空"); FinishStackItem(item); return; }
+                if (!Draw(player, 1)) { SetWinner(OpposingLeader(item.Controller), "高天原阵营效果抽牌时牌库为空"); FinishStackItem(item); return; }
                 BeginGaotianyuanMoveChoice(item);
                 return;
             }

@@ -86,7 +86,9 @@ public sealed partial class L12RoomManager
         public IReadOnlyList<SpectatorView> SpectatorViews { get; set; } = [];
         public L12RoomOptions Options { get; set; } = new();
         public required L12OperationsPolicySnapshot OperationsPolicy { get; set; }
-        public bool[] Ready { get; } = [false, false];
+        public L12VariantSeating? Seating { get; set; }
+        public Dictionary<int, L12TeamCoordination>? Teams { get; set; }
+        public bool[] Ready { get; set; } = [false, false];
         public L12GameEngine? Game { get; set; }
         public long CommandSequence { get; set; }
         public bool IsSandbox { get; init; }
@@ -109,8 +111,8 @@ public sealed partial class L12RoomManager
         public DateTimeOffset? SettlementStartedAt { get; set; }
         public DateTimeOffset? BoardOpenedAt { get; set; }
         public int? BattleDurationSeconds { get; set; }
-        public bool[] SettlementLeft { get; } = [false, false];
-        public bool[] ResponsePreferenceSyncPending { get; } = [false, false];
+        public bool[] SettlementLeft { get; set; } = [false, false];
+        public bool[] ResponsePreferenceSyncPending { get; set; } = [false, false];
         public long RankedCheckpointGeneration { get; set; }
         public RankedClockState? RankedClock { get; set; }
         public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -1245,6 +1247,7 @@ public sealed partial class L12RoomManager
                 && room.Game.State.EndedByAgreedDraw)
                 await CompleteTournamentRoomGameAsync(room);
             var messages = BroadcastRoom(room).ToList();
+            if (room.Teams is not null) messages.AddRange(TeamUpdates(room));
             if (session.IsSpectator) messages.Add(RoomStateForViewer(room, session));
             if (room.Game is not null) messages.AddRange(BroadcastGame(room, forceCritical: true,
                 forceFullSessionId: sessionId));
@@ -1289,6 +1292,7 @@ public sealed partial class L12RoomManager
                 && room.Game.State.EndedByAgreedDraw)
                 await CompleteTournamentRoomGameAsync(room);
             var messages = BroadcastRoom(room).ToList();
+            if (room.Teams is not null) messages.AddRange(TeamUpdates(room));
             if (session.IsSpectator) messages.Add(RoomStateForViewer(room, session));
             if (room.Game is not null) messages.AddRange(BroadcastGame(room, forceCritical: true,
                 forceFullSessionId: sessionId));
@@ -1333,6 +1337,7 @@ public sealed partial class L12RoomManager
             return blocked;
         var policy = currentPolicy.ForFriendlyRoom(normalizedOptions.UseCardRestrictions,
             normalizedOptions.DisasterMode);
+        if (CheckVariantDisasterPool(normalizedOptions, policy) is { } problem) return Error(sessionId, problem);
         // 没有合规预组不再拒绝建房：预组只是默认值，玩家可以自选合法牌组（EFF/房间死锁修复）。
         var hostDeckIndex = TryDefaultPresetIndexes(policy, out var defaultHostDeck, out _) ? defaultHostDeck : -1;
         Room room;
@@ -1344,9 +1349,11 @@ public sealed partial class L12RoomManager
                 Options = normalizedOptions,
                 OperationsPolicy = policy,
             };
+            room.Sessions.Add(sessionId);
+            if (ConfigureSeating(room, normalizedOptions.VariantId, null) is { } issue)
+                return Error(sessionId, issue);
         }
         while (!_rooms.TryAdd(room.Code, room));
-        room.Sessions.Add(sessionId);
         session.RoomCode = room.Code;
         session.PlayerIndex = 0;
         session.SelectedDeckIndex = hostDeckIndex;
@@ -1376,8 +1383,12 @@ public sealed partial class L12RoomManager
         if (TryOperationsEntryBlock(sessionId, currentPolicy, normalized.MatchModeId, out var blocked))
             return blocked;
         var scopedPolicy = currentPolicy.ForFriendlyRoom(normalized.UseCardRestrictions, normalized.DisasterMode);
+        if (CheckVariantDisasterPool(normalized, scopedPolicy) is { } problem) return Error(sessionId, problem);
 
-        var gameplayChanged = !SameGameplayRoomOptions(room.Options, normalized) || room.Ready.Any(value => value);
+        if (ConfigureSeating(room, normalized.VariantId, options?.SeatRevision) is { } issue)
+            return Error(sessionId, issue);
+        var gameplayChanged = room.Options.VariantId != normalized.VariantId
+            || !SameGameplayRoomOptions(room.Options, normalized) || room.Ready.Any(value => value);
         room.Options = normalized;
         room.OperationsPolicy = scopedPolicy;
         // 规则收紧后把已不合规的预组选择清掉（自建牌组不动），成员才不会指着一个非法预组卡住。
@@ -1416,6 +1427,12 @@ public sealed partial class L12RoomManager
             return MaintenanceBlocked(sessionId, currentPolicy);
         if (!trustedFixture && !HasPlayerSandboxPermission(session))
             return Error(sessionId, "请使用有效登录账号建立测试沙盒", "sandboxForbidden");
+        if (request.VariantId is not (null or "standard"))
+        {
+            if (trustedFixture) return Error(sessionId, "预置场景不支持变体", "sandboxRejected");
+            return await CreateVariantSandboxAsync(session, request, currentPolicy.ForSandbox("all"));
+        }
+        if (request.SeatDecks is not null) return Error(sessionId, "标准沙盒不使用多人席位", "sandboxRejected");
         var disasterMode = (request.DisasterMode ?? string.Empty).Trim().ToLowerInvariant();
         if (disasterMode is not ("all" or "random" or "custom" or "none"))
             return Error(sessionId, "沙盒天灾模式仅支持全部、随机、自定或不使用天灾", "sandboxRejected");
@@ -1663,10 +1680,18 @@ public sealed partial class L12RoomManager
             ? defaultJoiningDeck : -1;
         lock (room.Sessions)
         {
-            if (room.Sessions.Count >= 2) return Error(sessionId, "房间已满");
+            if (room.Sessions.Count >= (room.Seating?.Capacity ?? 2)) return Error(sessionId, "房间已满");
+            if (room.Seating is { } seating)
+            {
+                if (room.Game is not null || room.IsTraining) return Error(sessionId, "无法加入此房间");
+                if (session.AccountId is not null && room.Sessions.Any(id => _sessions[id].AccountId == session.AccountId))
+                    return Error(sessionId, "该账号已在房间内");
+                if (seating.Join() < 0) return Error(sessionId, "房间已满");
+                ResetDeckReady(room, room.Sessions.Count);
+            }
             room.Sessions.Add(sessionId);
             session.RoomCode = room.Code;
-            session.PlayerIndex = 1;
+            session.PlayerIndex = room.Sessions.Count - 1;
             session.SelectedDeckIndex = joiningDeckIndex;
             RecordRoomGameplayActivity(room);
         }
@@ -1953,7 +1978,7 @@ public sealed partial class L12RoomManager
                               || room.Ready[session.PlayerIndex!.Value];
         session.SelectedDeckIndex = deckIndex;
         session.CustomDeck = null;
-        room.Ready[session.PlayerIndex!.Value] = false;
+        ResetDeckReady(room, session.PlayerIndex!.Value);
         if (gameplayChanged) RecordRoomGameplayActivity(room);
         return BroadcastRoom(room);
         }
@@ -1973,14 +1998,14 @@ public sealed partial class L12RoomManager
         if (room.TournamentId is not null) return Error(sessionId, "赛事房间已锁定报名牌库", "deckRejected");
         if (room.Game is not null) return Error(sessionId, "对局已经开始");
         if (!L12DeckValidator.TryValidate(_catalog, submission, out var deck, out error,
-                room.OperationsPolicy.CardRestrictions))
+                room.OperationsPolicy.CardRestrictions, UsesCity(room, session.PlayerIndex!.Value)))
             return Error(sessionId, error, "deckRejected");
         // 没有合规预组时成员可能还没选牌组；"上一副牌"缺失就等于算作发生变化，不能抛异常。
         var previousDeck = TrySelectedDeck(session);
         var gameplayChanged = previousDeck is null || !SameGameplayDeck(previousDeck, deck)
                               || room.Ready[session.PlayerIndex!.Value];
         session.CustomDeck = deck;
-        room.Ready[session.PlayerIndex!.Value] = false;
+        ResetDeckReady(room, session.PlayerIndex!.Value);
         if (gameplayChanged) RecordRoomGameplayActivity(room);
         return BroadcastRoom(room);
         }
@@ -2004,6 +2029,14 @@ public sealed partial class L12RoomManager
                 return Error(sessionId, "请先离开结算页面返回大厅，再开启新对局");
             }
             else if (room.Game is not null) return Error(sessionId, "对局已经开始");
+            if (room.Seating is not null)
+            {
+                if (ready && TryOperationsEntryBlock(sessionId, CaptureOperationsPolicy(),
+                        room.Options.MatchModeId, out var denied, room.OperationsPolicy)) return denied;
+                var changes = VariantReady(room, session, ready);
+                if (!ready || !room.Ready.All(value => value)) return changes;
+                return await StartVariantRoomLockedAsync(room, sessionId);
+            }
             if (ready)
             {
                 var currentPolicy = CaptureOperationsPolicy();
@@ -2156,6 +2189,18 @@ public sealed partial class L12RoomManager
                 return Error(sessionId, "缺少操作类型", requestId: requestId);
             if (TutorialCommandError(room, command) is { } tutorialError)
                 return Error(sessionId, tutorialError, "actionRejected", requestId);
+            var team = TeamOf(room, actorIndex);
+            if (team is not null)
+            {
+                if (command.Type == "surrender")
+                    return Error(sessionId, "请先向队友发起投降提议", "actionRejected", requestId);
+                if (!session.Connected || (!team.Allows(actorIndex, _utcNow())
+                    && !(command.Type == "resolvePrompt" && room.Game.State.Variant?.PendingChoice?.Prompt is { } forced
+                        && forced.PlayerIndex == actorIndex && forced.PromptId == command.PromptId)
+                    && !room.Game.State.PendingPrompts.Any(p => p.PlayerIndex == actorIndex && p.Continuation != "stack-response"
+                        && p.PromptId == command.PromptId && command.Type == "resolvePrompt")))
+                    return Error(sessionId, "队友正在行动", "actionRejected", requestId);
+            }
             var soloStep = room.Tutorial?.Solo is null ? null : CaptureSoloStep(room, command);
             var meaningful = IsMeaningfulRankedCommand(room.Game, command);
             var revisionBefore = room.Game.State.Revision;
@@ -2229,7 +2274,15 @@ public sealed partial class L12RoomManager
             if (soloStep is not null)
                 await ConfirmSoloStepAsync(room, soloStep);
             if (room.Game.State.Phase != L12Phase.GameOver)
-                return BroadcastGame(room, requestSessionId: sessionId, requestId: requestId);
+            {
+                var frames = BroadcastGame(room, requestSessionId: sessionId, requestId: requestId);
+                if (room.Teams is null) return frames;
+                foreach (var coordination in room.Teams.Values)
+                    if (coordination.Owner is { } owner && (owner == actorIndex || !room.Game.MayClaimAction(owner)))
+                        coordination.Release();
+                return frames.Concat(TeamUpdates(room)).ToArray();
+            }
+            room.Teams = null;
             var errorMessage = await CompleteTournamentRoomGameAsync(room);
             var messages = BroadcastGame(room, forceCritical: true, requestSessionId: sessionId,
                 requestId: requestId).ToList();
@@ -2352,7 +2405,7 @@ public sealed partial class L12RoomManager
             return Error(sessionId, error, requestId: requestId);
         if (!CanControlSandbox(room, session))
             return Error(sessionId, "沙盒代行操作只允许由单人测试沙盒的创建者执行", "actionRejected", requestId);
-        if (actingPlayerIndex is < 0 or > 1)
+        if ((uint)actingPlayerIndex >= (uint)(room.Seating?.Count ?? 2))
             return Error(sessionId, "沙盒代行玩家无效", "actionRejected", requestId);
 
         var gateStart = Stopwatch.GetTimestamp();
@@ -2454,6 +2507,11 @@ public sealed partial class L12RoomManager
                 SettleRankedClockLocked(room, now);
                 session.Connected = false;
                 session.DisconnectedAt ??= now;
+                if (session.PlayerIndex is { } member)
+                {
+                    TeamOf(room, member)?.Disconnect(member);
+                    if (room.Seating is not null && room.Game is null) room.Ready[member] = false;
+                }
                 RefreshRankedClockActorsLocked(room, now);
                 if (room.RankedClock is not null && room.Game is not null
                     && room.Game.State.Phase != L12Phase.GameOver)
@@ -2472,7 +2530,8 @@ public sealed partial class L12RoomManager
                         return Error(sessionId, "排位断线状态无法持久化，房间已安全冻结");
                     }
                 }
-                return BroadcastRoom(room).Concat(room.Game is null ? [] : BroadcastGame(room)).ToArray();
+                return BroadcastRoom(room).Concat(room.Game is null ? [] : BroadcastGame(room))
+                    .Concat(TeamUpdates(room)).ToArray();
             }
             finally { room.Gate.Release(); }
         }
@@ -2619,7 +2678,8 @@ public sealed partial class L12RoomManager
         }
 
         room.Sessions.Remove(sessionId);
-        room.Ready[playerIndex] = false;
+        if (room.Seating is not null) RemoveVariantSeat(room, playerIndex);
+        else room.Ready[playerIndex] = false;
         ClearRoomMembership(session);
         return new[] { new OutgoingMessage(sessionId, new { type = "roomLeft", message = "已离开房间" }) }
             .Concat(BroadcastRoom(room)).ToArray();
@@ -2652,16 +2712,24 @@ public sealed partial class L12RoomManager
             // 由玩家自选合法牌组后再准备，不能因为"暂无牌组"让整个房间视图报错。
             var deck = TrySelectedDeck(member);
             var master = deck is null ? null : _catalog.Cards[deck.MasterId];
+            var showSelection = canViewDeckSelections && (room.Seating is null || viewer.Id == memberId);
             return new
             {
                 member.Name, playerIndex = member.PlayerIndex, member.Connected,
                 ready = room.Ready[member.PlayerIndex!.Value],
-                deckIndex = canViewDeckSelections && member.CustomDeck is null ? member.SelectedDeckIndex : -1,
-                customDeck = canViewDeckSelections && member.CustomDeck is not null,
+                deckIndex = showSelection && member.CustomDeck is null ? member.SelectedDeckIndex : -1,
+                customDeck = showSelection && member.CustomDeck is not null,
                 deckName = canViewDeckSelections && member.PlayerIndex == viewer.PlayerIndex ? deck?.Name ?? string.Empty : string.Empty,
                 masterName = master?.NameZh ?? string.Empty, faction = master?.Faction ?? string.Empty,
             };
         }).ToArray();
+        if (room.Seating is not null)
+            return new OutgoingMessage(viewer.Id, new
+            {
+                type = "roomState", roomCode = room.Code, yourPlayerIndex = viewer.PlayerIndex,
+                players, decks, options = room.Options, started = room.Game is not null, sandbox = room.IsSandbox,
+                variant = VariantView(room, viewer), operationsPolicyVersion = room.OperationsPolicy.Version,
+            });
         return new OutgoingMessage(viewer.Id, new
         {
             type = "roomState", roomCode = room.Code, yourPlayerIndex = viewer.PlayerIndex,
@@ -3303,9 +3371,12 @@ public sealed partial class L12RoomManager
         var disasterMode = configuredDisasterMode is "all" or "random" or "season" or "none"
             ? configuredDisasterMode
             : defaults.DisasterMode is "all" or "random" or "season" or "none" ? defaults.DisasterMode : "all";
+        if (options?.VariantId is not (null or "standard") && string.IsNullOrWhiteSpace(configuredDisasterMode))
+            disasterMode = "all";
         return new L12RoomOptions
         {
             MatchModeId = "friendly",
+            VariantId = options?.VariantId is null or "standard" ? null : options.VariantId,
             Spectating = spectating,
             HandVisibility = handVisibility,
             DisasterMode = disasterMode,

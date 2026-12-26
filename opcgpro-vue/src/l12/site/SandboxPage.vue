@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { openingKey } from '../openingChannel'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { connect, createSandbox, l12State } from '@/l12/net'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
+import { connect, createSandbox, createVariantSandbox, l12State } from '@/l12/net'
 import { ensureOfficialPrebuiltDecks, deckErrorBelongsToCurrentAccount, loadSavedDecksState, loadDeckCatalog, loadPrivateDeckBody,
   loadSelectedDeckName, saveSelectedDeckName, initializeDeckCache, loadSavedDecks, hasSavedDeckSelection, validateDeck, type DeckCard, type L12DeckSelectionScope,
   type PrivateDeckSummary, type SavedL12Deck } from '@/l12/decks'
@@ -12,14 +12,27 @@ import { takeLabTrial } from '../labTrial'
 import { awardCopy, tournamentReport } from './tournamentReport'
 import DeckCover from '@/l12/DeckCover.vue'
 import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'
+import VariantModePicker from '@/l12/VariantModePicker.vue'
+import VariantRoster from '@/l12/VariantRoster.vue'
+import { useDirectorAccess } from '@/l12/directorAccess'
+import { variantsOpen } from '@/l12/variantAccess'
+import type { MatchVariant } from '@/l12/types'
 
 type SandboxScope = Extract<L12DeckSelectionScope, 'sandbox-player' | 'sandbox-opponent'>
 type SandboxDeckSelection = { id: string; revision: number; name: string; body: SavedL12Deck; summary?: PrivateDeckSummary }
 type DeckSelectionCandidate = PrivateDeckSummary | SavedL12Deck
+type VariantMode = 'standard' | MatchVariant
+type VariantSide = 0 | 1
+const VARIANT_SIDES: Record<MatchVariant, readonly VariantSide[]> = {
+  fury: [0, 1],
+  deity: [0, 1, 1],
+  doubleDragon: [0, 0, 1, 1],
+}
 
 const StandardSample = import.meta.env.MODE === 'testrun'
   ? defineAsyncComponent(() => import('../tutorial/G01Entry.vue')) : null
 const route = useRoute()
+const { wide } = useDirectorAccess()
 const trial = ref<SavedL12Deck | null>(null)
 const labMode = computed(() => typeof route.query?.lab === 'string' && !!route.query.lab)
 async function readAward() {
@@ -40,6 +53,15 @@ const selectionMessages = ref<Record<SandboxScope, string>>({ 'sandbox-player': 
 const selectorTarget = ref<'sandbox-player' | 'sandbox-opponent' | null>(null)
 const selectorConfirming = ref(false)
 const selectorError = ref('')
+const variantsEnabled = computed(() => !!unref(variantsOpen))
+const isWide = computed(() => !!unref(wide))
+const variantMode = ref<VariantMode>('standard')
+const variantSeats = ref<Array<SandboxDeckSelection | null>>([null, null, null, null])
+const variantSeatMessages = ref<string[]>(['', '', '', ''])
+const variantSelectorSeat = ref<number | null>(null)
+const variantSelectorConfirming = ref(false)
+const variantSelectorError = ref('')
+const variantRevision = ref(1)
 const disasterMode = ref<'all' | 'random' | 'none' | 'custom'>('none')
 const creating = ref(false)
 const loadingDecks = ref(true)
@@ -65,6 +87,19 @@ function submitSandbox(player: SavedL12Deck, opponent: SavedL12Deck, mode: typeo
     throw error
   }
 }
+function submitVariantSandbox(variantId: MatchVariant, seatDecks: SavedL12Deck[]) {
+  awaitingRoom.value = true
+  roomTimer = window.setTimeout(() => {
+    stopWaiting()
+    requestError.value = '暂未收到沙盒确认，请检查连接后重试。'
+  }, 15000)
+  try {
+    createVariantSandbox(variantId, seatDecks)
+  } catch (error) {
+    stopWaiting()
+    throw error
+  }
+}
 watch(() => [l12State.notice, l12State.room, l12State.status] as const, ([notice, room, status]) => {
   if (awaitingRoom.value && (notice || room || status === 'offline')) stopWaiting()
 }, { flush: 'sync' })
@@ -78,13 +113,42 @@ const accessMessage = computed(() => {
   if (account.mustChangePassword || account.mustChangeUsername) return '请先在“我的”完成账号信息修改。'
   return '请先登录并完成账号验证后使用测试沙盒。'
 })
+const variantEligibility = computed(() => variantsEnabled.value && canUseSandbox.value
+  && !trial.value && !labMode.value && !route.query.award)
+const activeVariant = computed<MatchVariant | null>(() => variantsEnabled.value && variantMode.value !== 'standard'
+  ? variantMode.value : null)
+const isVariantMode = computed(() => activeVariant.value !== null)
+const variantSides = computed<VariantSide[]>(() => activeVariant.value ? [...VARIANT_SIDES[activeVariant.value]] : [])
+const variantSeatsLayout = computed<number[]>(() => variantSides.value.map((_, index) => index))
+const variantSeatCount = computed(() => variantSides.value.length)
+const showVariantPicker = computed(() => variantEligibility.value)
+const rosterVariant = computed<MatchVariant>(() => activeVariant.value ?? 'fury')
 const guestDecks = computed(() => platformState.account?.id && platformState.token ? [] : Object.values(cachedDecks.value))
 const playerDeck = computed(() => trial.value ?? selectedDecks.value['sandbox-player']?.body)
 const opponentDeck = computed(() => selectedDecks.value['sandbox-opponent']?.body)
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
+const variantPlayers = computed(() => {
+  const count = variantSeatCount.value
+  return Array.from({ length: count }, (_, playerIndex) => {
+    const selection = variantSeats.value[playerIndex] ?? null
+    const deck = selection?.body
+    const card = deck ? byId.value.get(deck.masterId) : undefined
+    return {
+      playerIndex,
+      name: playerIndex === 0 ? (platformState.account?.username || '测试账号') : `测试席位 ${playerIndex + 1}`,
+      ready: !!deck,
+      connected: true,
+      masterName: card?.nameZh || deck?.name || '',
+    }
+  })
+})
 const opening = inject(openingKey, null)
 watch(busy, pending => {
   if (!opening) return
+  if (isVariantMode.value) {
+    opening.sandbox = pending ? { you: 0, players: [] } : null
+    return
+  }
   const players = [playerDeck.value, opponentDeck.value].map((deck, playerIndex) => {
     const card = deck && byId.value.get(deck.masterId)
     if (!card || deck?.alternateArtSelections?.[card.id]) return null
@@ -100,9 +164,30 @@ const playerDeckError = computed(() => selectionMessages.value['sandbox-player']
   || (playerDeck.value ? (!catalog.value.length ? '正在加载沙盒构筑规则' : validateDeck(playerDeck.value, catalog.value)) : '请选择我方牌库'))
 const opponentDeckError = computed(() => selectionMessages.value['sandbox-opponent']
   || (opponentDeck.value ? (!catalog.value.length ? '正在加载沙盒构筑规则' : validateDeck(opponentDeck.value, catalog.value)) : '请选择对手牌库'))
+const variantDeckError = computed(() => {
+  if (!isVariantMode.value) return ''
+  for (let seat = 0; seat < variantSeatCount.value; seat++) {
+    const selection = variantSeats.value[seat] ?? null
+    if (!selection) return `请为第 ${seat + 1} 席选择牌库`
+    const error = variantSeatError(seat)
+    if (error) return `第 ${seat + 1} 席：${error}`
+  }
+  return ''
+})
+const hasDeckError = computed(() => isVariantMode.value
+  ? !!variantDeckError.value
+  : (!!playerDeckError.value || !!opponentDeckError.value))
+const createDisabled = computed(() => {
+  if (busy.value || l12State.pendingAction || loadingDecks.value || !!loadError.value || !canUseSandbox.value) return true
+  if (isVariantMode.value) return !!variantDeckError.value || !isWide.value || !variantEligibility.value
+  return !playerDeck.value || !opponentDeck.value || !!playerDeckError.value || !!opponentDeckError.value
+})
 const selectorCurrentName = computed(() => selectorTarget.value === 'sandbox-opponent'
   ? opponentDeckName.value : playerDeckName.value)
 const selectorCurrent = computed(() => selectorTarget.value ? selectedDecks.value[selectorTarget.value] : null)
+const variantSelectorCurrent = computed(() => variantSelectorSeat.value === null
+  ? null : variantSeats.value[variantSelectorSeat.value] ?? null)
+const variantSelectorCurrentName = computed(() => variantSelectorCurrent.value?.name || '')
 
 let componentAlive = true
 let identityEpoch = 0
@@ -120,6 +205,27 @@ function selectionCurrent(scope: SandboxScope, id: string, revision: number) {
   const selection = selectedDecks.value[scope]
   return selection?.id === id && selection.revision === revision
 }
+function selectionCurrentVariant(seat: number, id: string, revision: number) {
+  const selection = variantSeats.value[seat] ?? null
+  return selection?.id === id && selection.revision === revision
+}
+function variantSeatDeck(seat: number) {
+  return variantSeats.value[seat] ?? null
+}
+function variantSeatBody(seat: number) {
+  return variantSeats.value[seat]?.body ?? null
+}
+function seatHasCity(seat: number) {
+  return activeVariant.value === 'fury' || (activeVariant.value === 'deity' && seat === 0)
+}
+function variantSeatError(seat: number) {
+  const message = variantSeatMessages.value[seat]
+  if (message) return message
+  const selection = variantSeats.value[seat] ?? null
+  if (!selection) return '请选择牌库'
+  if (!catalog.value.length) return '正在加载沙盒构筑规则'
+  return validateDeck(selection.body, catalog.value, [], seatHasCity(seat))
+}
 function requestStatus(error: unknown) {
   return error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : 0
 }
@@ -135,6 +241,12 @@ function bodyFailureMessage(error: unknown, scope: SandboxScope, markSelection =
     if (markSelection) selectionMessages.value[scope] = message
     return message
   }
+  return error instanceof Error ? error.message : '牌库正文暂不可读取'
+}
+function variantBodyFailureMessage(error: unknown) {
+  const status = requestStatus(error)
+  if (status === 404) return '牌库已不可用，请重新选择。'
+  if (status === 409) return '牌库已更新，请刷新目录并重新选择。'
   return error instanceof Error ? error.message : '牌库正文暂不可读取'
 }
 
@@ -227,6 +339,7 @@ watch(() => [platformState.account?.id, platformState.token, route.query?.award,
   selectorActionEpoch++
   createActionEpoch++
   cancelDeckSelection()
+  resetVariantState()
   stopWaiting()
   creating.value = false
   requestError.value = ''
@@ -240,6 +353,7 @@ watch(() => [platformState.account?.id, platformState.token, route.query?.award,
 watch(canUseSandbox, allowed => {
   if (!allowed) {
     cancelDeckSelection()
+    resetVariantState()
     stopWaiting()
     createActionEpoch++
     creating.value = false
@@ -302,11 +416,88 @@ async function confirmDeckSelection(candidate: DeckSelectionCandidate) {
   }
 }
 
+function resetVariantState() {
+  variantMode.value = 'standard'
+  variantSeats.value = [null, null, null, null]
+  variantSeatMessages.value = ['', '', '', '']
+  variantSelectorSeat.value = null
+  variantSelectorConfirming.value = false
+  variantSelectorError.value = ''
+  variantRevision.value++
+}
+
+function changeVariantMode(mode: VariantMode) {
+  if (busy.value || mode === variantMode.value) return
+  if (!variantsEnabled.value) return
+  if (mode !== 'standard' && (!isWide.value || !variantEligibility.value || loadingDecks.value || !!loadError.value)) return
+  variantMode.value = mode
+  cancelDeckSelection()
+  selectorError.value = ''
+  requestError.value = ''
+  if (mode !== 'standard') {
+    variantRevision.value++
+    if (disasterMode.value === 'custom') disasterMode.value = 'none'
+  }
+}
+
+function openVariantDeckPicker(seat: number) {
+  if (!canUseSandbox.value || busy.value || loadingDecks.value || loadError.value) return
+  if (!isVariantMode.value || !isWide.value) return
+  if (!Number.isInteger(seat) || seat < 0 || seat >= variantSeatCount.value) return
+  cancelDeckSelection()
+  requestError.value = ''
+  variantSelectorError.value = ''
+  variantSelectorSeat.value = seat
+}
+
 function cancelDeckSelection() {
   selectorActionEpoch++
   selectorConfirming.value = false
   selectorError.value = ''
   selectorTarget.value = null
+  variantSelectorConfirming.value = false
+  variantSelectorError.value = ''
+  variantSelectorSeat.value = null
+}
+
+async function confirmVariantDeckSelection(candidate: DeckSelectionCandidate) {
+  const seat = variantSelectorSeat.value
+  if (seat === null || variantSelectorConfirming.value || creating.value) return
+  const action = ++selectorActionEpoch
+  const epoch = identityEpoch
+  const accountId = platformState.account?.id
+  const token = platformState.token
+  const id = candidate.id
+  const revision = candidate.revision
+  const current = () => identityCurrent(epoch, accountId, token) && selectorActionEpoch === action
+    && variantSelectorSeat.value === seat && !creating.value && isVariantMode.value
+    && canUseSandbox.value && isWide.value && seat < variantSeatCount.value
+  variantSelectorConfirming.value = true
+  variantSelectorError.value = ''
+  try {
+    if (!id || !revision) throw new Error('牌库缺少稳定身份或修订，请重新选择')
+    const deck = 'counts' in candidate
+      ? await loadPrivateDeckBody({ id, revision }, current)
+      : candidate
+    if (!current()) return
+    if (deck.id !== id || deck.revision !== revision) throw new Error('服务器返回了不同的牌库身份或修订，请重新选择')
+    const invalid = !catalog.value.length ? '正在加载沙盒构筑规则' : validateDeck(deck, catalog.value, [], seatHasCity(seat))
+    if (invalid) { variantSelectorError.value = invalid; return }
+    const next = [...variantSeats.value]
+    while (next.length <= seat) next.push(null)
+    next[seat] = { id, revision, name: deck.name, body: deck,
+      summary: 'counts' in candidate ? candidate : undefined }
+    variantSeats.value = next
+    const messages = [...variantSeatMessages.value]
+    messages[seat] = ''
+    variantSeatMessages.value = messages
+    variantRevision.value++
+    variantSelectorSeat.value = null
+  } catch (error) {
+    if (current() && deckErrorBelongsToCurrentAccount(error)) variantSelectorError.value = variantBodyFailureMessage(error)
+  } finally {
+    if (identityCurrent(epoch, accountId, token) && selectorActionEpoch === action) variantSelectorConfirming.value = false
+  }
 }
 
 async function loadSelectionBody(scope: SandboxScope, id: string, revision: number, current: () => boolean,
@@ -401,6 +592,89 @@ async function startSandbox() {
     if (identityCurrent(epoch, accountId, token) && createActionEpoch === action) creating.value = false
   }
 }
+
+async function startVariantSandbox() {
+  if (!canUseSandbox.value) { l12State.notice = '请先登录并完成账号验证后建立测试沙盒'; return }
+  if (creating.value || awaitingRoom.value || loadingDecks.value || loadError.value) return
+  const variantId = activeVariant.value
+  if (!variantId) return
+  if (!isWide.value) { l12State.notice = '变体对战需要宽屏，请横屏或换用更大的屏幕。'; return }
+  requestError.value = ''
+  if (!platformState.account || !platformState.token) { l12State.notice = '请先登录账号'; return }
+  if (!variantEligibility.value) { l12State.notice = '当前账号或牌库来源不可使用变体沙盒'; return }
+  const selections = Array.from({ length: variantSeatCount.value },
+    (_, seat) => variantSeats.value[seat] ?? null)
+  if (selections.some(selection => !selection) || variantDeckError.value) {
+    l12State.notice = variantDeckError.value || '请为所有席位选择牌库'
+    return
+  }
+  const snapshot = selections.map(selection => ({ id: selection!.id, revision: selection!.revision }))
+  const action = ++createActionEpoch
+  const epoch = identityEpoch
+  const accountId = platformState.account.id
+  const token = platformState.token
+  const current = () => canUseSandbox.value && variantEligibility.value
+    && identityCurrent(epoch, accountId, token) && createActionEpoch === action
+    && activeVariant.value === variantId && isWide.value
+    && snapshot.every((item, seat) => selectionCurrentVariant(seat, item.id, item.revision))
+  let failureSeat: number | null = null
+  creating.value = true
+  try {
+    const bodies = new Map<string, SavedL12Deck>()
+    const seatDecks: SavedL12Deck[] = []
+    warmGameAssets({ awaitingDecks: true })
+    for (let seat = 0; seat < snapshot.length; seat++) {
+      failureSeat = seat
+      const item = snapshot[seat]!
+      const key = `${item.id}:${item.revision}`
+      let body = bodies.get(key)
+      if (!body) {
+        body = await loadPrivateDeckBody({ id: item.id, revision: item.revision }, current)
+        if (!body || !current()) return
+        if (body.id !== item.id || body.revision !== item.revision)
+          throw new Error('服务器返回了不同的牌库身份或修订，请重新选择')
+        bodies.set(key, body)
+      }
+      const invalid = validateDeck(body, catalog.value, [], seatHasCity(seat))
+      if (invalid) {
+        const messages = [...variantSeatMessages.value]
+        messages[seat] = invalid
+        variantSeatMessages.value = messages
+        return
+      }
+      if (selectionCurrentVariant(seat, item.id, item.revision)) {
+        const next = [...variantSeats.value]
+        const previous = next[seat]!
+        next[seat] = { ...previous, name: body.name, body }
+        variantSeats.value = next
+      }
+      seatDecks.push(body)
+    }
+    failureSeat = null
+    if (!current()) return
+    if (l12State.status !== 'online') await connect()
+    if (!current()) return
+    submitVariantSandbox(variantId, seatDecks)
+  } catch (error) {
+    if (!current() || !deckErrorBelongsToCurrentAccount(error)) return
+    if (failureSeat !== null) {
+      const message = variantBodyFailureMessage(error)
+      const messages = [...variantSeatMessages.value]
+      messages[failureSeat] = message
+      variantSeatMessages.value = messages
+      requestError.value = `第 ${failureSeat + 1} 席牌库读取失败，请重试。${message}`
+    } else {
+      requestError.value = error instanceof Error ? error.message : '建立沙盒失败，请检查连接。'
+    }
+  } finally {
+    if (identityCurrent(epoch, accountId, token) && createActionEpoch === action) creating.value = false
+  }
+}
+
+function handlePrimaryAction() {
+  if (isVariantMode.value) void startVariantSandbox()
+  else void startSandbox()
+}
 </script>
 
 <template>
@@ -415,38 +689,62 @@ async function startSandbox() {
       <p v-else-if="loadError" class="notice" role="alert">{{ loadError }} <button @click="initializeSandbox">重新读取</button></p>
       <StandardSample v-if="StandardSample && canUseSandbox && !labMode && !route.query.award" :busy="busy" />
       <div v-if="canUseSandbox" class="sandbox-grid">
-        <section class="sandbox-deck player" aria-labelledby="player-label">
-          <b id="player-label">我方牌库{{ trial ? (labMode ? ' · 试配副本' : ' · 获奖牌库副本') : '' }}</b>
-          <DeckCover v-if="playerDeck" variant="compact" :master-id="playerDeck.masterId" :master-name="byId.get(playerDeck.masterId)?.nameZh" :name="playerDeck.name" :catalog="catalog" :cover-card-ids="playerDeck.representativeCardIds" :source-card-ids="playerDeck.cardIds"/>
-          <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '我方尚未选定牌库' }}</p>
-          <span id="player-status" aria-live="polite" :class="{ invalid: !!playerDeckError && (!!playerDeck || !!selectionMessages['sandbox-player']) }">
-            {{ loadingDecks || loadError || !canUseSandbox || (!playerDeck && !selectionMessages['sandbox-player']) ? '' : playerDeckError || '符合沙盒构筑规则' }}
-          </span>
-          <button type="button" aria-describedby="player-status" aria-haspopup="dialog"
-            :aria-label="(playerDeck ? '更换我方牌库，当前为' + playerDeck.name : '选择我方牌库')"
-            :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
-            @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-player'">
-            {{ playerDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
-          </button>
-        </section>
-        <section class="sandbox-deck opponent" aria-labelledby="opponent-label">
-          <b id="opponent-label">对手牌库</b>
-          <DeckCover v-if="opponentDeck" variant="compact" :master-id="opponentDeck.masterId" :master-name="byId.get(opponentDeck.masterId)?.nameZh" :name="opponentDeck.name" :catalog="catalog" :cover-card-ids="opponentDeck.representativeCardIds" :source-card-ids="opponentDeck.cardIds"/>
-          <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '对手尚未选定牌库' }}</p>
-          <span id="opponent-status" aria-live="polite" :class="{ invalid: !!opponentDeckError && (!!opponentDeck || !!selectionMessages['sandbox-opponent']) }">
-            {{ loadingDecks || loadError || !canUseSandbox || (!opponentDeck && !selectionMessages['sandbox-opponent']) ? '' : opponentDeckError || '符合沙盒构筑规则' }}
-          </span>
-          <button type="button" aria-describedby="opponent-status" aria-haspopup="dialog"
-            :aria-label="(opponentDeck ? '更换对手牌库，当前为' + opponentDeck.name : '选择对手牌库')"
-            :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
-            @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-opponent'">
-            {{ opponentDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
-          </button>
-        </section>
+        <VariantModePicker v-if="showVariantPicker" class="variant-picker-row" :model-value="variantMode"
+          :wide="isWide" :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
+          @update:model-value="changeVariantMode"/>
+        <template v-if="!isVariantMode">
+          <section class="sandbox-deck player" aria-labelledby="player-label">
+            <b id="player-label">我方牌库{{ trial ? (labMode ? ' · 试配副本' : ' · 获奖牌库副本') : '' }}</b>
+            <DeckCover v-if="playerDeck" variant="compact" :master-id="playerDeck.masterId" :master-name="byId.get(playerDeck.masterId)?.nameZh" :name="playerDeck.name" :catalog="catalog" :cover-card-ids="playerDeck.representativeCardIds" :source-card-ids="playerDeck.cardIds"/>
+            <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '我方尚未选定牌库' }}</p>
+            <span id="player-status" aria-live="polite" :class="{ invalid: !!playerDeckError && (!!playerDeck || !!selectionMessages['sandbox-player']) }">
+              {{ loadingDecks || loadError || !canUseSandbox || (!playerDeck && !selectionMessages['sandbox-player']) ? '' : playerDeckError || '符合沙盒构筑规则' }}
+            </span>
+            <button type="button" aria-describedby="player-status" aria-haspopup="dialog"
+              :aria-label="(playerDeck ? '更换我方牌库，当前为' + playerDeck.name : '选择我方牌库')"
+              :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
+              @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-player'">
+              {{ playerDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
+            </button>
+          </section>
+          <section class="sandbox-deck opponent" aria-labelledby="opponent-label">
+            <b id="opponent-label">对手牌库</b>
+            <DeckCover v-if="opponentDeck" variant="compact" :master-id="opponentDeck.masterId" :master-name="byId.get(opponentDeck.masterId)?.nameZh" :name="opponentDeck.name" :catalog="catalog" :cover-card-ids="opponentDeck.representativeCardIds" :source-card-ids="opponentDeck.cardIds"/>
+            <p v-else class="empty-cover">{{ loadingDecks ? '正在读取牌库…' : '对手尚未选定牌库' }}</p>
+            <span id="opponent-status" aria-live="polite" :class="{ invalid: !!opponentDeckError && (!!opponentDeck || !!selectionMessages['sandbox-opponent']) }">
+              {{ loadingDecks || loadError || !canUseSandbox || (!opponentDeck && !selectionMessages['sandbox-opponent']) ? '' : opponentDeckError || '符合沙盒构筑规则' }}
+            </span>
+            <button type="button" aria-describedby="opponent-status" aria-haspopup="dialog"
+              :aria-label="(opponentDeck ? '更换对手牌库，当前为' + opponentDeck.name : '选择对手牌库')"
+              :disabled="busy || !canUseSandbox || loadingDecks || !!loadError"
+              @click="requestError = ''; selectorError = ''; selectorTarget = 'sandbox-opponent'">
+              {{ opponentDeck ? '更换牌库' : '选择牌库' }}<i aria-hidden="true">⇄</i>
+            </button>
+          </section>
+        </template>
+        <VariantRoster v-else class="variant-roster-row" :variant-id="rosterVariant" :seats="variantSeatsLayout"
+          :sides="variantSides" :revision="variantRevision" :players="variantPlayers" :me="0" sandbox
+          :disabled="busy || !canUseSandbox || loadingDecks || !!loadError || !isWide || !variantEligibility"
+          @pick="openVariantDeckPicker">
+          <template #deck="{ seat }">
+            <template v-if="variantSeatBody(seat)">
+              <DeckCover variant="compact" :master-id="variantSeatBody(seat)?.masterId ?? ''"
+                :master-name="byId.get(variantSeatBody(seat)?.masterId ?? '')?.nameZh"
+                :name="variantSeatBody(seat)?.name ?? ''" :catalog="catalog"
+                :cover-card-ids="variantSeatBody(seat)?.representativeCardIds ?? []"
+                :source-card-ids="variantSeatBody(seat)?.cardIds ?? []"/>
+              <span class="variant-deck-name">{{ variantSeatBody(seat)?.name }}</span>
+            </template>
+            <span v-else class="variant-deck-empty">{{ loadingDecks ? '正在读取牌库…' : '尚未选定牌库' }}</span>
+            <span class="variant-deck-status" :class="{ invalid: !!variantSeatBody(seat) && !!variantSeatError(seat) }">
+              {{ loadingDecks || loadError || !canUseSandbox ? '' : (variantSeatBody(seat) ? variantSeatError(seat) || '符合沙盒构筑规则' : '') }}
+            </span>
+          </template>
+        </VariantRoster>
         <div class="sandbox-account">
           <b>测试账号</b><span>{{ platformState.account?.username || '尚未登录' }}</span>
         </div>
-        <label><b>天灾模式</b>
+        <label v-if="!isVariantMode"><b>天灾模式</b>
           <select v-model="disasterMode" :disabled="busy || !canUseSandbox">
             <option value="none">不使用天灾</option>
             <option value="random">随机天灾</option>
@@ -454,6 +752,7 @@ async function startSandbox() {
             <option value="custom">自定天灾（四张始终公开）</option>
           </select>
         </label>
+        <label v-else><b>天灾模式</b><span class="variant-disaster">天灾从5张中选</span></label>
       </div>
       <details class="sandbox-help">
         <summary>沙盒能做什么</summary>
@@ -463,12 +762,12 @@ async function startSandbox() {
           <article><b>可复现记录</b><span>沙盒沿用正式规则。服务器校验每条 GM 指令，并保存对局状态快照。</span></article>
         </div>
       </details>
-      <p v-if="canUseSandbox && !loadError && (requestError || (!creating && !playerDeckError && !opponentDeckError && l12State.notice))" class="notice" role="alert">{{ requestError || l12State.notice }}</p>
+      <p v-if="canUseSandbox && !loadError && (requestError || (!creating && !hasDeckError && l12State.notice))" class="notice" role="alert">{{ requestError || l12State.notice }}</p>
       <footer>
         <router-link to="/me">← 返回我的</router-link>
         <button class="primary" :aria-busy="busy"
-          :disabled="busy || l12State.pendingAction || loadingDecks || !!loadError || !canUseSandbox || !playerDeck || !opponentDeck || !!playerDeckError || !!opponentDeckError"
-          @click="startSandbox">{{ awaitingRoom ? '等待服务器确认…' : creating ? '正在校验双方牌库…' : '建立测试沙盒' }}</button>
+          :disabled="createDisabled"
+          @click="handlePrimaryAction">{{ awaitingRoom ? '等待服务器确认…' : creating ? '正在校验双方牌库…' : '建立测试沙盒' }}</button>
       </footer>
     </section>
     <SavedDeckSelector :open="!!selectorTarget" :mode="selectorTarget || 'sandbox-player'" :guest-decks="guestDecks"
@@ -476,6 +775,13 @@ async function startSandbox() {
       :current-deck-name="selectorCurrentName" :loading="!catalog.length" :disabled="busy || !canUseSandbox"
       :confirming="selectorConfirming" :action-error="selectorError"
       @cancel="cancelDeckSelection" @confirm="confirmDeckSelection"/>
+    <SavedDeckSelector :open="variantSelectorSeat !== null" :with-city="variantSelectorSeat !== null && seatHasCity(variantSelectorSeat)" mode="sandbox-player" :guest-decks="guestDecks"
+      :catalog="catalog" :current-deck-id="variantSelectorCurrent?.id"
+      :current-deck-revision="variantSelectorCurrent?.revision"
+      :current-deck-name="variantSelectorCurrentName" :loading="!catalog.length"
+      :disabled="busy || !canUseSandbox || !isWide"
+      :confirming="variantSelectorConfirming" :action-error="variantSelectorError"
+      @cancel="cancelDeckSelection" @confirm="confirmVariantDeckSelection"/>
   </div>
 </template>
 
@@ -497,6 +803,13 @@ header>span.online{color:#86d8bb}
 header>span.connecting{color:#e9ce90}
 header i{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 .sandbox-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 30px;margin:12px 0}
+.variant-picker-row,.variant-roster-row{grid-column:1/-1}
+.variant-roster-row :deep(.deck-cover){width:100%}
+.variant-deck-name{display:block;min-width:0;color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.variant-deck-empty{color:var(--muted);font-size:13px;line-height:1.4}
+.variant-deck-status{display:block;min-width:0;font-size:12px;line-height:1.45;color:#9fc9bd;overflow-wrap:anywhere}
+.variant-deck-status.invalid{color:#ffb4ad}
+.variant-disaster{color:var(--muted);font-size:14px;line-height:1.5}
 .sandbox-deck{--switch-height:44px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;align-items:center;min-width:0;gap:6px 8px}
 .sandbox-deck>b{min-height:var(--switch-height);display:flex;align-items:center;gap:9px;font-size:17px}
 .sandbox-deck>b::before{content:'';height:15px;width:3px;background:var(--accent)}

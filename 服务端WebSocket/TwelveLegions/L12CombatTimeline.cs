@@ -45,7 +45,7 @@ public sealed partial class L12GameEngine
                 or L12CombatStage.DefenseChoice
                 or L12CombatStage.CombatDamage)
             {
-                if (TryAbortCombatAtSafeBoundary(pending, 1 - pending.AttackerPlayer)) continue;
+                if (TryAbortCombatAtSafeBoundary(pending, DefendingSeat(pending))) continue;
             }
 
             switch (pending.Stage)
@@ -60,7 +60,7 @@ public sealed partial class L12GameEngine
                     if (pending.BlockedByResponse)
                     {
                         pending.Stage = L12CombatStage.AttackerAfterAttack;
-                        AddPlayerCombatEvent("attack-ended", 1 - pending.AttackerPlayer,
+                        AddPlayerCombatEvent("attack-ended", DefendingSeat(pending),
                             "响应效果抵挡本次进攻；已结算的进攻时效果不回退",
                             new(pending.CombatId, "attack-ended", "blocked"));
                         continue;
@@ -76,7 +76,7 @@ public sealed partial class L12GameEngine
                     pending.AttackValue = Math.Max(0, attacker.Troops);
                     pending.Stage = L12CombatStage.DefenseChoice;
                     State.Phase = L12Phase.Defense;
-                    AddEvent("combat-stage", 1 - pending.AttackerPlayer,
+                    AddEvent("combat-stage", DefendingSeat(pending),
                         $"防守方【对方进攻时】响应已全部结算；本次进攻值为 {pending.AttackValue}，请选择抵挡或支援");
                     if (AutoResolveLegionDefenseWithoutSupport()) return;
                     return;
@@ -103,7 +103,7 @@ public sealed partial class L12GameEngine
                     if (!pending.StageEffectsQueued)
                     {
                         pending.StageEffectsQueued = true;
-                        QueueCombatKillTriggers(pending, 1 - pending.AttackerPlayer,
+                        QueueCombatKillTriggers(pending, DefendingSeat(pending),
                             pending.Target.InstanceId, pending.DefeatedAttackerInstanceId);
                         if (!CombatTimelineIsIdle()) return;
                     }
@@ -128,7 +128,7 @@ public sealed partial class L12GameEngine
                     if (!pending.StageEffectsQueued)
                     {
                         pending.StageEffectsQueued = true;
-                        QueueCombatDeathTriggers(1 - pending.AttackerPlayer, pending.DefeatedDefenderInstanceId);
+                        QueueCombatDeathTriggers(DefendingSeat(pending), pending.DefeatedDefenderInstanceId);
                         if (!CombatTimelineIsIdle()) return;
                     }
                     pending.StageEffectsQueued = false;
@@ -137,7 +137,7 @@ public sealed partial class L12GameEngine
 
                 case L12CombatStage.FinalizeDeaths:
                     FinalizeCombatDeath(pending.AttackerPlayer, pending.DefeatedAttackerInstanceId);
-                    FinalizeCombatDeath(1 - pending.AttackerPlayer, pending.DefeatedDefenderInstanceId);
+                    FinalizeCombatDeath(DefendingSeat(pending), pending.DefeatedDefenderInstanceId);
                     pending.Stage = L12CombatStage.AttackerAfterAttack;
                     continue;
 
@@ -199,7 +199,7 @@ public sealed partial class L12GameEngine
         };
         item.Data["combatTiming"] = "defender-attack";
         State.EffectStack.Add(item);
-        AddEvent("combat-stage", 1 - pending.AttackerPlayer, "防守方取得【对方进攻时】响应时点", attacker);
+        AddEvent("combat-stage", DefendingSeat(pending), "防守方取得【对方进攻时】响应时点", attacker);
         BeginStackItem(item);
     }
 
@@ -208,7 +208,7 @@ public sealed partial class L12GameEngine
     {
         if (pending.StarterDefenderMasterTimingOffered || pending.Target.Type != "legion") return false;
         pending.StarterDefenderMasterTimingOffered = true;
-        var defender = State.Players[1 - pending.AttackerPlayer];
+        var defender = State.Players[DefendingSeat(pending)];
         var target = FindOnField(defender, pending.Target.InstanceId, out _, out _);
         var candidate = target is null ? null : BuildStarterKagutsuchiCandidate(defender.PlayerIndex, target);
         if (candidate is null) return false;
@@ -224,7 +224,7 @@ public sealed partial class L12GameEngine
         if (!ReferenceEquals(State.PendingDefense, pending)) return false;
         var attacker = CombatAttacker(State.Players[pending.AttackerPlayer], pending.AttackerInstanceId);
         var targetExists = pending.Target.Type == "master"
-            || FindOnField(State.Players[1 - pending.AttackerPlayer], pending.Target.InstanceId, out _, out _) is not null;
+            || FindOnField(State.Players[DefendingSeat(pending)], pending.Target.InstanceId, out _, out _) is not null;
         if (attacker is not null && targetExists) return false;
 
         RevertPendingCombatTroopsModifiers(pending, attacker);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sideOf, opposingSeat } from '../variantAccess'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { expandedPromptDrawer, promptDockPrototypeEnabled, promptDrawerRect, resolvePromptDock } from './promptDockAdmission'
 import { useMobileBattleDock } from './mobileBattleDock'
@@ -69,7 +70,7 @@ const sandboxActorIndex = computed(() => {
   if (props.game.phase === 'Mulligan')
     return props.game.players.find(player => !player.mulliganDone)?.playerIndex ?? props.game.activePlayer
   if (props.game.phase === 'Defense' && props.game.pendingDefense)
-    return 1 - props.game.pendingDefense.attackerPlayer
+    return opposingSeat(props.game, props.game.pendingDefense.attackerPlayer)
   return props.game.activePlayer
 })
 const me = computed(() => props.game.players[sandboxActorIndex.value] ?? props.game.players[props.game.you] ?? props.game.players[0])
@@ -84,7 +85,7 @@ function openingPlayerIdentity(player: GameState['players'][number]) {
 }
 const isMulliganPhase = computed(() => props.game.phase === 'Mulligan')
 const isMulligan = computed(() => !props.readOnly && isMulliganPhase.value && !me.value.mulliganDone)
-const waitingDefense = computed(() => !l12State.gmEnabled && !props.suppressDefenseWait && props.game.phase === 'Defense' && props.game.pendingDefense?.attackerPlayer === props.game.you)
+const waitingDefense = computed(() => !l12State.gmEnabled && !props.suppressDefenseWait && props.game.phase === 'Defense' && props.game.pendingDefense != null && sideOf(props.game, props.game.pendingDefense.attackerPlayer) === sideOf(props.game, props.game.you))
 const displayKind = computed(() => prompt.value?.kind ?? waitingPrompt.value?.kind
   ?? (waitingDefense.value ? 'defense-wait' : isMulliganPhase.value ? 'mulligan' : props.game.phase === 'Initiative' ? 'initiative' : ''))
 const isDisasterPreparation = computed(() => props.game.phase === 'DisasterPreparation')
