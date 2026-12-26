@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 const target = process.argv[2] || 'http://127.0.0.1:5237/__l12_battle_preview__'
-const output = path.resolve('artifacts/stage2c-defense-information')
+const output = path.resolve(process.env.L12_DEFENSE_OUT || 'artifacts/stage2c-defense-information')
 fs.mkdirSync(output, { recursive: true })
 const viewports = [
   { width: 1280, height: 720, mobile: false },
@@ -63,6 +63,8 @@ try {
   page.setDefaultTimeout(10000)
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
+    if (url.host === '127.0.0.1:8080' && url.pathname === '/api/alternate-arts')
+      return route.fulfill({ json: [] })
     if (url.host === '127.0.0.1:8080' && url.pathname === '/api/ranked/broadcasts/settings')
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
     return ['127.0.0.1', 'localhost'].includes(url.hostname) ? route.continue() : route.abort()
@@ -80,20 +82,30 @@ try {
     const summary = panel.locator('.defense-explanation')
     await summary.waitFor({ state: 'visible' })
     const actor = panel.locator('.action-actor-badge')
-    assert.equal(await actor.innerText(), '你在防守')
-    assert.ok(await actor.isVisible())
-    const actorBox = await actor.boundingBox(), summaryBox = await summary.boundingBox()
-    // Portrait devices render the landscape board rotated clockwise by 90 degrees.
-    const follows = viewport.mobile && viewport.height > viewport.width
-      ? summaryBox.x + summaryBox.width <= actorBox.x + 1
-      : actorBox.y + actorBox.height <= summaryBox.y + 1
-    assert.ok(follows, 'defense summary must follow the actor row')
     const initial = await summary.innerText()
-    assert.match(initial, /^进攻值\d+ \/ 已选0张，兵力\d+$/)
+    const readTroops = async () => kind === 'defense'
+      ? Number(await summary.locator('span b').last().innerText())
+      : Number((await summary.innerText()).split('兵力')[1])
+    const before = await readTroops()
+    if (kind === 'defense') {
+      assert.match(initial,/选择抵挡手牌[\s\S]*进攻值[\s\S]*抵挡兵力[\s\S]*已选 0 张/)
+      assert.equal(before,0)
+      assert(await panel.getByRole('button',{name:'确认抵挡'}).isDisabled())
+      if (!viewport.mobile) assert.match(await actor.innerText(),/进攻主宰/)
+    } else {
+      assert.equal(await actor.innerText(), '你在防守')
+      // In the compact dock the versus header replaces the repeated actor badge.
+      const context = viewport.mobile ? page.locator('.combat-versus') : actor
+      assert.ok(await context.isVisible())
+      const actorBox = await context.boundingBox(), summaryBox = await summary.boundingBox()
+      const follows = viewport.mobile && viewport.height > viewport.width
+        ? summaryBox.x + summaryBox.width <= actorBox.x + 1
+        : actorBox.y + actorBox.height <= summaryBox.y + 1
+      assert.ok(follows, 'support summary must follow the actor row')
+      assert.match(initial, /^进攻值\d+ \/ 已选0张，兵力\d+$/)
+      assert.ok(before > 0)
+    }
     assert.equal(await panel.locator('.defense-extra-cost').count(), 0)
-    const before = Number(initial.split('兵力')[1])
-    if (kind === 'defense') assert.equal(before, 0)
-    else assert.ok(before > 0)
     const geometry = await page.evaluate(() => {
       const selector = document.querySelector('.combat-resolution-panel')
       const rect = selector.getBoundingClientRect()
@@ -127,8 +139,8 @@ try {
       await page.locator('.defense-dock-restore').click()
       assert.equal(await summary.innerText(), selected)
     }
-    assert.match(selected, /^进攻值\d+ \/ 已选1张，兵力\d+$/)
-    assert.ok(Number(selected.split('兵力')[1]) > before)
+    assert.match(selected, kind === 'defense' ? /已选 1 张/ : /^进攻值\d+ \/ 已选1张，兵力\d+$/)
+    assert.ok(await readTroops() > before)
     await visibleDecisionButtons(panel, decision, `${viewport.width}x${viewport.height} ${kind} before decline`)
     await panel.getByRole('button', { name: `不${decision}` }).click()
     const command = await page.evaluate(() => window.__sentCommands.at(-1)?.command)
@@ -141,7 +153,7 @@ try {
     await page.goto(`${target}?field=full&hand=6&${kind}=1&easy-defense=1&richard-tax=1`, { waitUntil: 'domcontentloaded' })
     await page.locator('.combat-resolution-panel').waitFor()
     assert.equal(await page.locator('.combat-resolution-panel .defense-extra-cost').innerText(), '另弃1张手牌')
-    assert.match(await page.locator('.combat-resolution-panel .defense-explanation').innerText(), /^进攻值1000 /)
+    assert.match(await page.locator('.combat-resolution-panel .defense-explanation').innerText(), /进攻值\s*1000/)
     const chosen = kind === 'defense'
       ? await page.locator('.l12-hand[data-player-index="0"] .hand-card-wrap').first().getAttribute('data-flip-id')
       : 'fixture-support-back-row'
@@ -150,6 +162,56 @@ try {
     await page.locator('.combat-resolution-panel .primary').click()
     const command = await page.evaluate(() => window.__sentCommands.at(-1)?.command)
     assert.deepEqual(command.cardInstanceIds, [chosen], `${kind} confirm must submit the chosen instance`)
+  }
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    await page.goto(target + '?' + (viewport.mobile ? 'mobile=1&canvas=1&' : '') + 'hand=6&field=full&defense=1&richard-tax=1')
+    const panel = page.locator('.combat-resolution-panel.master-defense')
+    await panel.waitFor()
+    const ids = await page.evaluate(() => {
+      const game = window.__l12State.game
+      const hand = game.players[0].hand
+      game.pendingDefense.attackValue = 5000
+      game.players[1].field[0][0].tapped = true
+      hand[0].troops = 3000
+      hand[1].troops = 2000
+      hand[2].cardType = 'tactic'
+      return hand.map(c => c.instanceId)
+    })
+    const cards = page.locator('.l12-hand[data-player-index="0"] .hand-card-wrap')
+    const confirm = panel.getByRole('button',{ name:'确认抵挡' })
+    const tally = panel.locator('.guard-tally')
+    await cards.nth(2).click()
+    assert.match(await tally.innerText(),/已选 0 张/)
+    await cards.first().click()
+    assert.match(await tally.innerText(),/还差 2000/)
+    assert(await confirm.isDisabled())
+    await cards.nth(1).click()
+    assert.equal(await cards.locator('.hand-check').count(),2)
+    assert.equal(await tally.locator('span b').last().innerText(),'5000')
+    assert(await confirm.isEnabled())
+    assert.equal(await panel.locator('.defense-extra-cost').innerText(),'另弃1张手牌')
+    await visibleDecisionButtons(panel,'抵挡','multi with tax')
+    await page.locator(viewport.mobile ? '.combat-decision-minimize' : '.defense-dock-fold').click()
+    await page.evaluate(() => {
+      const game = window.__l12State.game
+      game.pendingDefense = {...game.pendingDefense}
+      game.revision++
+    })
+    const restore = page.locator(viewport.mobile ? '.combat-decision-restore' : '.defense-dock-restore')
+    assert.match(await restore.innerText(),/2 张/)
+    await visibleHitbox(restore,'folded defense')
+    await restore.click()
+    assert.match(await tally.innerText(),/已选 2 张/)
+    await cards.nth(1).click()
+    assert(await confirm.isDisabled())
+    await cards.nth(1).click()
+    assert.equal(await page.evaluate(() => window.__sentCommands?.length ?? 0),0)
+    await confirm.click()
+    const command = await page.evaluate(() => window.__sentCommands.at(-1)?.command)
+    assert.equal(command.type,'resolveDefense')
+    assert.deepEqual(command.cardInstanceIds,ids.slice(0,2))
+    results.push({viewport:viewport.width+'x'+viewport.height,kind:'multi'})
   }
   for (const observer of ['spectator', 'referee']) {
     await page.goto(`${target}?field=full&hand=6&defense=1&${observer}=1`, { waitUntil: 'domcontentloaded' })

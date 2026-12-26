@@ -7,7 +7,7 @@ import { mulliganCopy } from './promptPlayerCopy'
 
 const props = defineProps<{
   game: GameState; me: PlayerView; mode: 'play' | 'attack' | 'move' | 'freeMove' | 'cavalryMove'; selectedId: string | null;
-  mulliganCount: number; defenseIds: string[]; defenseTargetType: string | null;
+  attackerName?: string; mulliganCount: number; defenseIds: string[]; defenseTargetType: string | null;
   supportIds: string[]; canSupport: boolean; supportReady: boolean; busy?: boolean
 }>()
 const emit = defineEmits<{
@@ -42,10 +42,10 @@ const blockReady = computed(() => selectedBlockers.value.length > 0 && (attackVa
       <p v-if="(game.prompts?.[0]?.playerIndex ?? game.waitingPrompt?.playerIndex) === me.playerIndex" class="waiting">请完成当前选择…</p>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'master'">
-      <small class="action-actor-badge self">你在防守</small>
+      <small class="action-actor-badge self">{{ attackerName || '对方' }} <span>进攻主宰</span></small>
       <DefenseDecisionExplanation :game="game" :me="me" :defense-ids="defenseIds" :support-ids="supportIds" :defense-target-type="defenseTargetType" />
-      <button class="primary" data-tutorial-action="confirm-defense" :disabled="!blockReady || busy" @click="emit('command', 'resolveDefense')">确认抵挡</button>
       <button class="danger" data-tutorial-action="decline-defense" :disabled="busy" @click="emit('command', 'resolveDefense', { cardInstanceIds: [] })">不抵挡</button>
+      <button class="primary" data-tutorial-action="confirm-defense" :disabled="!blockReady || busy" @click="emit('command', 'resolveDefense')">确认抵挡</button>
     </template>
     <template v-else-if="game.phase === 'Defense' && game.pendingDefense?.stage === 'DefenseChoice' && me.playerIndex === 1 - game.pendingDefense.attackerPlayer && defenseTargetType === 'legion'">
       <small class="action-actor-badge self">你在防守</small>

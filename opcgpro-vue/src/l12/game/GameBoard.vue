@@ -844,6 +844,10 @@ function resetTargets() {
 const defenseDock = ref(false)
 const defenseChoice = computed(() => !hasBlockingPrompt.value && props.game.phase === 'Defense' && props.game.pendingDefense?.stage === 'DefenseChoice'
   && isControlledPlayer(1 - props.game.pendingDefense.attackerPlayer) && !props.readOnly)
+const masterDefense = computed(() => defenseChoice.value && defenseTargetType.value === 'master')
+function blockerBadge(playerIndex: number) {
+  return masterDefense.value && isControlledPlayer(playerIndex) ? '✓' : undefined
+}
 function measureRecordDock() {
   const host = recordPanel.value
   const rect = allowRecordDock && !mobileLandscapeViewport.value && (resourceSelectionPrompt.value || defenseChoice.value || fieldDecision.value || handPrompt.value)
@@ -1112,7 +1116,8 @@ const autoInspectorFaceSuppressed = computed(() => {
 })
 const inspectorProvenance = computed(() => focusCard.value ? 'explicit' : promptAutoFocusCard.value ? 'prompt-auto' : 'none')
 watch(activeBoardPromptId, () => { boardControlMinimized.value = false; inlinePromptInfoOpen.value = false })
-watch(() => [props.game.phase, props.game.pendingDefense?.stage, props.game.turnSerial], () => {
+watch([() => props.game.phase, () => props.game.pendingDefense?.stage, () => props.game.turnSerial,
+  () => props.game.pendingDefense?.combatId, () => props.game.pendingDefense?.attackerInstanceId], () => {
   combatDecisionMinimized.value = false
   if (props.game.pendingDefense) playArmed.value = false
 })
@@ -1637,6 +1642,16 @@ const combat = computed(() => {
     targetUnit: target ? '兵力' : '血量',
   }
 })
+// Keep a defender's selection across clock snapshots, but never carry it to another attack.
+watch([masterDefense, () => props.game.pendingDefense?.combatId, () => props.game.pendingDefense?.attackerInstanceId], () => {
+  defenseIds.value = []
+  if (masterDefense.value && combat.value && !combat.value.attacker.hidden)
+    focusCard.value = combat.value.attacker
+}, { immediate:true })
+watch(() => me.value.hand, hand => {
+  if (masterDefense.value && defenseIds.value.length)
+    defenseIds.value = defenseIds.value.filter(id => hand?.some(card => card.instanceId === id && card.cardType === 'legion'))
+})
 const combatStageLabel = computed(() => {
   const stage = props.game.pendingDefense?.stage
   if (stage === 'AttackerAttackTiming') return '进攻宣告'
@@ -2094,7 +2109,11 @@ function selectHand(card: Card) {
   focusCard.value = card
   if (hasBlockingPrompt.value) return
   if (props.game.phase === 'Mulligan') return toggle(mulliganIds.value, card.instanceId)
-  if (props.game.phase === 'Defense' && defenseTargetType.value === 'master') return toggle(defenseIds.value, card.instanceId)
+  if (props.game.phase === 'Defense' && defenseTargetType.value === 'master') {
+    if (masterDefense.value && !decisionLocked.value && handPlayableIds.value.includes(card.instanceId))
+      toggle(defenseIds.value, card.instanceId)
+    return
+  }
   selectedId.value = selectedId.value === card.instanceId ? null : card.instanceId
   mode.value = 'play'
   playArmed.value = !mobileLandscapeViewport.value && selectedId.value === card.instanceId && (card.cardType === 'legion' || isCounter(card)) && playableIds.value.includes(card.instanceId)
@@ -2421,7 +2440,7 @@ function statusTexts(card: Card) {
         <main class="board-center" :class="{ 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
-            :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : undefined"
+            :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : blockerBadge(viewEnemy.playerIndex)"
             :playable-ids="playableHandIdsFor(viewEnemy.playerIndex)" :dim-unplayable="isControlledPlayer(viewEnemy.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
             :revision="game.revision" :placement-id="isControlledPlayer(viewEnemy.playerIndex) ? mobilePlacementId : undefined"
@@ -2489,6 +2508,7 @@ function statusTexts(card: Card) {
               :key="[targetSource.instanceId, lastTarget.id, game.revision].join(':')"
               :source="targetSource.instanceId" :target="lastTarget.id" />
             <AttackConnectionPresentationLayer :pending-defense="game.pendingDefense" :events="game.recentEvents ?? []" :players="game.players"
+              :master-defense="masterDefense" :board-scale="scale"
               :match-id="game.matchId" :revision="game.revision" :viewer-player-index="game.you"
               :synchronizing="synchronizingAuthoritySnapshot" :paused="modalPresentationPaused" />
             <TroopsDeltaFloats :events="game.recentEvents ?? []" :match-id="game.matchId" :paused="modalPresentationPaused" />
@@ -2537,7 +2557,10 @@ function statusTexts(card: Card) {
               <span>请选择进攻对象</span><button type="button" @click="cancelLocalAttackSelection">取消</button>
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><div v-if="combat && !activeBoardPromptId && !game.prompts?.length" class="combat-presentation" :class="{ 'combat-presentation--passive': game.pendingDefense?.stage !== 'DefenseChoice' }">
-              <div class="combat-versus">
+              <div v-if="masterDefense && mobileLandscapeViewport && !combatDecisionMinimized" class="master-versus">
+                <b>{{ combat.attacker.name }}</b><span>进攻主宰</span>
+              </div>
+              <div v-else-if="!masterDefense || (!mobileLandscapeViewport && !defenseDock)" class="combat-versus">
                 <small v-if="mobileLandscapeViewport" class="combat-stage-label">{{ combatStageLabel }}</small>
                 <span :class="combat.attackerOwner.playerIndex === game.you ? 'mine' : 'opponent'">{{ combat.attackerOwner.playerIndex === game.you ? '我方' : '对方' }} · {{ combat.attacker.name }}</span>
                 <b>{{ combat.attackValue }}<small>{{ combat.attackUnit }}</small></b>
@@ -2550,11 +2573,11 @@ function statusTexts(card: Card) {
               <BattleDockPortal lane="primary">
                 <Teleport :to="recordPanel || 'body'" :disabled="!defenseDock">
                   <button v-if="defenseDock && combatDecisionMinimized" type="button" class="defense-dock-restore"
-                    @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}</button>
+                    @click="combatDecisionMinimized = false">恢复{{ defenseTargetType === 'master' ? '抵挡' : '支援' }}<template v-if="masterDefense"> · 已选 {{ defenseIds.length }} 张</template></button>
                   <div v-if="defenseChoice && !combatDecisionMinimized"
-                    class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock }">
-                    <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">−</button>
-                    <GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
+                    class="combat-resolution-panel" :class="{ 'defense-docked': defenseDock, 'master-defense': masterDefense }">
+                    <button v-if="defenseDock" class="defense-dock-fold" type="button" aria-label="最小化支援或抵挡选择" @click="combatDecisionMinimized = true">{{ masterDefense ? '最小化' : '−' }}</button>
+                    <GameActions :attacker-name="combat.attacker.name" :game="game" :me="me" :mode="mode" :selected-id="selectedId"
                       :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
                       :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" />
                   </div>
@@ -2562,7 +2585,7 @@ function statusTexts(card: Card) {
               </BattleDockPortal>
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && combat && defenseChoice && combatDecisionMinimized"
-              class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false">恢复支援/抵挡</button></BattleDockPortal>
+              class="combat-decision-restore" type="button" @click="combatDecisionMinimized = false"><template v-if="masterDefense">恢复抵挡 · {{ defenseIds.length }} 张</template><template v-else>恢复支援/抵挡</template></button></BattleDockPortal>
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="game.activePlayer === viewMe.playerIndex && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
@@ -2602,7 +2625,7 @@ function statusTexts(card: Card) {
             @restore-card="focusHandTile" @select="selectExpandedCard" @inspect="handInspection = $event.instanceId; mobileInspectorOpen = true" />
           <HandArea :short-cards="shortCards" v-if="spectatorLiveView && !showBothHands" class="spectator-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" hidden :count="viewMe.handCount || 0" :player-index="viewMe.playerIndex" />
           <HandArea :short-cards="shortCards" v-else :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewMe.playerIndex }" :cards="viewMe.hand" :hand-thumbnail="handThumbnail" :player-index="viewMe.playerIndex" :selected-ids="selectedHandIdsFor(viewMe.playerIndex)"
-            :selection-badge="handPrompt?.playerIndex === viewMe.playerIndex ? (handTask?.discard ? '弃置' : '已选') : undefined"
+            :selection-badge="handPrompt?.playerIndex === viewMe.playerIndex ? (handTask?.discard ? '弃置' : '已选') : blockerBadge(viewMe.playerIndex)"
             :playable-ids="playableHandIdsFor(viewMe.playerIndex)" :dim-unplayable="isControlledPlayer(viewMe.playerIndex) && game.phase !== 'Mulligan'"
             :show-play-action="!readOnly && !hasBlockingPrompt && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy" :confirm-all-playable="mobileLandscapeViewport" :mobile-layout="mobileLandscapeViewport"
             :revision="game.revision" :placement-id="isControlledPlayer(viewMe.playerIndex) ? mobilePlacementId : undefined"
@@ -2961,6 +2984,20 @@ function statusTexts(card: Card) {
   position:absolute;inset:auto 0 0;z-index:20;width:100%;box-sizing:border-box;transform:none;
   border:1px solid #579899;background:#0b1214;color:#ecf7f7;pointer-events:auto
 }
+.record-log .master-defense.defense-docked {
+  position:relative;flex:none;padding:12px;max-height:100%;overflow:auto;
+  background:linear-gradient(120deg,#15282e,#0a171b);border-top:2px solid #72d4d4;box-shadow:none
+}
+.record-log .master-defense .defense-dock-fold {
+  top:6px;right:6px;width:auto;height:32px;font-size:var(--l12-board-copy,13px);
+  border:none;background:none;color:#aed3d4;padding:0 .35em
+}
+.record-log .master-defense :deep(.l12-actions > .action-actor-badge) {
+  display:block;padding-right:3.7em;max-width:100%;font-size:var(--l12-board-copy,13px);box-sizing:border-box;text-wrap:balance;overflow-wrap:anywhere;line-height:1.4;color:#81dcd8
+}
+.record-log .master-defense :deep(.l12-actions .primary) {background:#78d6d5!important;border-color:#85ded9!important;color:#07181c!important}
+.record-log .master-defense :deep(.l12-actions .primary:disabled) {opacity:.46}
+.record-log .master-defense :deep(.l12-actions .danger) {background:#102024!important;border:1px solid #637577!important;color:#f4ede2!important}
 .defense-docked .defense-dock-fold{position:absolute;top:5px;right:6px;z-index:1;width:36px;height:32px;padding:0}
 .defense-docked :deep(.l12-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .defense-docked :deep(.l12-actions>.action-actor-badge){grid-column:1/-1;min-height:20px;justify-self:start}

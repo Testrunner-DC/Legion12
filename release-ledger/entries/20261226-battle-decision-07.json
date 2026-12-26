@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20261226-battle-decision-07",
+  "date": "2026-12-26",
+  "audience": "players",
+  "title": "主宰抵挡与兵力对比",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "主宰受到进攻时，可以直接点选手牌中的军团。侧栏会显示进攻值、抵挡兵力和还差多少兵力。最小化查看战场时，会保留已选手牌。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/GameActions.vue",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/AttackConnectionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/DefenseDecisionExplanation.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css"
+      ]
+    }
+  ]
+}

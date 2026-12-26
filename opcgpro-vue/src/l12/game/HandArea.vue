@@ -130,7 +130,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
             @click.stop="gesture.allowPlay($event) && emit('play', card)">打出</button>
         </div>
       </BattleDockPortal>
-      <span v-if="selectionBadge && selectedIds?.includes(card.instanceId)" class="hand-choice">{{ selectionBadge }}</span>
+      <span v-if="selectionBadge && selectedIds?.includes(card.instanceId)" class="hand-choice" :class="{ 'hand-check': selectionBadge === '✓' }">{{ selectionBadge }}</span>
       <CardTile :card="card" :short="shortCards" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
         @select="emit('select', card)" @mouseenter="emit('focus', card)" />
     </div>
@@ -156,6 +156,11 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 }
 .l12-hand:not(.mobile-layout) .choosing.selected:has(+ .choosing.selected)::after {
   left:30%;right:auto;transform:translate(-50%,-15%);
+}
+.l12-hand:not(.mobile-layout) .hand-check {display:none}
+.l12-hand.mobile-layout .hand-check {
+  top:0;left:auto;right:0;transform:none;display:grid;place-items:center;
+  border-radius:50%;background:#ffda83;color:#261905;width:16px;height:16px;padding:0
 }
 .hand-choice {
   position:absolute;z-index:15;top:50%;left:50%;transform:translate(-50%,-50%);

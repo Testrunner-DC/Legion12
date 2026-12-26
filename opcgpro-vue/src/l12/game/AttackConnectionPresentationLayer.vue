@@ -11,6 +11,8 @@ import {
 } from './attackConnectionPresentation'
 
 const props = withDefaults(defineProps<{
+  boardScale?: number
+  masterDefense?: boolean
   pendingDefense?: GameState['pendingDefense']
   players?: GameState['players']
   events: ActionEvent[]
@@ -141,6 +143,8 @@ function refreshGeometry() {
   measure(presentation.value.key, false)
 }
 
+// The layout can settle one frame after the viewport changes. Re-anchor without replaying the declaration.
+watch(() => props.boardScale, refreshGeometry, { flush: 'post' })
 watch(() => [
   props.matchId,
   props.revision,
@@ -169,18 +173,18 @@ onBeforeUnmount(() => {
 <template>
   <Teleport :to="landscapeTeleportTarget()">
     <svg v-if="presentation" :key="presentation.key" class="attack-connection-layer"
-      :class="{ 'is-intro': presentation.intro, 'is-resolving': presentation.resolving, 'is-paused': paused }"
+      :class="{ 'master-defense': masterDefense, 'is-intro': presentation.intro, 'is-resolving': presentation.resolving, 'is-paused': paused }"
       data-ui-contract="authoritative-attack-connection" :data-attack-presentation-key="presentation.key"
       aria-hidden="true">
       <defs>
         <linearGradient :id="gradientId" gradientUnits="userSpaceOnUse"
           :x1="presentation.startX" :y1="presentation.startY" :x2="presentation.endX" :y2="presentation.endY">
           <stop offset="0" :stop-color="presentation.sourceColor" />
-          <stop offset=".58" stop-color="#f9e9bb" />
-          <stop offset="1" stop-color="#f2bd68" />
+          <stop offset=".58" :stop-color="masterDefense ? '#ff9384' : '#f9e9bb'" />
+          <stop offset="1" :stop-color="masterDefense ? '#ff7068' : '#f2bd68'" />
         </linearGradient>
         <marker :id="markerId" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="4" markerHeight="4" orient="auto">
-          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" fill="#f2bd68" />
+          <path d="M 0 0 L 8 4 L 0 8 L 2.6 4 z" :fill="masterDefense ? '#ff7068' : '#f2bd68'" />
         </marker>
         <mask :id="occlusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0"
           :width="presentation.canvasWidth" :height="presentation.canvasHeight">
@@ -208,6 +212,7 @@ onBeforeUnmount(() => {
 .attack-connection-layer{position:fixed;z-index:700;inset:0;width:var(--l12-viewport-width,100vw);height:var(--l12-viewport-height,100vh);overflow:visible;pointer-events:none!important;opacity:1;transition:opacity .18s ease}
 .attack-connection-core,.attack-connection-glow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;vector-effect:non-scaling-stroke}
 .attack-connection-core{stroke-width:4;opacity:.4}
+.attack-connection-layer.master-defense .attack-connection-core{opacity:.9;stroke-width:3.5}
 .attack-connection-glow{stroke-width:12;opacity:.07;filter:blur(2px)}
 .attack-connection-source{fill:#0b171bea;stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 3px currentColor);transform-box:fill-box;transform-origin:center}
 .attack-connection-target{fill:#f3c772;filter:drop-shadow(0 0 3px #f3bc6180);transform-box:fill-box;transform-origin:center}
