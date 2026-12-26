@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { masterBackdrop } from '@/l12/masterBackdrop'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { publicTournamentApi, platformState, type PublicTournamentDetail, type AwardList } from '../platform'
@@ -56,9 +57,9 @@ async function copy(list?: AwardList, rank = 0) {
 </script>
 <template>
   <section v-if="report" class="report" aria-label="赛事战报">
-    <header><h3>赛事战报</h3><button type="button" @click="copy()">复制战报与链接</button></header>
+    <header><div><small>TOURNAMENT REPORT</small><h3>赛事战报</h3></div><button type="button" @click="copy()">复制战报与链接</button></header>
     <div v-if="report.places.length" class="places">
-      <article v-for="p in report.places" :key="p.rank">
+      <article v-for="p in report.places" :key="p.rank" :style="{ '--art': masterBackdrop(p.list?.masterId) }">
         <b>{{ p.label }}</b><strong>{{ p.name }}</strong>
         <details v-if="p.list"><summary>{{ name(p.list.masterId) }} · 获奖牌库</summary>
           <p>主牌 {{ p.list.cardIds.length }} 张　{{ group(p.list.cardIds) }}</p>

@@ -47,3 +47,10 @@ export function summary(data: PublicTournamentDetail) {
   const cut = usage.reduce((n, x) => n + x.advanced, 0)
   return { players: people.length, played, published, cut }
 }
+
+// Pick a decorative scene by public event code only. Participant decks never seed it.
+export function eventScene(code: string) {
+  let scene = 0
+  for (const char of code || '') scene = (scene * 31 + char.charCodeAt(0)) % 6
+  return scene
+}

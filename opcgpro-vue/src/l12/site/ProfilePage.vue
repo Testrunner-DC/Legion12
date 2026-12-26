@@ -122,10 +122,15 @@ const profileSections = reactive({
   masterRecords: sessionStorage.getItem('l12-profile-master-records') === 'open',
   sessions: sessionStorage.getItem('l12-profile-sessions') === 'open',
 })
+const sessionsVisible = computed(() => !platformState.account?.mustChangePassword && profileSections.sessions)
+const orderedSessions = computed(() => [...sessions.value].sort((a, b) => Number(b.current) - Number(a.current)))
+const currentSession = computed(() => sessions.value.find(item => item.current))
+const sessionTime = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
 function updateProfileViewport() { compactProfile.value = window.matchMedia('(max-width:700px)').matches }
 function rememberProfileSection(key: keyof typeof profileSections, event: Event) {
-  if (!compactProfile.value) return
+  if (key === 'masterRecords' && !compactProfile.value) return
   profileSections[key] = (event.currentTarget as HTMLDetailsElement).open
+  if (!compactProfile.value) return
   sessionStorage.setItem(`l12-profile-${key === 'masterRecords' ? 'master-records' : 'sessions'}`, profileSections[key] ? 'open' : 'closed')
 }
 
@@ -361,13 +366,14 @@ const rankedWinRate = computed(() => {
 </script>
 
 <template>
-  <div class="profile-page ui-state-scope" :data-guest="!platformState.account" :data-records="platformState.account && section !== 'security' ? section : undefined">
-    <header><small>PROFILE</small><h1>{{ platformState.account ? '我的' : '账号与安全' }}</h1></header>
+  <div class="profile-page ui-state-scope" :data-guest="!platformState.account" :data-security="platformState.account && section === 'security' ? '' : undefined" :data-records="platformState.account && section !== 'security' ? section : undefined">
+    <header v-if="platformState.account"><small>PROFILE</small><h1>我的</h1></header>
     <nav v-if="platformState.account" class="profile-section-nav" aria-label="个人中心分区"><UiButton v-for="item in profileNavigation" :key="item.id" :selected="section === item.id" :aria-current="section === item.id ? 'page' : undefined" @click="switchProfileSection(item.id)">{{ item.label }}</UiButton></nav>
     <p v-if="sectionLoading" role="status" class="l12-waiting">正在加载当前分区…</p>
     <UiNotice v-if="sectionError" kind="error">{{ sectionError }}<template #action><UiButton @click="loadAccountData">重试</UiButton></template></UiNotice>
     <section v-if="platformState.account" class="identity">
-      <div class="avatar">{{ (platformState.account?.username || '游').slice(0,1) }}</div>
+      <div v-if="section === 'security'" class="security-crest"><img src="/favicon.png" alt="十二军团"/></div>
+      <div v-else class="avatar">{{ (platformState.account?.username || '游').slice(0,1) }}</div>
       <div class="identity-copy"><small>当前玩家</small><h2>{{ platformState.account?.username || '游客' }}</h2><span>{{ platformState.account.role === 'admin' ? '管理员' : '玩家' }} · {{ l12State.status === 'online' ? '服务器在线' : '尚未连接对战服务' }}</span></div>
       <div v-if="ranked || playerStatistics" class="record-chip"><b>{{ ranked?.profile.placed ? ranked.profile.tier : overallGames }}</b><span>{{ ranked?.profile.placed ? `七曜值 ${ranked.profile.sevenValue.toLocaleString()}` : `${statisticsRangeLabel}对局` }}</span></div>
       <div class="player-actions">
@@ -422,37 +428,118 @@ const rankedWinRate = computed(() => {
         </div>
       </details>
     </section>
-    <details v-if="!platformState.account || section === 'security'" class="panel account-panel" open>
-      <summary v-show="platformState.account"><span><b>账号与安全</b><small>{{ platformState.account?.username }}</small></span><i>展开 / 收起</i></summary>
-      <template v-if="!platformState.account">
-        <div class="auth-tabs"><UiButton :disabled="authBusy" :selected="authMode === 'login'" :class="{ active: authMode === 'login' }" @click="selectAuthMode('login')">登录</UiButton><UiButton :disabled="authBusy" :selected="authMode === 'register'" :class="{ active: authMode === 'register' }" @click="selectAuthMode('register')">注册</UiButton></div>
-        <form class="account-form auth-form" :aria-busy="authBusy" @submit.prevent="submitAuth">
-          <label>用户名<input v-model="auth.username" autocomplete="username" required :disabled="authBusy"/></label>
-          <label>密码<input v-model="auth.password" type="password" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" required :disabled="authBusy"/></label>
-          <UiButton class="primary" tone="primary" type="submit" :busy="authBusy" :disabled="authBusy || !auth.username.trim() || !auth.password">{{ authSubmitLabel }}</UiButton>
-          <template v-if="authMode === 'register'">
-            <small class="form-support">用户名长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
+    <section v-if="!platformState.account" class="account-entry" :class="{ registering: authMode === 'register' }">
+      <div class="account-poster">
+        <div class="account-crest"><img src="/favicon.png" alt=""/><div>十二军团<small>TWELVE LEGIONS</small></div></div>
+        <div class="account-insignia"><span aria-hidden="true">✦</span>{{ authMode === 'register' ? '奥林匹斯　/　阿尔忒弥斯' : '天廷　/　杨戬' }}</div>
+      </div>
+      <div class="account-access">
+        <div class="entry-fields">
+          <div><small>ACCOUNT &amp; SECURITY</small><h1>账号与安全</h1></div>
+          <div class="auth-tabs">
+            <UiButton :disabled="authBusy" :selected="authMode === 'login'" :class="{ active: authMode === 'login' }" @click="selectAuthMode('login')">登录</UiButton>
+            <UiButton :disabled="authBusy" :selected="authMode === 'register'" :class="{ active: authMode === 'register' }" @click="selectAuthMode('register')">注册</UiButton>
+          </div>
+          <form class="account-form auth-form" :aria-busy="authBusy" @submit.prevent="submitAuth">
+            <label>用户名<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10M3 21c.5-9 17.5-9 18 0"/></svg><input v-model="auth.username" :placeholder="authMode === 'register' ? '2–11 个可见字符' : '请输入用户名'" autocomplete="username" required :disabled="authBusy"/></span></label>
+            <label>密码<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v11H4zM7 10V7a5 5 0 0110 0v3M12 14v3"/></svg><input v-model="auth.password" type="password" placeholder="请输入密码" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" required :disabled="authBusy"/></span></label>
+            <template v-if="authMode === 'register'">
+              <small class="form-support">用户名长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
+            </template>
+            <UiButton class="primary auth-submit" tone="primary" type="submit" :busy="authBusy" :disabled="authBusy || !auth.username.trim() || !auth.password">{{ authSubmitLabel }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></UiButton>
+            <router-link v-if="tutorialPreview && !authBusy" class="preview-return" replace :to="tutorialPreview">取消登录，返回教学预览</router-link>
+            <UiNotice v-if="authNotice" class="auth-notice" kind="error" role="alert" aria-live="assertive" aria-atomic="true">{{ authNotice }}</UiNotice>
+          </form>
+          <div class="entry-finish" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+    <details v-else-if="section === 'security'" class="security-hub" open>
+      <summary title="展开 / 收起" class="security-heading"><span class="security-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6"/></svg></span><span><small>ACCOUNT &amp; SECURITY</small><b>账号与安全</b></span></summary>
+      <nav v-if="!platformState.account.mustChangePassword" class="security-nav" aria-label="账号与安全分区">
+        <button type="button" :aria-pressed="!sessionsVisible" @click="profileSections.sessions = false">密码与改名</button>
+        <button type="button" :aria-pressed="sessionsVisible" @click="profileSections.sessions = true">设备与会话</button>
+      </nav>
+      <p v-if="platformState.account.mustChangePassword" class="password-required">管理员已重置此账号密码，必须修改密码。完成下方操作前，请勿继续使用临时密码。</p>
+      <div v-show="!sessionsVisible" class="security-pair">
+        <section class="security-card">
+          <header class="security-heading"><span class="security-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v11H4zM7 10V7a5 5 0 0110 0v3M12 14v3"/></svg></span><div><small>PASSWORD</small><h3>修改密码</h3></div></header>
+          <div class="security-fields">
+            <label>当前密码<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10m-4 8-9 9 2 2 2-2 2 1 1-2-1-2 6-5"/></svg><input v-model="auth.currentPassword" placeholder="请输入当前密码" type="password" autocomplete="current-password"/></span></label>
+            <label>新密码<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v11H4zM7 10V7a5 5 0 0110 0v3M12 14v3"/></svg><input v-model="auth.newPassword" placeholder="请输入新密码" type="password" minlength="8" maxlength="128" autocomplete="new-password"/></span></label>
+          </div>
+          <div class="security-actions">
+            <button class="account-confirm" :disabled="authBusy" @click="submitPassword">修改密码</button>
+            <button class="warn" :disabled="authBusy" @click="signOut"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H3v16h7M9 12h12m-5 5 5-5-5-5"/></svg>退出当前设备</button>
+          </div>
+        </section>
+        <section v-if="renameStatus" class="security-card">
+          <header class="security-heading">
+            <span class="security-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8v12h12v-4M9 16l1-4L20 2l3 3-10 10-4 1zm8-11 3 3M3 4h8"/></svg></span>
+            <div><small>USERNAME</small><h3>改名</h3></div>
+            <span class="security-tag">{{ renameStatus.freeRenameAvailable ? '可自助改名 1 次' : '需管理员审核' }}</span>
+          </header>
+          <template v-if="renameStatus.freeRenameAvailable">
+            <div class="security-fields">
+              <label>新用户名<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10M3 21c.5-9 17.5-9 18 0"/></svg><input v-model.trim="renameForm.username" maxlength="11" autocomplete="username" placeholder="2–11 个可见字符"/></span></label>
+              <label>当前密码<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v11H4zM7 10V7a5 5 0 0110 0v3M12 14v3"/></svg><input v-model="renameForm.currentPassword" type="password" placeholder="请输入当前密码" autocomplete="current-password"/></span></label>
+            </div>
+            <div class="security-actions">
+              <button :disabled="authBusy || !renameForm.username || !renameForm.currentPassword" @click="useFreeRename">确认改名</button>
+              <p>确认后立即生效。</p>
+            </div>
           </template>
-          <router-link v-if="tutorialPreview && !authBusy" class="preview-return" replace :to="tutorialPreview">取消登录，返回教学预览</router-link>
-          <UiNotice v-if="authNotice" class="auth-notice" kind="error" role="alert" aria-live="assertive" aria-atomic="true">{{ authNotice }}</UiNotice>
-        </form>
-      </template>
-      <template v-else>
-        <p v-if="platformState.account.mustChangePassword" class="password-required">管理员已重置此账号密码，必须修改密码。完成下方操作前，请勿继续使用临时密码。</p>
-        <div class="account-form"><label>当前密码<input v-model="auth.currentPassword" type="password" autocomplete="current-password"/></label><label>新密码<input v-model="auth.newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"/></label><button class="primary" :disabled="authBusy" @click="submitPassword">修改密码</button><button class="logout" :disabled="authBusy" @click="signOut">退出当前设备</button></div>
-        <section v-if="renameStatus" class="rename-manager"><header><div><h3>改名</h3><p>{{ renameStatus.freeRenameAvailable ? '你还有一次自助改名机会；确认后立即生效。' : '自助改名机会已使用，后续改名需要填写原因并由管理员审核。' }}</p></div><span>{{ renameStatus.freeRenameAvailable ? '可自助改名 1 次' : '需管理员审核' }}</span></header><template v-if="renameStatus.freeRenameAvailable"><div class="rename-form"><label>新用户名<input v-model.trim="renameForm.username" maxlength="11" autocomplete="username" placeholder="2–11 个可见字符"/></label><label>当前密码<input v-model="renameForm.currentPassword" type="password" autocomplete="current-password"/></label><button :disabled="authBusy || !renameForm.username || !renameForm.currentPassword" @click="useFreeRename">确认改名</button></div></template><template v-else><div v-if="renameStatus.latestRequest?.status === 'pending'" class="rename-request-status"><b>申请审核中</b><span>{{ renameStatus.latestRequest.currentUsername }} → {{ renameStatus.latestRequest.requestedUsername }}</span><small>提交于 {{ new Date(renameStatus.latestRequest.createdAt).toLocaleString() }}。管理员处理后会在此显示结果。</small></div><template v-else><div v-if="renameStatus.latestRequest" class="rename-request-status" :class="renameStatus.latestRequest.status"><b>{{ renameStatus.latestRequest.status === 'approved' ? '最近申请已通过' : '最近申请未通过' }}</b><span>{{ renameStatus.latestRequest.currentUsername }} → {{ renameStatus.latestRequest.requestedUsername }}</span><small v-if="renameStatus.latestRequest.reviewNote">管理员说明：{{ renameStatus.latestRequest.reviewNote }}</small></div><div class="rename-form request"><label>申请的新用户名<input v-model.trim="renameForm.username" maxlength="11" autocomplete="username" placeholder="2–11 个可见字符"/></label><label>申请原因<textarea v-model.trim="renameForm.reason" rows="3" maxlength="400" placeholder="请说明需要再次改名的原因（4–400 字）"></textarea></label><button :disabled="authBusy || !renameForm.username || renameForm.reason.trim().length < 4" @click="submitRenameRequest">提交审核申请</button></div></template></template><p v-if="renameNotice" class="rename-notice" role="alert">{{ renameNotice }}</p></section>
-        <section v-if="mfa?.enrollmentEnabled" class="mfa-boundary"><b>MFA 已启用</b><span>可使用已登记的验证器保护账号。</span></section>
-        <details class="session-manager" :open="!compactProfile || profileSections.sessions" @toggle="rememberProfileSection('sessions', $event)">
-          <summary><div><h3>登录设备与会话</h3><p>撤销后对应设备的令牌立即失效。</p></div><span>展开 / 收起</span></summary>
-          <span class="session-actions"><button :disabled="authBusy || sessions.length <= 1" @click="revokeOtherSessions">退出其他设备</button><button class="danger" :disabled="authBusy || !sessions.length" @click="revokeAllSessions">退出全部设备</button></span>
-          <article v-for="session in sessions" :key="session.id" class="session-row">
-            <div><b>{{ session.current ? '当前设备' : '其他设备' }}</b><code>{{ session.id }}</code></div>
-            <span>登录：{{ new Date(session.createdAt).toLocaleString() }}<small>到期：{{ new Date(session.expiresAt).toLocaleString() }} · {{ session.authStrength }}</small></span>
-            <button :disabled="authBusy" @click="revokeSession(session)">{{ session.current ? '退出' : '撤销' }}</button>
+          <template v-else>
+            <div v-if="renameStatus.latestRequest" class="security-request" :class="renameStatus.latestRequest.status">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 6v6l4 2"/></svg>
+              <div>
+                <b>{{ renameStatus.latestRequest.status === 'pending' ? '申请审核中' : renameStatus.latestRequest.status === 'approved' ? '最近申请已通过' : '最近申请未通过' }}</b>
+                <p>{{ renameStatus.latestRequest.currentUsername }} → {{ renameStatus.latestRequest.requestedUsername }}</p>
+                <p v-if="renameStatus.latestRequest.status === 'pending'">提交于 {{ new Date(renameStatus.latestRequest.createdAt).toLocaleString() }}。管理员处理后会在此显示结果。</p>
+                <p v-else-if="renameStatus.latestRequest.reviewNote">管理员说明：{{ renameStatus.latestRequest.reviewNote }}</p>
+              </div>
+            </div>
+            <template v-if="renameStatus.latestRequest?.status !== 'pending'">
+              <p>自助改名机会已使用，后续改名需要填写原因并由管理员审核。</p>
+              <label>申请的新用户名<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10M3 21c.5-9 17.5-9 18 0"/></svg><input v-model.trim="renameForm.username" maxlength="11" autocomplete="username" placeholder="2–11 个可见字符"/></span></label>
+              <label>申请原因<textarea v-model.trim="renameForm.reason" rows="3" maxlength="400" placeholder="请说明需要再次改名的原因（4–400 字）"></textarea></label>
+              <button :disabled="authBusy || !renameForm.username || renameForm.reason.trim().length < 4" @click="submitRenameRequest">提交审核申请</button>
+            </template>
+          </template>
+          <p v-if="renameNotice" class="rename-notice" role="alert">{{ renameNotice }}</p>
+        </section>
+      </div>
+      <section v-if="mfa?.enrollmentEnabled" class="mfa-boundary"><b>MFA 已启用</b><span>可使用已登记的验证器保护账号。</span></section>
+      <details v-if="!platformState.account.mustChangePassword" class="session-manager" :open="sessionsVisible" @toggle="rememberProfileSection('sessions', $event)">
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v13H2zM9 21h6m-3-4v4"/></svg>当前设备
+          <span>{{ currentSession?.id }}{{ currentSession ? '　·　' : '' }}{{ sessions.length }} 个会话</span>
+          <b>查看设备 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></b>
+        </summary>
+        <section class="security-card">
+          <header class="security-heading">
+            <span class="security-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v13H2zM9 21h6m-3-4v4"/></svg></span>
+            <div><small>SESSIONS</small><h3>登录设备与会话</h3></div>
+            <div class="security-actions">
+              <button class="warn" :disabled="authBusy || sessions.length <= 1" @click="revokeOtherSessions">退出其他设备</button>
+              <button class="warn" :disabled="authBusy || !sessions.length" @click="revokeAllSessions">退出全部设备</button>
+            </div>
+          </header>
+          <p>撤销后对应设备的令牌立即失效。</p>
+          <article v-for="session in orderedSessions" :key="session.id" class="session-row" :class="{ current: session.current }">
+            <template v-if="session.current"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6"/></svg></template>
+            <template v-else><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v13H2zM9 21h6m-3-4v4"/></svg></template>
+            <div class="session-id"><b>{{ session.current ? '当前设备' : '其他设备' }}</b><span>{{ session.id }}</span></div>
+            <div class="session-clock">
+              <span>登录　{{ sessionTime(session.createdAt) }}</span>
+              <span>到期　{{ sessionTime(session.expiresAt) }}</span>
+            </div>
+            <span class="session-proof"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10m-4 8-9 9 2 2 2-2 2 1 1-2-1-2 6-5"/></svg>{{ session.authStrength === 'password' ? '密码登录' : session.authStrength }}</span>
+            <button class="warn" :disabled="authBusy" @click="revokeSession(session)">{{ session.current ? '退出' : '撤销' }}</button>
           </article>
           <p v-if="!sessions.length" class="session-empty">暂无可显示的活动会话</p>
-        </details>
-      </template>
+        </section>
+      </details>
     </details>
     <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><div><small>PRIVACY</small><h2>公开设置</h2></div><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>{{ publicHistory ? '好友可查看你的战绩和最近对局。' : '好友无法查看你的战绩和最近对局。' }}</span></div><button role="switch" aria-label="向好友公开战绩" :aria-checked="publicHistory" :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><div><small>COLLECTION</small><h2>我的异画</h2></div><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
     <details v-if="platformState.account && section === 'overview'" class="penalty-history-shell" @toggle="showPenaltyHistory"><summary>判罚历史与申诉 · 展开查看</summary><RankedPenaltyHistory v-if="visitedPerformance" /></details>
@@ -500,24 +587,28 @@ const rankedWinRate = computed(() => {
 .profile-page{min-height:100%;padding:30px clamp(18px,3vw,46px) 56px;font-family:'Microsoft YaHei','微软雅黑',sans-serif}.profile-page>header small{color:#52c3ca;font:900 14px monospace;letter-spacing:.18em}.profile-page>header h1{margin:5px 0;font-size:30px}.profile-page>header p{margin:0;color:#77858b;font-size:14px}.identity{display:grid;grid-template-columns:72px minmax(0,1fr) auto auto;align-items:center;gap:18px;margin-top:22px;padding:22px;border:1px solid rgba(226,191,105,.35);background:linear-gradient(120deg,#111a24,#251318)}.avatar{display:grid;width:64px;height:64px;place-items:center;border:1px solid #e1c16c;border-radius:50%;background:#172831;color:#e4c674;font-size:25px;font-weight:900}.identity small,.identity h2,.identity span{display:block}.identity small{color:#78858b;font-size:14px}.identity h2{margin:5px 0;font-size:22px}.identity span{color:#8a969b;font-size:14px}.record-chip{padding:14px;border-left:1px solid #48545b}.record-chip b,.record-chip span{display:block}.record-chip b{font-size:21px;color:#e2c372}.rank-overview{margin-top:12px;padding:20px;border:1px solid #6330a0;background:linear-gradient(135deg,#151027,#20113a)}.rank-overview>header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid #503078;padding-bottom:12px}.rank-overview h2{margin:4px 0 0}.rank-overview header small{color:#9b6ce0;font:900 14px monospace;letter-spacing:.16em}.rank-overview a{color:#cba6ff;font-size:14px;font-weight:900;text-decoration:none}.rank-body{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.rank-body article{padding:13px;border:1px solid #4d3470;background:#100c1c}.rank-body span,.rank-body b{display:block}.rank-body span{color:#8f80a2;font-size:14px}.rank-body b{margin-top:5px;color:#eadbff;font-size:16px}.profile-titles{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.profile-titles span{padding:6px 10px;border:1px solid #e4ad3f;border-radius:4px;background:linear-gradient(135deg,#a56b13,#3e2204);color:#fff1a8;font-size:14px;font-weight:900;box-shadow:0 0 12px #d98d2f55}.rank-overview>p{margin:12px 0 0;color:#8c7d9d;font-size:14px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.stats article{padding:16px;border:1px solid #35424a;background:#101821}.stats span,.stats b{display:block}.stats span{color:#748188;font-size:14px}.stats b{margin-top:5px;font-size:21px}.stats article:last-child{border-color:#7d2530;background:#241318}.stats article:last-child b{color:#e4c06d}.profile-grid{display:grid;grid-template-columns:minmax(250px,.65fr) minmax(0,1.35fr);align-items:start;gap:12px}.panel{padding:20px;border:1px solid #35424a;background:#101821}.panel>header{display:flex;align-items:center;justify-content:space-between;padding-bottom:13px;border-bottom:1px solid #35424a}.panel h2{margin:0;font-size:18px}.panel header span{color:#69767d;font-size:14px}.panel label{display:block;margin:18px 0;color:#aab2b5;font-size:14px;font-weight:900}.panel input{display:block;width:100%;margin-top:8px;padding:11px;border:1px solid #4b5860;background:#080e13;color:#fff}.public-settings{padding:16px}.public-settings .switch-row{align-items:flex-start;flex-direction:column;gap:12px;padding-bottom:0;border-bottom:0}.public-settings .switch-row button{width:100%}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid rgba(235,230,216,.08);border-bottom:1px solid rgba(235,230,216,.08)}.switch-row b,.switch-row span{display:block}.switch-row span{max-width:430px;margin-top:4px;color:#748087;font-size:14px;line-height:1.6}.switch-row button{min-width:100px;padding:9px;border:1px solid #536068;background:#0b1218;color:#90999e;font-weight:900}.switch-row button.on{border-color:#58c398;color:#7ae0b5}.primary{display:block;margin:16px 0 0 auto;padding:10px 18px;border:1px solid #e1c16c;background:#e1c16c;color:#080b0d;font-weight:900}.alternate-art-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}.alternate-art-grid article{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:10px;padding:9px;border:1px solid #35424a;background:#0a1117}.alternate-art-grid img,.alternate-art-grid :deep(.l12-card-image){width:52px;height:72px;object-fit:cover}.alternate-art-grid article>div{display:grid;min-width:0;gap:4px}.alternate-art-grid b,.alternate-art-grid span,.alternate-art-grid small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.alternate-art-grid b{color:#f0d479;font-size:14px}.alternate-art-grid span,.alternate-art-grid small{color:#819095;font-size:12px}.alternate-art-empty{margin:16px 0 0;color:#7b888e;font-size:13px}.notice{position:fixed;right:24px;bottom:24px;z-index:90;max-width:min(520px,calc(100vw - 32px));margin:0;padding:12px 14px;border:1px solid #765f28;border-left:3px solid #d1b25c;background:#241c0a;color:#edd584;font-size:14px;box-shadow:0 12px 32px #000a}
 @media(max-width:700px){.profile-page{padding:20px 12px 48px}.identity{grid-template-columns:60px minmax(0,1fr)}.record-chip{grid-column:1/-1;border-left:0;border-top:1px solid #48545b}.identity-actions{grid-column:1/-1}.statistics-range-panel{align-items:stretch;flex-direction:column}.statistics-range-panel nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.statistics-range-panel button{padding:8px 4px}.rank-body,.stats{grid-template-columns:1fr 1fr}.profile-grid{grid-template-columns:1fr}.switch-row{align-items:flex-start;flex-direction:column}.switch-row button{width:100%}}
 @media(max-width:520px){.alternate-art-grid{grid-template-columns:1fr}.alternate-art-collection{padding:14px}}
-.account-panel{margin-bottom:12px}.account-panel>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none}.account-panel>summary::-webkit-details-marker{display:none}.account-panel>summary span,.account-panel>summary b,.account-panel>summary small{display:block}.account-panel>summary b{font-size:18px}.account-panel>summary small{margin-top:4px;color:#748188;font-size:12px}.account-panel>summary i{color:#d8bc69;font-size:12px;font-style:normal}.account-panel[open]>summary{padding-bottom:13px;border-bottom:1px solid #35424a}.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:16px}.account-form{display:grid;grid-template-columns:1fr 1fr auto auto;align-items:end;gap:10px}.account-form label{display:grid;grid-template-rows:auto var(--l12-form-control-height,44px);gap:6px;margin:14px 0 0}.account-form label input{box-sizing:border-box;height:var(--l12-form-control-height,44px);margin:0}.account-form .primary{height:var(--l12-form-control-height,44px);margin:0}.form-support{grid-column:1/-1;min-height:1.55em;color:#9aa5a3;font-size:12px;line-height:1.55}.auth-form .auth-notice{grid-column:1/-1;margin:2px 0 0;padding:10px;border-left:3px solid #d96b72;background:#281217;color:#f0a4aa;line-height:1.55}.logout{padding:10px 16px;border:1px solid #7e3c45;background:#2b1116;color:#eab5bb;font-weight:900}.admin-link{align-self:center;color:#e1c16c;font-size:14px;font-weight:900;text-decoration:none}@media(max-width:900px){.account-form{grid-template-columns:1fr 1fr}.account-form .primary,.account-form .logout,.account-form .admin-link{width:100%}}@media(max-width:560px){.account-form{grid-template-columns:1fr}.form-support,.auth-form .auth-notice{grid-column:1}}
-.session-manager{grid-column:1/-1;margin-top:18px;border-top:1px solid #35424a;padding-top:16px}.session-manager>header{display:flex;align-items:center;justify-content:space-between;gap:12px}.session-manager h3{margin:0;font-size:14px}.session-manager p{margin:4px 0 0;color:#748188;font-size:14px}.session-actions{display:flex;gap:7px}.session-manager button{padding:8px 11px;border:1px solid #4b5960;background:#0a1117;color:#d8deda;font-weight:900}.session-manager button.danger,.session-row>button{border-color:#7e3c45;background:#2b1116;color:#eab5bb}.session-manager button:disabled{cursor:not-allowed;opacity:.42}.session-row{display:grid;grid-template-columns:minmax(180px,.8fr) 1fr auto;align-items:center;gap:12px;margin-top:8px;padding:10px;border:1px solid #303d44;background:#0a1117}.session-row b,.session-row code,.session-row small{display:block}.session-row code{margin-top:3px;color:#8e9ba0;font-size:14px;overflow-wrap:anywhere}.session-row span{color:#c0c8c7;font-size:14px}.session-row small{margin-top:3px;color:#718087}.session-empty{text-align:center}@media(max-width:700px){.session-manager>header{align-items:flex-start;flex-direction:column}.session-actions{width:100%}.session-actions button{flex:1}.session-row{grid-template-columns:1fr auto}.session-row>span{grid-column:1/-1;grid-row:2}}
-.mfa-boundary{grid-column:1/-1;display:flex;flex-direction:column;gap:5px;margin-top:14px;padding:11px;border-left:3px solid #8a6b32;background:#20190d}.mfa-boundary span,.mfa-boundary small{color:#859197;font-size:14px}.mfa-boundary small{line-height:1.6}.session-manager{grid-column:1/-1;margin-top:18px;border-top:1px solid #35424a;padding-top:16px}.session-manager>header{display:flex;align-items:center;justify-content:space-between;gap:12px}.session-manager h3{margin:0;font-size:14px}.session-manager p{margin:4px 0 0;color:#748188;font-size:14px}.session-actions{display:flex;gap:7px}.session-manager button{padding:8px 11px;border:1px solid #4b5960;background:#0a1117;color:#d8deda;font-weight:900}.session-manager button.danger,.session-row>button{border-color:#7e3c45;background:#2b1116;color:#eab5bb}.session-manager button:disabled{cursor:not-allowed;opacity:.42}.session-row{display:grid;grid-template-columns:minmax(180px,.8fr) 1fr auto;align-items:center;gap:12px;margin-top:8px;padding:10px;border:1px solid #303d44;background:#0a1117}.session-row b,.session-row code,.session-row small{display:block}.session-row code{margin-top:3px;color:#8e9ba0;font-size:14px;overflow-wrap:anywhere}.session-row span{color:#c0c8c7;font-size:14px}.session-row small{margin-top:3px;color:#718087}.session-empty{text-align:center}@media(max-width:700px){.session-manager>header{align-items:flex-start;flex-direction:column}.session-actions{width:100%}.session-actions button{flex:1}.session-row{grid-template-columns:1fr auto}.session-row>span{grid-column:1/-1;grid-row:2}}
+.account-form{--l12-form-control-height:var(--target)}
+.account-form label{display:grid;grid-template-rows:auto var(--l12-form-control-height,44px);gap:8px}
+.account-form label input{box-sizing:border-box;height:var(--l12-form-control-height,44px);margin:0}
+.account-form .primary{height:var(--l12-form-control-height,44px);margin:0}
+.form-support,.auth-form .auth-notice{grid-column:1/-1}
+@media(max-width:560px){.account-form{grid-template-columns:1fr}}
+.logout{padding:10px 16px;border:1px solid #7e3c45;background:#2b1116;color:#eab5bb;font-weight:900}.admin-link{align-self:center;color:#e1c16c;font-size:14px;font-weight:900;text-decoration:none}
+.mfa-boundary{grid-column:1/-1;display:flex;flex-direction:column;gap:5px;margin-top:14px;padding:11px;border-left:3px solid #8a6b32;background:#20190d}.mfa-boundary span,.mfa-boundary small{color:#859197;font-size:14px}.mfa-boundary small{line-height:1.6}
 .password-required{padding:10px;border-left:3px solid #d96b72;background:#281217;color:#f0a4aa!important}
 .title-manager{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,auto);align-items:center;gap:10px;margin-top:14px;padding:14px;border:1px solid #6a4a91;background:#100b1c}.title-manager-heading{display:flex;grid-column:1/-1;align-items:center;justify-content:space-between;gap:10px}.title-manager-heading button{flex:0 0 auto;margin-left:auto}.title-manager b,.title-manager span{display:block}.title-manager-description{color:#9a8aaa;font-size:14px;line-height:1.6}.title-manager-controls{display:grid;grid-template-columns:minmax(180px,260px) auto;gap:10px;justify-self:end}.title-manager select,.title-manager button{padding:10px;border:1px solid #8062a8;background:#090611;color:#eee2ff;font-weight:900}.title-manager button{border-color:#d5af55;background:#33260c;color:#f1d67d}.title-manager button:disabled{opacity:.45}.title-manager em{justify-self:end;color:#8c7d9d;font-size:14px;font-style:normal}@media(max-width:700px){.title-manager{grid-template-columns:1fr}.title-manager-heading{grid-column:1;flex-wrap:wrap}.title-manager-controls{width:100%;grid-template-columns:minmax(0,1fr) auto;justify-self:stretch}.title-manager em{justify-self:start}}@media(max-width:420px){.title-manager-heading button{width:100%;margin-left:0}.title-manager-controls{grid-template-columns:1fr}.title-manager-controls button{width:100%}}
 .rank-links{display:flex;align-items:center;gap:9px}.rank-links button{padding:8px 11px;border:1px solid #a9873f;background:#261d0e;color:#f0d477;font-size:14px;font-weight:900}
 .performance-panel{margin:0 0 12px;padding:18px;border:1px solid #36525a;background:linear-gradient(135deg,#101a23,#0a1016)}.performance-panel>header,.master-records>header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.performance-panel h2{margin:4px 0 0}.performance-panel>header small{color:#55c6cd;font-size:12px;font-weight:900;letter-spacing:.12em}.performance-panel>header span,.master-records>header span{color:#77868b;font-size:12px}.side-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.side-stats article{padding:11px;border:1px solid #304047;background:linear-gradient(135deg,#101a23,#091116)}.side-stats span,.side-stats b{display:block}.side-stats span{color:#7f8e93;font-size:12px}.side-stats b{margin-top:4px;color:#efd375;font-size:14px}.master-records{margin-top:14px;padding-top:13px;border-top:1px solid #304047}.master-records-head,.master-records article{display:grid;grid-template-columns:minmax(180px,1.1fr) repeat(3,minmax(145px,1fr));align-items:center;gap:10px;padding:8px 12px}.master-records-head{margin-top:10px;color:#697980;font-size:11px;font-weight:900}.master-records article{min-height:58px;margin-top:0;border-top:1px solid rgba(235,230,216,.09);background:#0a1217}.master-records article:hover{background:#111c26}.master-record{display:flex!important;align-items:center;gap:9px}.master-record img{box-sizing:border-box;width:42px;height:42px;flex:0 0 42px;border:1px solid #66747b;background:#080d11;object-fit:cover}.master-record>span{display:grid;gap:2px}.master-records article small,.master-records article>span{color:#8d999d;font-size:12px}.master-records article>span>b{color:#f0c86a}.master-records>p{color:#7f8c91;font-size:12px}@media(max-width:820px){.side-stats{grid-template-columns:1fr 1fr}.master-records-head{display:none}.master-records article{grid-template-columns:1fr 1fr;margin-top:7px;border:1px solid #293940}.master-record{grid-column:1/-1}}@media(max-width:520px){.performance-panel{padding:13px}.performance-panel>header{align-items:flex-start;flex-direction:column}.master-records article{grid-template-columns:1fr}.master-record{grid-column:auto}.master-record img{width:36px;height:36px;flex-basis:36px}}
 .username-change-gate{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:18px;background:#020609e8;backdrop-filter:blur(8px)}.username-change-card{width:min(520px,100%);padding:26px;border:1px solid #9f7d36;background:#0d151b;color:#edf0ed;box-shadow:0 24px 80px #000}.username-change-card>small{color:#54c5cc;font-weight:900;letter-spacing:.14em}.username-change-card h2{margin:8px 0 10px;font-size:24px}.username-change-card>p{color:#99a5a8;line-height:1.7}.username-change-card>b{display:block;padding:10px 12px;border-left:3px solid #d7b75d;background:#211b0f;color:#f0d77f}.username-change-card label{display:block;margin-top:16px;font-weight:900}.username-change-card input{display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:12px;border:1px solid #53626a;background:#070d11;color:#fff}.username-change-card label span{display:block;margin-top:5px;color:#77878c;font-size:13px;font-weight:500}.username-change-card>div{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}.username-change-card .primary{margin:0}.username-change-error{padding:9px 11px;border-left:3px solid #d96b72;background:#281217;color:#f0a4aa!important}
 @media(max-width:700px){.rank-overview>header{align-items:flex-start;flex-direction:column;gap:10px}.rank-links{width:100%;justify-content:space-between}}
-@media(max-width:520px){.profile-page{padding:16px 12px 42px}.profile-page>header small{font-size:11px}.profile-page>header h1{margin:3px 0;font-size:25px}.profile-page>header p{font-size:12px}.identity{grid-template-columns:52px minmax(0,1fr);gap:12px;margin-top:14px;padding:14px}.avatar{width:48px;height:48px;font-size:20px}.identity small,.identity span{font-size:12px}.identity h2{margin:3px 0;font-size:19px}.record-chip{padding:10px}.record-chip b,.stats b{font-size:18px}.stats{gap:8px;margin:9px 0}.stats article{padding:12px}.stats span{font-size:12px}.panel{padding:15px}.panel h2{font-size:16px}.panel header span,.panel label,.switch-row span,.links span{font-size:12px}.panel label{margin:14px 0}.links a{padding:12px 2px}.session-manager,.rename-manager{margin-top:14px;padding-top:13px}.session-manager p,.session-row span,.session-row code,.rename-manager p{font-size:12px}}
-.rename-manager{grid-column:1/-1;margin-top:18px;border-top:1px solid #35424a;padding-top:16px}.rename-manager>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.rename-manager h3{margin:0;font-size:14px}.rename-manager p{margin:4px 0;color:#7f8c91;font-size:14px}.rename-manager>header>span{padding:5px 8px;border:1px solid #806a32;background:#211a0b;color:#e6cc83;font-size:13px;font-weight:900;white-space:nowrap}.rename-form{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:8px}.rename-form label{margin:12px 0 0}.rename-form textarea{box-sizing:border-box;display:block;width:100%;margin-top:8px;padding:10px;border:1px solid #4b5860;background:#080e13;color:#fff;resize:vertical}.rename-form button{padding:10px;border:1px solid #caaa55;background:#30240c;color:#f2d77c;font-weight:900}.rename-form button:disabled{opacity:.45}.rename-request-status{display:grid;gap:4px;margin-top:12px;padding:10px;border-left:3px solid #b8953e;background:#211b0e}.rename-request-status span,.rename-request-status small{color:#aeb6b5;font-size:14px}.rename-request-status.approved{border-color:#52bd8b;background:#10251c}.rename-request-status.rejected{border-color:#bb5861;background:#291217}.rename-notice{padding:9px 11px;border-left:3px solid #d96b72;background:#281217;color:#f0a4aa!important}@media(max-width:900px){.rename-form{grid-template-columns:1fr 1fr}.rename-form.request{grid-template-columns:1fr}.rename-form button{width:100%}}@media(max-width:560px){.rename-manager>header{flex-direction:column}.rename-form{grid-template-columns:1fr}}
-.profile-quick-actions{display:none}.master-records>summary,.session-manager>summary{list-style:none;cursor:pointer}.master-records>summary::-webkit-details-marker,.session-manager>summary::-webkit-details-marker{display:none}.master-records>summary{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.session-manager>summary{display:flex;align-items:center;justify-content:space-between;gap:12px}.session-manager>summary>span{color:#d8bc69;font-size:12px}.session-manager>.session-actions{display:flex;justify-content:flex-end;margin-top:10px}
+@media(max-width:520px){.profile-page{padding:16px 12px 42px}.profile-page>header small{font-size:11px}.profile-page>header h1{margin:3px 0;font-size:25px}.profile-page>header p{font-size:12px}.identity{grid-template-columns:52px minmax(0,1fr);gap:12px;margin-top:14px;padding:14px}.avatar{width:48px;height:48px;font-size:20px}.identity small,.identity span{font-size:12px}.identity h2{margin:3px 0;font-size:19px}.record-chip{padding:10px}.record-chip b,.stats b{font-size:18px}.stats{gap:8px;margin:9px 0}.stats article{padding:12px}.stats span{font-size:12px}.panel{padding:15px}.panel h2{font-size:16px}.panel header span,.panel label,.switch-row span,.links span{font-size:12px}.panel label{margin:14px 0}.links a{padding:12px 2px}}
+.rename-notice{padding:9px 11px;border-left:3px solid #d96b72;background:#281217;color:#f0a4aa!important}
+.profile-quick-actions{display:none}.master-records>summary{list-style:none;cursor:pointer}.master-records>summary::-webkit-details-marker{display:none}.master-records>summary{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 @media(max-width:700px){
   .profile-quick-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:9px}.profile-quick-actions button,.profile-quick-actions a{display:grid;min-height:var(--l12-site-hit,44px);place-items:center;padding:7px;border:1px solid #43525a;background:#0d161c;color:#dce2df;font-size:12px;font-weight:900;text-align:center;text-decoration:none}.profile-quick-actions button.on{border-color:#58c398;color:#7ae0b5}
 .performance-panel{padding:12px}.performance-panel>header{align-items:flex-start}.side-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .master-records>summary{min-height:44px;align-items:center}.master-records>summary span{max-width:58%;text-align:right}.master-records:not([open])> :not(summary){display:none}
-  .session-manager>summary{min-height:44px}.session-manager:not([open])> :not(summary){display:none}.session-manager>.session-actions{width:100%}.session-manager>.session-actions button{min-height:44px;flex:1}
-  .account-panel>summary,.switch-row button,.rank-links button,.title-manager button,.title-manager select{min-height:var(--l12-site-hit,44px)}
+  .switch-row button,.rank-links button,.title-manager button,.title-manager select{min-height:var(--l12-site-hit,44px)}
 }
 .season-history{min-width:0;margin:12px 0;padding:20px;border:1px solid #35424a;background:#101821;overflow-x:hidden}.season-history>header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #35424a}.season-history>header small{color:#52c3ca;font:900 14px monospace;letter-spacing:.16em}.season-history>header h2{margin:4px 0 0}.season-history>header>span,.season-history>p{color:#7e8b91;font-size:14px}.season-history-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.season-history-list>article{min-width:0;padding:14px;border:1px solid #4d3470;background:#100c1c}.season-history-list>article>header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.season-history-list>article>header div{min-width:0}.season-history-list>article>header b,.season-history-list>article>header span{display:block;overflow-wrap:anywhere}.season-history-list>article>header>div>b{color:#eadbff}.season-history-list>article>header>div>span{margin-top:4px;color:#756b7e;font-size:12px}.season-history-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px}.season-history-facts>span{min-width:0;padding:8px;border:1px solid #37284a;color:#8f80a2;font-size:12px;overflow-wrap:anywhere}.season-history-facts b{display:block;margin-top:3px;color:#ece5f4;font-size:14px}
 .season-history-list{display:block;min-width:0}.season-history-head,.season-history-list>article{display:grid;grid-template-columns:minmax(128px,1.35fr) minmax(94px,1fr) minmax(54px,.6fr) minmax(72px,.8fr) minmax(74px,.8fr) minmax(64px,.7fr) minmax(78px,.8fr) minmax(180px,2fr);align-items:center;gap:8px}.season-history-head{padding:9px 12px;color:#8f80a2;font-size:12px;font-weight:900}.season-history-list>article{margin-top:6px;padding:10px 12px}.season-history-list>article>span{min-width:0;overflow-wrap:anywhere;font-size:13px}.season-history-list>article>span:first-child{font-weight:900}.season-history-list>article small{display:block;margin-top:3px;color:#a696b8;font-size:12px;font-weight:500}.season-history-titles{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.season-history-titles :deep(.ranked-identity-badge){max-width:100%}
@@ -533,18 +624,9 @@ const rankedWinRate = computed(() => {
 @media(max-width:700px){.ranked-season-panel>.rank-overview{padding:14px}.ranked-season-panel>.season-stats{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.ranked-season-panel>.season-history{padding:14px}}
 .penalty-history-shell{min-width:0;margin:12px 0;border:1px solid #4f5e65;background:#111b24}.penalty-history-shell>summary{min-height:44px;padding:12px 18px;cursor:pointer;color:#d8bc69;font-weight:900}.penalty-history-shell>.penalty-history{margin:0;border:0;border-top:1px solid #4f5e65}
 
-.profile-page[data-guest=true]{max-width:510px;margin:auto;padding-top:clamp(18px,9vh,94px)}
-[data-guest=true] .account-panel{margin-top:16px;padding:clamp(16px,4vw,28px);border:0;border-top:1px solid #589194;background:linear-gradient(130deg,#172a34eb,#0c171fe6)}
-[data-guest=true] .auth-tabs,.profile-page .profile-section-nav{gap:0;border-bottom:1px solid #8db8c12c}
-[data-guest=true] .auth-tabs{margin:0 0 16px}
-[data-guest=true] .auth-tabs button,.profile-page .profile-section-nav button{color:#b3c6cc;background:none;border:0;box-shadow:none}
-[data-guest=true] .auth-tabs button.active,.profile-page .profile-section-nav button[aria-current=page]{background:linear-gradient(transparent,#358b983b);color:white;box-shadow:inset 0 -2px #68d1d6}
-[data-guest=true] .auth-form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
-[data-guest=true] .auth-form label{margin:0;color:#cedbdf}
-[data-guest=true] .auth-form label input{min-width:0;width:100%;font-size:16px;border:0;border-bottom:1px solid #577781;background:#08131b}
-[data-guest=true] .auth-form label input:focus{border-color:#7edeeb}
-[data-guest=true] .auth-form .primary{width:100%;margin:2px 0}
-[data-guest=true] .form-support{margin:0;color:#bfced1}
+.profile-page .profile-section-nav{gap:0;border-bottom:1px solid #8db8c12c}
+.profile-page .profile-section-nav button{color:#b3c6cc;background:none;border:0;box-shadow:none}
+.profile-page .profile-section-nav button[aria-current=page]{background:linear-gradient(transparent,#358b983b);color:white;box-shadow:inset 0 -2px #68d1d6}
 .profile-page .identity,.profile-page .rank-overview,.profile-page .public-settings,.profile-page .alternate-art-collection,.profile-page .reputation-panel{background:linear-gradient(120deg,#192e39db,#0e1b24d9);border:0;border-top:1px solid #8ac4ce38}
 .profile-page .identity{margin:12px 0;gap:14px}
 .identity .identity-copy,.identity h2{min-width:0;overflow-wrap:anywhere}
@@ -568,7 +650,6 @@ const rankedWinRate = computed(() => {
  .profile-page .identity .record-chip b{font-size:16px}
  .profile-page .identity .record-chip span{font-size:12px}
 }
-@media(max-height:480px){.profile-page[data-guest=true]{padding-top:8px}[data-guest=true] .account-panel{margin:8px 0;padding:12px}[data-guest=true] .auth-form{gap:10px}}
 .profile-page .ranked-season-panel{border:0;background:transparent}
 .profile-page .ranked-season-panel .rank-overview,.profile-page .rank-overview>header{border-color:#97b4c02b}
 .profile-page .rank-overview .rank-links a{color:#88d6d5}
@@ -579,4 +660,5 @@ const rankedWinRate = computed(() => {
 @media(min-width:701px) and (max-width:1100px){.profile-page .identity .player-actions{grid-column:2/-1;justify-self:end}}
 </style>
 <style scoped src="./profileRecords.css"></style>
-
+<style scoped src="./accountEntry.css"></style>
+<style scoped src="./accountSecurity.css"></style>

@@ -1,0 +1,237 @@
+.profile-page[data-security] {
+  --line:1px solid #cfa67755;
+  --l12-ui-control:#061320b8;
+  --l12-ui-line-strong:#b0d7eb2e;
+  --ice:1px solid #b0d7eb2e;
+  --gold:#f3d49b;
+  --cyan:#9fe4d9;
+  --muted:#b1c5d3;
+  --surface:linear-gradient(110deg,#172d42e8,#081626ed);
+  --dial:url('@/assets/l12/scenes/dial.svg');
+  --gap:18px;
+  --pad:24px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-content:start;
+  color:#f2efe7;
+  font:550 15px/1.45 var(--l12-font-family,sans-serif);
+  font-variant-numeric:tabular-nums;
+  padding:32px 4vw 60px;
+  background:url('@/assets/l12/scenes/vault.svg') right top/auto max(100vh,820px) no-repeat fixed,
+    radial-gradient(ellipse at 77% 30%,#244154,transparent 65%) fixed,linear-gradient(105deg,#071221,#112639 58%,#0b1625) fixed;
+}
+.profile-page[data-security]>:not(header,.profile-section-nav) { grid-column:1/-1;min-width:0 }
+.profile-page[data-security]>header { border-bottom:var(--line);padding-bottom:18px;margin:0 }
+.profile-page[data-security]>header h1 { font-size:32px;line-height:1.35;margin:0 }
+.profile-page[data-security] :is(header,.identity,.security-heading) small {
+  display:block;font-weight:700;font-size:12px;letter-spacing:.14em;color:var(--gold);margin-bottom:4px;
+}
+.profile-page[data-security] :is(.profile-section-nav,.security-nav) {
+  display:flex;align-self:center;gap:0;padding:0;margin:0;background:#091625ad;border-bottom:var(--ice);
+}
+.profile-page[data-security] :is(.profile-section-nav,.security-nav) button {
+  flex:1;border:none;color:#e2ebef;background:none;font-weight:650;white-space:nowrap;padding:8px 25px;min-height:46px;font-size:14px;
+}
+.profile-page[data-security] :is(.profile-section-nav,.security-nav) button:is([aria-current=page],[aria-pressed=true]) {
+  color:var(--gold);background:linear-gradient(transparent,#c495522d);box-shadow:inset 0 -2px #eac17d;
+}
+.profile-page[data-security] .identity {
+  display:flex;align-items:center;gap:14px;position:relative;isolation:isolate;min-height:138px;overflow:hidden;
+  padding:24px 34px;border:0;border-block:var(--line);margin:24px 0 0;
+  background:linear-gradient(95deg,#091423 16%,#18344977,#0c192b 98%),url('@/assets/l12/scenes/tianting.webp') 55% 43% / cover;
+}
+.profile-page[data-security] .identity::before,.profile-page[data-security] .identity::after {
+  content:'';position:absolute;z-index:-1;inset:0;
+}
+.profile-page[data-security] .identity::before { background:var(--dial) 56% center/43% auto no-repeat;opacity:.48 }
+.profile-page[data-security] .identity::after {
+  background:url('/assets/l12/deck-banners/S01-01M1.png') left 33%/auto 227% no-repeat;left:49%;
+  mask-image:linear-gradient(90deg,transparent,#000 18%,#000 40%,transparent 82%);
+}
+.profile-page[data-security] .identity h2 { margin:0;font-size:28px;line-height:1.35 }
+.profile-page[data-security] .identity-copy span { color:#c6d8e1;font-size:12px }
+.profile-page[data-security] .player-actions { margin-left:auto }
+.profile-page[data-security] .player-actions .profile-action {
+  background:linear-gradient(110deg,#223b50ee,#081521ee);border:var(--ice);color:#e2ebef;
+}
+.security-crest { display:grid;place-items:center;width:76px;height:76px;background:var(--dial) center/contain no-repeat;flex:none }
+.security-crest img { width:62% }
+.security-hub { position:relative;margin-top:30px;overflow-wrap:anywhere }
+.security-hub summary { cursor:pointer;list-style:none }
+.security-hub summary::-webkit-details-marker { display:none }
+.security-hub>summary { width:fit-content;max-width:100%;margin-bottom:var(--gap);min-height:46px }
+.security-hub:not([open])>summary::after { content:'⌄';color:var(--gold) }
+.security-hub .security-nav { position:absolute;top:4px;right:0 }
+.security-heading,.security-actions,.security-request,.session-manager>summary,.security-hub .session-row {
+  display:flex;align-items:center;gap:14px;
+}
+.security-heading h3,.security-heading>b,.security-hub>summary b { display:block;font-size:23px;line-height:1.35;color:#f2efe7;margin:0 }
+.security-symbol {
+  display:grid;place-items:center;border:1px solid #b596674d;background:linear-gradient(120deg,#ecd7ab17,#140e0700);
+  width:44px;height:44px;flex:none;color:var(--gold);clip-path:polygon(0 0,90% 0,100% 10%,100% 100%,10% 100%,0 90%);
+}
+.security-hub svg { width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round }
+.security-symbol svg { width:22px;height:22px }
+.security-pair,.security-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap) }
+.security-card {
+  position:relative;border:var(--ice);border-top-color:#e4be7a88;padding:var(--pad);background:var(--surface);
+  min-width:0;box-shadow:0 8px 25px #030b1433;
+}
+.security-card::before,.security-card::after {
+  content:'';position:absolute;width:63px;height:34px;background:url('@/assets/l12/scenes/corner.svg') left top/contain no-repeat;
+  left:3px;top:3px;opacity:.7;pointer-events:none;
+}
+.security-card::after { left:auto;top:auto;bottom:3px;right:3px;transform:rotate(180deg) }
+.security-card>.security-heading { padding-bottom:var(--gap);border-bottom:var(--ice);margin-bottom:var(--gap) }
+.security-tag { margin-left:auto;padding:4px 10px;color:var(--gold);font-size:12px;letter-spacing:.02em;background:#b8874224;border:var(--line) }
+.security-card label { display:block;color:#e0e6ea;font-size:14px;font-weight:650;min-width:0 }
+.security-card label span { display:block;position:relative;margin-top:8px }
+.security-card label svg { position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--gold);pointer-events:none }
+.security-card input,.security-card textarea {
+  box-sizing:border-box;display:block;width:100%;min-width:0;padding:0 12px 0 42px;background:#061320b8;color:#e9edf0;
+  border:var(--ice);height:46px;font-size:14px;font-weight:500;
+}
+.security-card input::placeholder,.security-card textarea::placeholder { color:#a2b4c4 }
+.security-card textarea { padding:10px;resize:vertical;height:auto;margin-top:8px }
+.security-card>label { margin-block:12px }
+.security-card p { color:var(--muted);font-size:14px;line-height:1.7;margin:0 }
+.security-hub button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;color:#e2ebef;background:linear-gradient(110deg,#223b50b8,#081521ca);
+  border:var(--ice);min-height:44px;font:inherit;font-size:14px;padding:8px 17px;white-space:nowrap;font-weight:650;cursor:pointer;
+}
+.security-hub button svg { width:17px;height:17px }
+.security-hub button:enabled:hover { filter:brightness(1.15) }
+.security-hub button:disabled { opacity:.65;cursor:not-allowed }
+.security-hub :is(button,input,summary,textarea):focus-visible { outline:2px solid #ffdd99;outline-offset:2px }
+.security-hub button.account-confirm {
+  background:linear-gradient(110deg,#c39250,#ffe8aa 48%,#c29659);border:1px solid #ffda99;color:#2c1e0e;
+  box-shadow:inset 0 0 0 2px #674c29,0 5px 18px #05081242;font-weight:750;
+}
+.security-hub button.warn { color:#f3beb3;border-color:#b9776959;background:linear-gradient(110deg,#492b3599,#261c2999) }
+.security-actions { margin-top:var(--pad);flex-wrap:wrap }
+.security-actions button { min-width:120px }
+.security-request { color:var(--gold);padding:17px;background:#ffc8750b;border:var(--line);margin-bottom:12px }
+.security-request.approved { color:var(--cyan) }
+.security-request.rejected,.security-card .rename-notice { color:#f3beb3 }
+.security-card .rename-notice { margin-top:12px }
+.security-hub .session-manager:not([open]) { margin-top:var(--gap) }
+.security-hub .session-manager>summary { background:var(--surface);padding:var(--pad);border:var(--ice);font-size:17px }
+.session-manager[open]>summary { display:none }
+.session-manager>summary span { margin-left:auto;color:var(--muted);font-size:14px;min-width:0 }
+.session-manager>summary b { display:flex;align-items:center;gap:7px;color:var(--muted);font-size:14px;white-space:nowrap }
+.session-manager>summary b svg { width:15px }
+.session-manager .security-actions { margin:0 0 0 auto }
+.session-manager .security-card>p { margin-bottom:12px }
+.security-hub .session-row { padding:17px;gap:16px;border-bottom:var(--ice);font-size:15px }
+.security-hub .session-row.current { border-left:2px solid var(--cyan);background:linear-gradient(100deg,#24606677,transparent) }
+.session-row>svg,.session-row.current b { color:var(--cyan) }
+.session-row>svg { width:24px;height:24px }
+.session-id { width:23%;min-width:0 }
+.session-id span { display:block;color:var(--muted);font-size:14px }
+.session-clock { display:flex;gap:30px;color:#d8e2ea;font-size:14px }
+.session-clock span+span { color:var(--muted) }
+.session-row button { margin-left:auto }
+.session-proof { display:flex;align-items:center;gap:8px;padding:4px 9px;background:#09162777;border:var(--ice);color:#d3e1ea;font-size:13px }
+.session-proof svg { color:var(--gold);width:15px;height:15px }
+@media(max-width:1100px) {
+  .profile-page[data-security] { --gap:12px;--pad:16px;padding:16px 22px 36px;font-size:14px }
+  .profile-page[data-security]>header { padding-bottom:12px }
+  .profile-page[data-security]>header h1 { font-size:25px }
+  .profile-page[data-security] :is(.profile-section-nav,.security-nav) button { padding-inline:15px }
+  .profile-page[data-security] .identity { min-height:102px;padding:12px 20px;margin-top:14px }
+  .profile-page[data-security] .identity h2 { font-size:22px }
+  .security-crest { width:58px;height:58px }
+  .security-hub { margin-top:16px }
+  .security-heading,.security-actions { gap:9px }
+  .security-symbol { width:36px;height:36px }
+  .security-heading h3,.security-hub>summary b { font-size:20px }
+  .security-card label,.security-card input,.security-hub button,.security-card p { font-size:13px }
+  .security-hub button { padding:7px 12px }
+  .security-actions button { min-width:0 }
+  .security-card input { padding:0 8px 0 32px;height:42px }
+  .security-card label svg { left:8px;width:16px }
+  .security-card label span { margin-top:5px }
+  .security-hub .session-row { padding:11px;gap:11px }
+  .security-hub .session-manager>summary { font-size:15px;padding:14px }
+  .session-clock { display:grid;gap:2px;font-size:13px }
+}
+@media(max-height:510px) and (min-width:651px) {
+  .profile-page[data-security] { --gap:9px;--pad:12px;padding:10px 16px 26px }
+  .profile-page[data-security]>header h1 { font-size:22px }
+  .profile-page[data-security] :is(header,.identity,.security-heading) small { font-size:11px;margin:0 }
+  .profile-page[data-security] .identity-copy { display:grid;grid-template-columns:auto auto;column-gap:10px;align-items:end }
+  .profile-page[data-security] .identity-copy small { grid-column:1/-1 }
+  .profile-page[data-security] .identity-copy span { font-size:11px }
+  .security-hub .security-nav { top:0 }
+  .security-card>.security-heading { margin-bottom:8px;padding-bottom:6px }
+  .security-card label span { margin-top:4px }
+  .profile-page[data-security]>header { padding-bottom:8px }
+  .profile-page[data-security] .identity { min-height:70px;padding:6px 15px;margin-top:10px }
+  .profile-page[data-security] .identity h2 { font-size:19px }
+  .profile-page[data-security] .identity::after { background-size:auto 259% }
+  .security-crest { width:48px;height:48px }
+  .security-hub { margin-top:10px }
+  .security-hub>summary .security-symbol { display:none }
+  .security-heading h3,.security-hub>summary b { font-size:17px }
+  .security-tag { font-size:11px;padding:3px 7px }
+  .security-hub .session-row { font-size:13px;padding:10px }
+  .session-clock { font-size:12px }
+}
+@media(max-width:800px) {
+  .security-pair { grid-template-columns:minmax(0,1fr) }
+  .profile-page[data-security] .identity { flex-wrap:wrap }
+  .profile-page[data-security] .player-actions:has(.admin-button) { flex-basis:100% }
+  .profile-page[data-security] :is(.profile-section-nav,.security-nav) button { padding-inline:7px;font-size:13px }
+}
+@media(max-width:650px) {
+  .profile-page[data-security] { grid-template-columns:minmax(0,1fr);padding:16px 12px calc(35px + env(safe-area-inset-bottom));--gap:12px }
+  .profile-page[data-security] .profile-section-nav { margin-top:12px }
+  .profile-page[data-security] .identity { min-height:90px;padding:10px;gap:7px }
+  .profile-page[data-security] .identity::before { background-position:70% center }
+  .profile-page[data-security] .identity::after { left:37%;background-size:auto 183%;opacity:.75 }
+  .profile-page[data-security] .identity:has(.sandbox-button)::after { left:25% }
+  .profile-page[data-security] .identity h2 { font-size:18px }
+  .profile-page[data-security] .identity-copy { flex:1 0 100px }
+  .profile-page[data-security] .identity-copy span { font-size:11px }
+  .profile-page[data-security] .identity .player-actions { width:auto }
+  .profile-page[data-security] .player-actions .profile-action { font-size:12px;padding:6px 8px }
+  .profile-page[data-security] .identity .record-chip { flex-basis:90px }
+  .security-crest { height:44px;width:44px }
+  .profile-page[data-security] .security-hub .security-nav { position:static;margin-bottom:12px }
+  .security-card { padding:15px 12px }
+  .security-heading h3 { font-size:17px }
+  .security-symbol { width:33px;height:33px }
+  .security-symbol svg { width:19px }
+  .security-card input { padding-left:27px;font-size:12px }
+  .security-fields { gap:9px }
+  .security-actions button { flex:1 }
+  .security-actions p { font-size:12px }
+  .security-tag { font-size:11px;padding-inline:6px }
+  .session-manager .security-heading { flex-wrap:wrap }
+  .session-manager .security-actions { width:100%;margin:6px 0 0 }
+  .security-hub .session-row { display:grid;grid-template-columns:24px minmax(0,1fr) auto;padding:12px 9px;gap:10px }
+  .session-clock { grid-area:2/1/3/3;gap:4px;font-size:12px }
+  .session-id { width:auto;font-size:14px }
+  .session-id span { font-size:11px }
+  .session-proof { grid-area:2/3;justify-self:end;padding:3px 5px;font-size:11px }
+  .session-proof svg { display:none }
+  .session-row button { grid-area:1/3 }
+  .security-hub .session-manager>summary { font-size:13px;gap:6px;padding:12px 8px }
+  .session-manager>summary :is(span,b) { font-size:11px;gap:3px }
+}
+/* The site header occupies 58px in a short landscape viewport. */
+@media(min-width:801px) and (max-width:1100px) and (max-height:480px) {
+  .site-shell .profile-page[data-security] { padding-top:4px;--gap:6px;--pad:8px }
+  .site-shell .profile-page[data-security]>header { padding-bottom:3px }
+  .site-shell .profile-page[data-security] .identity { min-height:56px;margin-top:5px;padding-block:4px }
+  .site-shell .profile-page[data-security] .identity::after { background-size:auto 310% }
+  .site-shell .security-hub { margin-top:4px }
+  .site-shell .security-card>.security-heading { padding-bottom:4px;margin-bottom:4px }
+  .site-shell .security-card label span { margin-top:3px }
+  .site-shell .security-card input { height:40px }
+}
+@media(max-width:355px) {
+  .profile-page[data-security] .player-actions { flex-basis:100% }
+  .security-fields { grid-template-columns:minmax(0,1fr) }
+  .security-hub button { font-size:12px;padding-inline:7px }
+}

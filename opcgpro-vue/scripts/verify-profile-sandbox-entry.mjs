@@ -171,7 +171,7 @@ for (const [room, phase, expected, leaves] of [
   await check(`actual game return: ${JSON.stringify(room)} / ${phase}`, () => {
     const destinations = []; let leaveCount = 0
     const { returnToLobby } = evaluate(`${functionText(sources.game, 'returnToLobby')}\nexports.returnToLobby = returnToLobby`, {}, {
-      tutorial: { value: null }, tutorialTransition: { value: null }, game: { value: { phase } },
+      sample: { value: null }, tutorial: { value: null }, tutorialTransition: { value: null }, game: { value: { phase } },
       l12State: { room, spectating: false }, router: { push: to => destinations.push(to) }, leaveRoom: () => { leaveCount++ },
     })
     returnToLobby()

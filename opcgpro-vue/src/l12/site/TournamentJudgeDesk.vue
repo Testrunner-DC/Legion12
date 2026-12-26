@@ -11,6 +11,9 @@ const appealReasons = reactive<Record<string,string>>({}); const busy = ref(fals
 const accountId = computed(() => platformState.account?.id || '')
 const myMatches = computed(() => props.tournament.rounds.flatMap(round => round.matches)
   .filter(match => match.playerBAccountId && (match.playerAAccountId === accountId.value || match.playerBAccountId === accountId.value)))
+const desk = computed(() => selectedMatch.value
+  ? myMatches.value.find(match => match.id === selectedMatch.value)
+  : myMatches.value.at(-1))
 const caseMatch = (item: TournamentJudgeCase) => props.tournament.rounds.flatMap(round => round.matches).find(match => match.id === item.matchId)
 const availableAssignees = (item: TournamentJudgeCase) => {
   const match = caseMatch(item)
@@ -34,6 +37,11 @@ function appeal(item: TournamentJudgeCase) { const reason = appealReasons[item.i
     <header class="desk-head"><div><small>JUDGE DESK</small><h2>裁判台</h2><p>呼叫裁判、分派无利益冲突的受理人，并记录裁定与申诉。</p></div><span>{{ tournament.judgeCases.length }} 个可见案件</span></header>
     <form v-if="myMatches.length" class="call" @submit.prevent="callJudge"><header><b>呼叫裁判</b><span>选择本人桌次并说明问题</span></header><label><span>桌次</span><select v-model="selectedMatch" required><option value="">选择本人桌次</option><option v-for="match in myMatches" :key="match.id" :value="match.id">第 {{ match.table }} 桌 · {{ match.playerAName }} 对 {{ match.playerBName }}</option></select></label><label><span>问题类型</span><select v-model="category"><option value="rules">规则问题</option><option value="technical">技术问题</option><option value="late">迟到处理</option><option value="result">赛果争议</option></select></label><label><span>紧急程度</span><select v-model="urgency"><option value="normal">普通</option><option value="urgent">紧急</option></select></label><label class="message"><span>问题说明</span><input v-model.trim="message" required maxlength="1000" placeholder="说明问题"></label><button class="primary" :disabled="busy">呼叫裁判</button></form>
     <p v-else class="empty"><b>当前没有可呼叫的桌次</b><span>只有本人参与的赛事桌次可以发起裁判请求。</span></p>
+    <aside v-if="desk" class="event-desk">
+      <small>CURRENT MATCH</small>
+      <h3>第 {{ desk.table }} 桌</h3>
+      <div class="event-pair"><b>{{ desk.playerAName }}</b><span>VS</span><b>{{ desk.playerBName }}</b></div>
+    </aside>
     <div v-if="!tournament.judgeCases.length" class="empty"><b>暂无可见案件</b><span>新的裁判请求会按权限显示在这里。</span></div>
     <article v-for="item in tournament.judgeCases" :key="item.id" class="case"><header><div><small>TABLE {{ item.table }}</small><b>第 {{ item.table }} 桌 · {{ tournamentJudgeCategoryText(item.category) }}</b></div><span class="case-tags"><i>{{ tournamentJudgeStatusText(item.status) }}</i><i :class="{urgent: item.urgency === 'urgent'}">{{ tournamentJudgeUrgencyText(item.urgency) }}</i></span></header><p class="player-message">{{ item.playerMessage }}</p><p v-if="item.resolution" class="resolution"><b>裁定结论</b><span>{{ item.resolution }}</span></p><p v-if="item.appealReason" class="appeal"><b>申诉理由</b><span>{{ item.appealReason }}</span></p><p v-if="!['closed','rejected'].includes(item.status)">{{ item.blocksProgress === false ? '一般咨询 · 不影响比赛推进' : item.appealedAt ? '等待独立裁判复核 · 暂停后续推进' : '未结案 · 暂停后续推进' }}</p>
       <div v-if="canJudge && item.canManage && !['closed','rejected'].includes(item.status)" class="actions manage-actions"><template v-if="item.status !== 'ruled'"><label><span>受理人</span><select v-model="assignees[item.id]"><option value="">选择无利益冲突的受理人</option><option v-for="person in availableAssignees(item)" :key="person.accountId" :value="person.accountId">{{ person.username }}</option></select></label><button :disabled="!assignees[item.id] || busy" @click="assign(item)">分派</button></template><label><span>裁定结论</span><input v-model.trim="resolutions[item.id]" placeholder="记录可执行的裁定"></label><button v-if="item.status !== 'ruled'" class="primary" :disabled="!resolutions[item.id]?.trim() || busy" @click="resolve(item)">作出裁定</button>

@@ -420,6 +420,7 @@ const profileDeckModule = { ensureOfficialPrebuiltDecks: decks.ensureOfficialPre
 
 function tournamentDetailComponent() {
   return compileComponent('src/l12/site/TournamentAccountDetail.vue', {
+    '@/l12/masterBackdrop': { masterBackdrop: () => 'none' },
     '../directorAccess': { useDirectorAccess: () => ({ canDirect: () => false, mayDirect: () => false, wide: vue.ref(false), screenHint: vue.ref('') }) },
     '../game/directorTournament': { canStageMatch: () => false, canStartRelay: () => false,
       startDirectorTournament: () => assert.fail('deck selection must not start a director relay') },

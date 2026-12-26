@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { masterBackdrop } from '@/l12/masterBackdrop'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { publicTournamentApi, platformRequest, type PublicTournamentDetail } from '../platform'
@@ -154,9 +155,9 @@ async function close() {
     <TournamentAwardDeck v-if="active?.awardList" :key="player" :list="active.awardList" :player="active.name"
       :code="report!.code" :rules="report!.rules.ruleset" :verify="verify" @close="close"/>
     <template v-else-if="report && metrics">
-      <header><h2>最终成绩</h2><span>公开牌表覆盖率　{{ share(metrics.published,metrics.players) }}</span></header>
+      <header><div><small>TOURNAMENT REVIEW</small><h2>最终成绩</h2></div><span>公开牌表覆盖率　{{ share(metrics.published,metrics.players) }}</span></header>
       <div class="podium">
-        <div v-for="(p,i) in confirmed.filter(p => p.finish!.finalRank! <= 3)" :key="i">
+        <div v-for="(p,i) in confirmed.filter(p => p.finish!.finalRank! <= 3)" :key="i" :style="{ '--art': masterBackdrop(awardFor(report,p)?.masterId) }">
           <small>{{ placing(p) }}</small><strong>{{ p.name }}</strong>
           <button v-if="awardFor(report,p)" class="link" @click="open(p,$event)">查看参赛牌表</button>
           <span v-else>牌表未公开</span>

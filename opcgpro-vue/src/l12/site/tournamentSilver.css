@@ -1,0 +1,308 @@
+/* Shared by the event hub and both authenticated and public tournament views. */
+#app .site-content:has([data-events]), #app [data-events] {
+  background: url('../../assets/l12/scenes/vault.svg') right center / auto max(100vh, 860px) no-repeat fixed,
+    radial-gradient(ellipse at 74% 32%, #263e51, transparent 71%) fixed,
+    linear-gradient(110deg,#091421,#102537 60%,#09131f) fixed;
+}
+#app [data-events] {
+  --gold: #eed29d;
+  --paper: #faf3e4;
+  --muted: #adbfce;
+  --aqua: #93dfd8;
+  --rule: 1px solid #aac7df32;
+  --panel: linear-gradient(117deg, #182e41ed, #0b1929f2);
+  --field: #061321bc;
+  --dial: url('../../assets/l12/scenes/dial.svg');
+  --l12-ui-accent: var(--gold);
+  --l12-ui-info: var(--aqua);
+  --l12-ui-line: #aac7df32;
+  --l12-ui-text: var(--paper);
+  --l12-ui-text-muted: var(--muted);
+  box-sizing: border-box;
+  color: var(--paper);
+  padding: clamp(22px, 2.5vw, 44px) clamp(18px, 4vw, 78px) 56px;
+  width: 100%;
+  max-width: 1660px;
+  min-height: 100%;
+  align-content: start;
+  margin: 0 auto;
+  gap: 16px;
+  line-height: 1.55;
+}
+#app [data-events] :where(p,h1,h2,h3,span,b,button,article,section,header,form,label,nav,details,summary) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#app [data-events] :is(button, input, textarea, select) {
+  font-family: inherit;
+  box-sizing: border-box;
+  color-scheme: dark;
+  border-radius: 0;
+  max-width: 100%;
+}
+#app [data-events] :is(input:not([type="checkbox"],[type="radio"]),textarea,select) {
+  min-height: 44px;
+  color: #f0f3f4;
+  background-color: var(--field);
+  border: var(--rule);
+  padding: 9px 12px;
+}
+#app [data-events] option { background: #0c1a29; color: #eef3f6 }
+#app [data-events] :is(button,input,select,summary,textarea,a):focus-visible { outline: 2px solid var(--aqua); outline-offset: -2px }
+#app [data-events] button:disabled { opacity: .6 }
+#app [data-events] button.primary, #app [data-events] .report>header button {
+  box-shadow: inset 0 0 0 2px #6e5339, inset 0 0 0 3px #ffe6ac;
+  border: 1px solid #f6d798;
+  background: linear-gradient(106deg,#be914d,#ffe8aa 48%,#c79959);
+  color: #281b0e;
+  min-height: 44px;
+  font-weight: 800;
+}
+#app [data-events] button:enabled:hover { filter: brightness(1.12) }
+#app [data-events] :is(.section-tabs,.tabs,.review>nav) {
+  border-block: var(--rule);
+  padding: 0;
+  background: #04101e8f;
+  gap: 0;
+  align-items: stretch;
+}
+#app [data-events] :is(.section-tabs,.tabs,.review>nav) button {
+  flex: 1 0 auto;
+  min-height: 48px;
+  padding: 10px 16px;
+  background: none;
+  color: #d8e2eb;
+  border: none;
+  font-weight: 700;
+  font-size: 15px;
+}
+#app [data-events] :is(.section-tabs,.tabs,.review>nav) :is(button.active,button[aria-current="page"],button[aria-pressed="true"]),
+#app [data-events] .stepper li.active {
+  background: linear-gradient(transparent,#c8a36936);
+  box-shadow: inset 0 -3px var(--gold);
+  color: var(--gold);
+}
+#app [data-events] .page-head :is(h1,small),#app [data-events] .event-heading strong { color: var(--paper) }
+#app [data-events] :is(.page-head,.event-heading,.career-history,.desk-head,.management-head,.wizard-head,.personal,.section-title,.report,.review,.round,.event-desk) :is(header>div,header,.section-title,.event-desk)>small,
+#app [data-events] :is(.event-heading,.page-head,.section-title,.wizard-head,.event-desk) small, #app [data-events] .eyebrow small {
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+#app [data-events] :is(.panel,.career-history,.review,.registration-callout,.tournament-announcement,.eligibility-dialog) {
+  border-radius: 0;
+  border: var(--rule);
+  background: var(--panel);
+  box-shadow: none;
+  padding: clamp(16px,1.65vw,30px);
+}
+#app [data-events].hub-page .page-head { border: none; padding: 0 0 8px; margin: 0 }
+#app [data-events].hub-page h1 { font-size: clamp(25px,2.4vw,38px); margin: 4px 0 0 }
+#app [data-events] .eligibility-badge:not(.pending,.rejected) { border: none; color: var(--aqua); background: none }
+#app [data-events] .event-filters { border: none; padding: 0; background: transparent; margin: 0 }
+#app [data-events] .toolbar { gap: 16px; align-items: end }
+#app [data-events] .phase-groups { display: grid; gap: 20px }
+#app [data-events] .phase-groups h2 { font-size: 15px; color: #e5edf4; margin: 0 0 8px }
+#app [data-events] .phase-groups h2 small { color: var(--gold); margin-left: 6px }
+#app [data-events] .summary-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px }
+#app [data-events] .career { background: linear-gradient(90deg,#19374aae,#0a1829d9); border-block: var(--rule) }
+#app [data-events] .career b { color: var(--gold) }
+#app [data-events] .career-history>button { border-color: #a2c3da26; background: transparent }
+#app [data-events] .career-history>button:hover { background: #79cabe14 }
+#app [data-events][data-scene="0"], #app [data-events] .summary-card[data-scene="0"] {
+  --event-portrait: url('/assets/l12/deck-banners/S01-01M1.png');
+  --event-scene: url('../../assets/l12/scenes/tianting.webp');
+}
+#app [data-events][data-scene="1"], #app [data-events] .summary-card[data-scene="1"] {
+  --event-portrait: url('/assets/l12/deck-banners/S02-05M1.png');
+  --event-scene: url('../../assets/l12/scenes/olympus.webp');
+}
+#app [data-events][data-scene="2"], #app [data-events] .summary-card[data-scene="2"] {
+  --event-portrait: url('/assets/l12/deck-banners/S01-03M1.png');
+  --event-scene: url('../../assets/l12/scenes/asgard.webp');
+}
+#app [data-events][data-scene="3"], #app [data-events] .summary-card[data-scene="3"] {
+  --event-portrait: url('/assets/l12/deck-banners/S01-04M1.png');
+  --event-scene: url('../../assets/l12/scenes/gaotianyuan.webp');
+}
+#app [data-events][data-scene="4"], #app [data-events] .summary-card[data-scene="4"] {
+  --event-portrait: url('/assets/l12/deck-banners/S01-02M1.png');
+  --event-scene: url('../../assets/l12/scenes/taiyangcheng.webp');
+}
+#app [data-events][data-scene="5"], #app [data-events] .summary-card[data-scene="5"] {
+  --event-portrait: url('/assets/l12/deck-banners/S02-06M1.png');
+  --event-scene: url('../../assets/l12/scenes/otherworld.webp');
+}
+#app [data-events] :is(.summary-card,.detail-page-head,.event-deck,.places article,.podium>div), #app [data-events].public-detail .page-head {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(98deg,#081727 8%,#132a3ecf 48%,#12334a5c), var(--event-scene) center 43% / cover;
+  border: var(--rule);
+  border-radius: 0;
+  text-align: left;
+  text-shadow: 0 1px 6px #061320;
+}
+#app [data-events] :is(.summary-card,.detail-page-head,.event-deck,.places article,.podium>div)::before,
+#app [data-events].public-detail .page-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 43%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(0deg,#08131ffc,#08131f26 58%), var(--art,var(--event-portrait)) left 36% / auto 144% no-repeat;
+  mask-image: linear-gradient(90deg,transparent,#000 40%,#000 84%,transparent);
+}
+#app [data-events] :is(.summary-card,.detail-page-head,.event-deck,.places article,.podium>div)::after,
+#app [data-events].public-detail .page-head::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg,#f4d18e,transparent) left top / 84px 1px no-repeat,
+    linear-gradient(#f4d18e,transparent) left top / 1px 64px no-repeat,
+    var(--dial) 127% center / 70% auto no-repeat;
+  opacity: .55;
+}
+#app [data-events] .summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 210px;
+  padding: 18px 20px 12px;
+  box-shadow: none;
+  color: var(--paper);
+}
+#app [data-events] .summary-card:hover { border-color: #e9c385af }
+#app [data-events] .summary-tags { order: -1; gap: 6px; flex-wrap: wrap; align-items: center }
+#app [data-events] .summary-tags em { background: #102338ab; color: #e6eff4; padding: 3px 7px; border: none; font-size: 12px }
+#app [data-events] .summary-tags em:first-child { color: var(--gold); border: 1px solid #f1cf834d; background: #342714cc }
+#app [data-events] .summary-card:is([data-status="running"],[data-status="registration"]) em:first-child { background: #0c3d41d9; color: var(--aqua); border-color: #81dbd281 }
+#app [data-events] .summary-top b { font-size: 21px; line-height: 1.35; text-shadow: 0 1px 5px #000; color: #fff8e9 }
+#app [data-events] .summary-top small { font-size: 11px; letter-spacing: .1em; color: var(--gold) }
+#app [data-events] .summary-facts { display: grid; grid-template-columns: 1fr auto; gap: 9px; margin-top: auto }
+#app [data-events] .summary-facts>span { min-width: 0; display: grid; align-content: start }
+#app [data-events] .summary-facts>span:first-child { grid-column: 1/-1; display: flex; gap: 9px; flex-wrap: wrap; align-items: center }
+#app [data-events] .summary-facts :is(b,small,strong,.tournament-participant-counts>span) { color: #f0f4f6; text-shadow: 0 1px 4px #000; line-height: 1.45 }
+#app [data-events] .summary-facts small { color: #c8d5df }
+#app [data-events] .open-cue { padding-top: 6px; width: 100%; min-height: 28px; border-top: var(--rule); color: var(--gold) }
+#app [data-events] .event-heading { display: flex; gap: 24px; align-items: center; border-bottom: var(--rule); padding-bottom: 16px }
+#app [data-events] .event-heading .back { color: var(--gold); flex: none; margin: 0 }
+#app [data-events] .event-heading div { border-left: var(--rule); padding-left: 22px; display: grid }
+#app [data-events] .event-heading strong { font-size: 22px }
+#app [data-events].detail-page :is(.page-head,.detail-page-head) { padding: 22px 26px; min-height: 135px; margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px }
+#app [data-events].detail-page :is(.page-head,.detail-page-head)::before {
+  inset-inline: 39% 6%;
+  background: var(--event-portrait) left 33% / auto 238% no-repeat;
+  mask-image: linear-gradient(90deg,transparent,#000 30%,#000 51%,transparent 86%);
+}
+#app [data-events].detail-page :is(.page-head,.detail-page-head)>div:first-child { max-width: 60% }
+#app [data-events].detail-page :is(.page-head,.detail-page-head) h1 { color: var(--paper); text-shadow: 0 1px 4px #060c11 }
+#app [data-events].detail-page :is(.event-owner,.page-head p,.detail-page-head p) { color: #e0ebf3; font-size: 14px }
+#app [data-events] .header-actions { flex-wrap: wrap; gap: 7px; min-width: 0 }
+#app [data-events] .header-actions button:not(.primary) { color: var(--paper); border: var(--rule); background: #061525a8 }
+#app [data-events] .event-brief { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin-top: -16px; background: linear-gradient(96deg,#17374d,#0b1829eb); border: var(--rule) }
+#app [data-events] .event-brief p { margin: 0; padding: 14px 22px; display: grid; align-content: start; gap: 4px; border-right: var(--rule) }
+#app [data-events] .event-brief small { color: #ccdce6; font-size: 13px }
+#app [data-events] .event-brief :is(b,strong) { color: var(--gold); font-size: 17px; font-weight: 700 }
+#app [data-events] .event-brief .tournament-participant-counts>span { color: #cfe1ec }
+#app [data-events] :is(.overview,.facts) { display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; padding: 0; border: 0; background: none }
+#app [data-events] .overview:has(.personal) { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start }
+#app [data-events] :is(.overview,.facts) :is(.personal,.plan-summary),#app [data-events] :is(.judge-desk .call,.event-desk,.judge-desk .case,.management-panel .operation-group,.management-panel .transfer-group) {
+  grid-column: auto;
+  border: var(--rule);
+  background: var(--panel);
+  padding: clamp(15px,1.5vw,27px);
+  box-sizing: border-box;
+  margin: 0;
+  max-width: 100%;
+}
+#app [data-events] :is(.personal,.plan-summary) { gap: 16px; align-content: start }
+#app [data-events] :is(.overview,.facts) .plan-heading::before { content: "RULES"; color: var(--gold); width: 100%; letter-spacing: .12em; font-size: 12px; font-weight: bold }
+#app [data-events] .overview .personal { display: grid; grid-template-columns: minmax(0,1fr) }
+#app [data-events] .personal header { display: grid; gap: 6px; border-bottom: var(--rule); padding-bottom: 16px }
+#app [data-events] .personal h2 { color: var(--paper); font-size: 21px }
+#app [data-events] .personal-actions { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px }
+#app [data-events] .personal-actions button { width: 100%; min-height: 46px; white-space: normal; margin: 0 }
+#app [data-events] .personal-actions .event-deck { min-height: 90px; text-align: left; padding: 18px 38% 18px 20px; font-weight: bold; color: var(--paper); background: linear-gradient(90deg,#142b41,#0d1d30) }
+#app [data-events] .personal-actions .event-deck::before {
+  inset-inline: 38% 0;
+  background: var(--art) left 34% / auto 210% no-repeat;
+  mask-image: linear-gradient(90deg,transparent,#000 32%,#000 56%,transparent);
+}
+#app [data-events] .personal-actions button.danger { color: #edb1b1; width: auto; justify-self: start }
+#app [data-events] :is(.overview,.facts) .plan-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 18px }
+#app [data-events] :is(.overview,.facts) .plan-grid>div { padding-block: 10px; border-bottom: var(--rule); min-width: 0 }
+#app [data-events] .overview:has(.personal) .plan-grid { grid-template-columns: minmax(0,1fr) }
+#app [data-events] :is(.overview,.facts) .plan-grid dd { margin: 0; color: var(--paper); overflow-wrap: anywhere }
+#app [data-events] :is(.overview,.facts) .plan-grid dt { color: var(--muted); font-size: 13px }
+#app [data-events] .round { border-color: #b2cce132; background: transparent; padding: 0 }
+#app [data-events] .round header { padding: 5px 0 15px; gap: 12px; flex-wrap: wrap; border-bottom: var(--rule) }
+#app [data-events] .match-list { gap: 0 }
+#app [data-events] .round .match { padding: 15px 12px; border: none; border-bottom: var(--rule); background: transparent; align-items: center }
+#app [data-events] .match-table b, #app [data-events] .match-players b span { color: var(--gold) }
+#app [data-events] .match-actions button:not(.danger,.primary) { color: var(--aqua); background: #0e3b43; border-color: #84d9cf69 }
+#app [data-events] :is(.standings-table,.standings) .thead { background: #6b94af22; color: var(--gold) }
+#app [data-events] .standings-table article.personalRank { background: #57c8bd29; box-shadow: inset 3px 0 var(--aqua) }
+#app [data-events] .standings-table article { border-bottom: var(--rule) }
+#app [data-events] .standings-table article b { color: var(--gold) }
+#app [data-events] .wizard .stepper { background: #061223c9; border-block: var(--rule); padding: 0; gap: 0 }
+#app [data-events] .wizard .stepper li { padding: 14px; background: none; border: 0; color: #c7d6e2 }
+#app [data-events] .wizard .stepper li b { background: #b8985c1a; color: var(--gold); border: var(--rule); border-radius: 50% }
+#app [data-events] .wizard .stepper li.active { background: linear-gradient(#2e344000,#d8ba7338); color: var(--gold) }
+#app [data-events] .wizard :is(.fields,.wizard-head,.wizard-footer) { border-color: #abc4da38 }
+#app [data-events] .wizard .info-note { background: #b6904821; border-left: 2px solid var(--gold); color: #eee4c9 }
+#app [data-events] .panel:has(>.management-panel,>.judge-desk) { padding: 0; background: none; border: 0 }
+#app [data-events] :is(.management-panel,.judge-desk) { display: grid; gap: 16px; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start }
+#app [data-events] :is(.management-panel,.judge-desk)>* { grid-column: 1/-1 }
+#app [data-events] .management-panel .operation-group:has(.tournament-announcement) { grid-column: 1/-1 }
+#app [data-events] .management-panel .operation-group .tournament-announcement { background: transparent; border: 0; padding: 0 }
+#app [data-events] .management-panel .operation-group { align-self: stretch }
+#app [data-events] .management-panel .transfer-group,#app [data-events] .judge-desk .case { grid-column: 1/-1 }
+#app [data-events] .management-panel .danger-zone { border-color: #d78d8d70; background: #381e2680 }
+#app [data-events] .management-panel .reason-field {
+  grid-column: auto;
+  align-self: stretch;
+  align-content: start;
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: var(--rule);
+  background: var(--panel);
+}
+#app [data-events] .management-panel .reason-field::before {
+  content: 'OPERATIONS';
+  font-size: 11px;
+  letter-spacing: .13em;
+  color: var(--gold);
+}
+#app [data-events] .management-panel .reason-field input { width: 100%; min-width: 0 }
+#app [data-events] .management-panel .actions { flex-wrap: wrap }
+#app [data-events] .management-panel .visibility-form { grid-template-columns: repeat(2,minmax(0,1fr)) }
+#app [data-events] .judge-desk .call { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px }
+#app [data-events] .judge-desk .call :is(header,.message,button,label:first-of-type) { grid-column: 1/-1 }
+#app [data-events] .judge-desk .call :is(input,select) { width: 100%; min-width: 0 }
+#app [data-events] .event-desk { align-self: stretch }
+#app [data-events] .event-desk h3 { margin: 8px 0 18px }
+#app [data-events] .event-desk .event-pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; padding: 24px 8px; background: var(--dial) center / 160px no-repeat,linear-gradient(90deg,#154046,#0d1b2a,#332531); text-align: center }
+#app [data-events] .event-desk span { color: var(--gold); font-weight: 800 }
+#app [data-events] .judge-desk .case:has(.manage-actions) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px 24px }
+#app [data-events] .case:has(.manage-actions)>* { grid-column: 1 }
+#app [data-events] .case:has(.manage-actions) .manage-actions { grid-column: 2; grid-row: 1 / span 4; display: grid; grid-template-columns: minmax(0,1fr); align-content: start; padding: 0; border: none }
+#app [data-events] :is(.review .podium,.report .places) { display: grid; gap: 16px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+#app [data-events] :is(.review .podium>div,.report .places article) { padding: 20px; min-height: 160px; display: grid; gap: 6px; align-content: center; background: linear-gradient(115deg,#091623,#1b3449) }
+#app [data-events] :is(.podium>div,.places article) strong { color: var(--paper); font-size: 20px }
+#app [data-events] :is(.podium>div,.places article) :is(small,summary) { color: var(--gold) }
+#app [data-events] .places article:has(details[open]) { grid-column: 1/-1; background: #091827 }
+#app [data-events] .places article:has(details[open])::before { opacity: .15 }
+#app [data-events] .review .pair { border-bottom: var(--rule); padding-block: 14px }
+
+#app [data-events] .event-visibility header b::before,
+#app [data-events] .judge-desk .call header b::before { display: block; letter-spacing: .13em; font-size: 11px; color: var(--gold) }
+#app [data-events] .event-visibility header b::before { content: "VISIBILITY" }
+#app [data-events] .judge-desk .call header b::before { content: "CALL A JUDGE" }
+#app [data-events] .tournament-announcement h2 { font-size: 17px }
+#app [data-events] .tournament-announcement .announcement-text { line-height: 1.65 }
+#app [data-events] .report { border: var(--rule); background: var(--panel); border-radius: 0; padding: 16px }
+#app [data-events] .report>header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap }

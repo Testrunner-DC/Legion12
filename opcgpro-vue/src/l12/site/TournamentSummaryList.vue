@@ -4,7 +4,7 @@ import { tournamentFormatText, tournamentStatusText, tournamentViewerRoleText } 
 import TournamentParticipantCounts from './TournamentParticipantCounts.vue'
 
 import { computed } from 'vue'
-import { localTime } from './tournamentReview'
+import { eventScene, localTime } from './tournamentReview'
 const props = defineProps<{ items: Array<TournamentSummary | PublicTournamentSummary>; loading: boolean }>()
 const groups = computed(() => ([
   ['running','进行中'],['registration','即将举行'],['completed','已完赛'],['canceled','已取消'],
@@ -21,7 +21,7 @@ const displayTime = localTime
   <div v-else class="phase-groups">
     <section v-for="group in groups" :key="group.status"><h2>{{ group.title }} <small>{{ group.items.length }}</small></h2>
     <div class="summary-grid">
-    <button v-for="item in group.items" :key="item.code" class="summary-card" :data-status="item.status" type="button" @click="$emit('open', item.code)">
+    <button v-for="item in group.items" :key="item.code" class="summary-card" :data-status="item.status" :data-scene="eventScene(item.code)" type="button" @click="$emit('open', item.code)">
       <span class="summary-top"><span><small>{{ item.code }}</small><b>{{ item.name }}</b></span><i v-if="'requiresAction' in item && item.requiresAction">需要处理</i></span>
       <span class="summary-tags"><em>{{ tournamentStatusText(item.status) }}</em><em>{{ tournamentFormatText(item.format) }}</em><em v-if="item.operationMode === 'automated'">自动运行</em><em v-if="'viewerRole' in item" class="role">{{ tournamentViewerRoleText(item.viewerRole) }}</em></span>
       <span class="summary-facts"><span><small>计划开赛 · 当地时间</small><b>{{ displayTime(item.startAt) }}</b></span><span><small>主办者</small><b>{{ item.organizerName }}</b></span><span><small>参赛人数</small><TournamentParticipantCounts :counts="item.counts" :max-players="item.maxPlayers"/></span></span>

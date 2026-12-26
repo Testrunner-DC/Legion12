@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import './tournamentSilver.css'
+import './tournamentSilver.mobile.css'
 import { careerFinish } from './tournamentResults'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -171,9 +173,9 @@ onMounted(() => { void refreshEligibility() })
 </script>
 
 <template>
-  <main class="hub-page">
+  <main class="hub-page" data-events :data-section="section">
     <header class="page-head">
-      <div><small>TOURNAMENT CENTER</small><h1>赛事中心</h1></div>
+      <div><small>{{ section === 'create' ? 'CREATE TOURNAMENT' : 'TOURNAMENTS' }}</small><h1>{{ section === 'create' ? '创建赛事' : '赛事中心' }}</h1></div>
       <div class="page-head-actions">
         <b v-if="identity && eligibility?.effective" class="eligibility-badge">已获得赛事资质</b>
         <b v-else-if="identity && eligibility?.status === 'pending'" class="eligibility-badge pending">赛事资质待审核</b>

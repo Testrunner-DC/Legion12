@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import TournamentReview from './TournamentReview.vue'
-import { localTime } from './tournamentReview'
+import { eventScene, localTime } from './tournamentReview'
 import TournamentSchedulePanel from './TournamentSchedulePanel.vue'
 import TournamentPairingRules from './TournamentPairingRules.vue'
 import TournamentProgressPanel from './TournamentProgressPanel.vue'
@@ -160,12 +160,21 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
 </script>
 
 <template>
-  <main class="public-detail detail-page" :data-schedule-blocked="scheduleBlocked || 'ready'">
-    <button class="back" @click="router.push('/battle/tournaments')">← 返回赛事中心</button>
+  <main class="public-detail detail-page" data-events :data-tab="tab" :data-scene="tournament && eventScene(tournament.code)" :data-schedule-blocked="scheduleBlocked || 'ready'">
+    <div class="event-heading">
+      <button class="back" @click="router.push('/battle/tournaments')">← 返回赛事中心</button>
+      <div><small>TOURNAMENT</small><strong>赛事详情</strong></div>
+    </div>
     <p v-if="loading" class="panel" role="status">正在加载赛事…</p>
     <section v-else-if="!tournament" class="panel"><p class="notice" role="alert">{{ notice }}</p><button class="primary" @click="login">登录后继续</button></section>
     <template v-else>
-      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : tournament.status === 'completed' ? '登录查看对局回放' : '登录查看我的赛事' }}</button></div></header>
+      <header class="page-head"><div><small>{{ tournament.code }} · {{ tournamentStatusText(tournament.status) }}</small><h1>{{ tournament.name }}</h1><div class="event-owner">主办者　{{ tournament.organizerName }}</div><p>{{ tournament.description || '暂无赛事简介' }}</p></div><div class="header-actions"><button @click="copyLink">复制链接</button><button class="primary" @click="login">{{ entry?.available ? '登录查看补录资格' : entry?.canRegister ? '登录并报名' : tournament.status === 'completed' ? '登录查看对局回放' : '登录查看我的赛事' }}</button></div></header>
+      <section v-if="tab === 'overview'" class="event-brief">
+        <p><small>计划开赛</small><b>{{ localTime(tournament.startAt) }}</b></p>
+        <p><small>参赛人数</small><TournamentParticipantCounts :settled="tournament.status === 'registration' && !entry?.ready" :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p>
+        <p><small>赛事阶段</small><b>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</b></p>
+        <p><small>运行方式</small><b>{{ tournament.operationMode === 'automated' ? '自动运行' : '人工管理' }}</b></p>
+      </section>
       <TournamentReview v-if="tab === 'overview' && tournament.status === 'completed' && tournament.registrationVisibility === 'public'" :code="tournament.code" :initial="tournament" />
       <p v-if="tournament.status === 'running' && tab === 'overview'" class="panel">当前轮次　{{ tournament.rounds.at(-1)?.number ?? '等待公布' }}　·　登录后按本桌权限观战</p>
       <section v-if="tournament.status === 'registration' && entry" class="panel registration-callout" aria-label="赛事报名">
@@ -187,12 +196,11 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
         :standing-round="standings[0]?.roundNumber" :restricted="tournament.registrationVisibility === 'staff'"
         :swiss="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" />
       <TournamentPairingRules :policy="tournament.pairingPolicy" />
-      <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
       <nav class="tabs" aria-label="赛事详情"><button v-for="item in tabs" :key="item[0]" :class="{ active: tab === item[0] }" :aria-current="tab === item[0] ? 'page' : undefined" @click="tab = item[0]">{{ item[0] === 'standings' && tournament.status === 'completed' && tournament.registrationVisibility === 'public' ? '排名与战报' : item[1] }}</button></nav>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="tab === 'overview'" class="panel facts">
         <TournamentPlanSummary :source="tournament" :changes="planHistory?.changes" />
-        <p><small>主办者</small><b>{{ tournament.organizerName }}</b></p><p><small>参赛人数</small><TournamentParticipantCounts :settled="tournament.status === 'registration' && !entry?.ready" :counts="tournament.counts" :max-players="tournament.maxPlayers"/></p><p><small>赛事阶段</small><b>{{ tournament.status === 'registration' && !entry?.ready ? entry?.title : tournamentPhaseText(tournament.phase) }}</b></p><p><small>报名状态</small><b>{{ tournament.status === 'registration' ? entry?.title : '报名关闭' }}</b></p></section>
+        <p><small>报名状态</small><b>{{ tournament.status === 'registration' ? entry?.title : '报名关闭' }}</b></p></section>
       <section v-else-if="tab === 'schedule'" class="rounds">
         <p v-if="!tournament.rounds.length" class="panel empty">赛程尚未公布</p>
         <section v-for="round in tournament.rounds" :key="round.number" class="panel round"><header><h2>第 {{ round.number }} 轮</h2><span>{{ round.stage === 'elimination' ? '淘汰赛' : '瑞士轮' }} · {{ tournamentRoundStatusText(round.status) }}</span></header><article v-for="match in round.matches" :key="match.table" class="match"><b>第 {{ match.table }} 桌</b><span>{{ match.playerAName || '参赛者' }} <i>vs</i> {{ match.playerBName || (match.result === 'bye' ? '轮空' : '参赛者') }}</span><span>{{ match.status === 'completed' ? tournamentResultText(match.result) : tournamentMatchStatusText(match.status) }}</span></article></section>
@@ -211,6 +219,7 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
       </section>
       <section v-else-if="tab === 'participants'" class="panel"><h2>参赛者</h2><p v-if="tournament.registrationVisibility === 'staff'" class="empty">参赛名单仅工作人员可见</p><p v-else-if="!tournament.participants.length" class="empty">暂无参赛者</p><div v-else class="participants"><article v-for="(person,index) in tournament.participants" :key="index"><b>{{ person.name }}</b><span>{{ participantStatus(person.status) }}</span></article></div></section>
       <section v-else class="panel rules"><h2>赛事规则</h2><p><small>规则版本</small>{{ tournament.rules.ruleset }}</p><p><small>天灾</small>{{ tournamentDisasterModeText(tournament.rules.disasterMode) }}</p><p><small>对局计时</small>{{ tournamentTimeControlLabel(tournament.rules.timeControl) }}</p><p><small>签到窗口</small>{{ tournament.checkInMinutes }} 分钟</p><p><small>迟到宽限</small>{{ tournament.rules.lateGraceMinutes }} 分钟</p><p v-if="tournament.rules.banList"><small>禁限说明</small>{{ tournament.rules.banList }}</p><TournamentRankingRules :official="tournament.progress?.officialRates" v-if="tournament.format === 'swiss' || tournament.format === 'swiss-cut'" /><RulesCardSummary :disaster-card-ids="tournament.rules.disasterCardIds" :card-restrictions="tournament.rules.cardRestrictions" :disaster-mode="tournament.rules.disasterMode"/></section>
+      <TournamentAnnouncement :tournament-id="tournament.code" :version="0" :announcement="tournament.announcement" :can-edit="false" :busy="false" />
     </template>
     <TournamentDisasterSummary v-if="tournament && tab === 'schedule'" :code="tournament.code" :rounds="tournament.rounds" />
   </main>

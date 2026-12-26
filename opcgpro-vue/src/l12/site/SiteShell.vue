@@ -86,6 +86,7 @@ const auth = reactive({ username: '', password: '' })
 const authBusy = ref(false)
 const authNotice = ref('')
 async function submitAuth() {
+  if (authBusy.value || !auth.username.trim() || !auth.password) return
   authBusy.value = true
   authNotice.value = ''
   try {
@@ -388,16 +389,29 @@ onBeforeUnmount(() => {
     </SocialPopover>
 
     <div v-if="accountGate" class="site-modal-mask account-gate ui-state-scope">
-      <section class="site-modal auth-modal">
-        <header><div><small>BATTLE ACCOUNT</small><h2>登录后进入对战</h2></div><button title="返回主页" @click="router.push('/')">×</button></header>
-        <p>对战、赛事、好友、排行榜和个人对局记录使用同一账号身份。</p>
-        <div class="auth-tabs"><button :class="{ active: authMode === 'login' }" @click="authMode = 'login'">登录</button><button :class="{ active: authMode === 'register' }" @click="authMode = 'register'">注册</button></div>
-        <label>用户名<input v-model="auth.username" autocomplete="username"/></label>
-        <small v-if="authMode === 'register'" class="username-rule-hint">2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
-        <label>密码<input v-model="auth.password" type="password" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" @keyup.enter="submitAuth"/></label>
-        <p v-if="authNotice" class="auth-notice">{{ authNotice }}</p>
-        <button class="auth-submit" :disabled="authBusy || !auth.username.trim() || !auth.password" @click="submitAuth">{{ authMode === 'login' ? '登录并进入' : '注册并进入' }}</button>
-        <button class="auth-home" @click="router.push('/')">返回主页</button>
+      <section class="auth-modal account-entry" :class="{ registering: authMode === 'register' }" role="dialog" aria-labelledby="battle-account-heading">
+        <div class="account-poster">
+          <div class="account-crest"><img src="/favicon.png" alt=""/><div>十二军团<small>TWELVE LEGIONS</small></div></div>
+          <div class="account-insignia"><span aria-hidden="true">✦</span>{{ authMode === 'register' ? '奥林匹斯　/　阿尔忒弥斯' : '天廷　/　杨戬' }}</div>
+        </div>
+        <div class="account-access">
+          <div class="entry-fields">
+            <div><small>BATTLE ACCOUNT</small><h2 id="battle-account-heading">登录后进入对战</h2></div>
+            <p>对战、赛事、好友、排行榜和个人对局记录使用同一账号身份。</p>
+            <div class="auth-tabs">
+              <button :class="{ active: authMode === 'login' }" :aria-pressed="authMode === 'login'" :disabled="authBusy" @click="authMode = 'login'">登录</button>
+              <button :class="{ active: authMode === 'register' }" :aria-pressed="authMode === 'register'" :disabled="authBusy" @click="authMode = 'register'">注册</button>
+            </div>
+            <form :aria-busy="authBusy" @submit.prevent="submitAuth">
+              <label>用户名<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10M3 21c.5-9 17.5-9 18 0"/></svg><input v-model="auth.username" :placeholder="authMode === 'register' ? '2–11 个可见字符' : '请输入用户名'" autocomplete="username" required :disabled="authBusy"/></span></label>
+              <label>密码<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v11H4zM7 10V7a5 5 0 0110 0v3M12 14v3"/></svg><input v-model="auth.password" type="password" placeholder="请输入密码" maxlength="128" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" required :disabled="authBusy"/></span></label>
+              <small v-if="authMode === 'register'" class="form-support">用户名长度为 2–11 个可见字符，不得包含冒充官方、辱骂、色情、违法交易或广告导流内容。</small>
+              <p v-if="authNotice" role="alert" class="auth-notice">{{ authNotice }}</p>
+              <button type="submit" class="auth-submit" :disabled="authBusy || !auth.username.trim() || !auth.password">{{ authMode === 'login' ? '登录并进入' : '注册并进入' }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 7 7-7 7"/></svg></button>
+            </form>
+            <button class="auth-home" @click="router.push('/')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7 7-7-7 7-7"/></svg>返回主页</button>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -437,7 +451,7 @@ onBeforeUnmount(() => {
 .site-utilities .utility-unread{position:absolute;right:-8px;bottom:-7px;display:grid;min-width:18px;height:18px;place-items:center;padding:0 3px;border-radius:10px;background:#be3340;color:#fff;font:900 12px/1 monospace}.site-utilities button.has-unread{color:#f2d478}.online-unread{display:inline-block!important;margin-top:5px!important;padding:2px 6px;border:1px solid #a93642;background:#2d1117;color:#ef9ca5!important;font-size:12px!important;font-style:normal;font-weight:900}.online-actions{flex-wrap:wrap;justify-content:flex-end}
 .audio-setting{display:flex;align-items:center;gap:12px}.audio-setting input{width:150px}
 @media(max-width:700px){.mobile-brand img{width:30px;height:30px;border:0;border-radius:0;object-fit:contain;filter:brightness(0) invert(1)}.mobile-brand b{display:none}}
-.auth-modal>p{color:#87939a;font-size:14px;line-height:1.7}.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0}.auth-tabs button,.auth-home{padding:11px;border:1px solid #46535b;background:#080e13;color:#9aa3a7;font-weight:900}.auth-tabs button.active{border-color:#e1c16c;background:#2a2414;color:#f2d985}.auth-modal label{display:block;margin:13px 0;color:#abb3b6;font-size:14px;font-weight:900}.auth-modal input{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid #4b5860;background:#080e13;color:#fff}.auth-submit{width:100%;margin-top:16px;padding:12px;border:1px solid #e1c16c;background:#e1c16c;color:#080b0d;font-weight:900}.auth-submit:disabled{opacity:.45}.auth-home{width:100%;margin-top:8px}.auth-notice{padding:9px!important;border-left:3px solid #a72e39;background:#291016;color:#e5aab0!important}.account-gate{z-index:140}
+.account-gate{z-index:140}
 .alternate-art-notification-mask{z-index:180}.alternate-art-notification{width:min(660px,92vw)}.alternate-art-reward{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);align-items:center;gap:24px;margin-top:18px}.alternate-art-reward>img,.alternate-art-reward>:deep(.l12-card-image){width:100%;max-height:330px;object-fit:contain;background:#050708}.alternate-art-reward p{margin:0;color:#f2d77e;font-size:18px;font-weight:900;line-height:1.75}.alternate-art-reward span,.alternate-art-reward small{display:block;margin-top:10px;color:#8e9ba0}.alternate-art-confirm{width:100%;margin-top:20px;padding:12px;border:1px solid #e1c16c;background:#e1c16c;color:#080b0d;font-weight:900}@media(max-width:700px){.alternate-art-notification-mask{align-items:center;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}.alternate-art-notification{width:min(520px,100%);border:1px solid #526067}.alternate-art-reward{grid-template-columns:110px minmax(0,1fr);gap:14px}.alternate-art-reward p{font-size:15px}.alternate-art-reward>img,.alternate-art-reward>:deep(.l12-card-image){max-height:190px}}
 .online-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:#b6dedb}
 .online-summary button{min-height:40px;border:1px solid #397474;background:#0e292e;color:#a9e5da;padding:6px 12px;font-size:14px;font-weight:700}
@@ -482,4 +496,4 @@ onBeforeUnmount(() => {
 }
 .mobile-brand{min-width:44px;min-height:44px}.site-mobile-head button{min-width:44px;min-height:44px}
 </style>
-
+<style scoped src="./accountEntry.css"></style>

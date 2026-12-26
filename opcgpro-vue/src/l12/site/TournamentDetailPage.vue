@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import './tournamentSilver.css'
+import './tournamentSilver.mobile.css'
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { authState, platformState } from '@/l12/platform'

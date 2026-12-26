@@ -1,0 +1,188 @@
+/* Both entry points keep their own authentication and navigation handlers. */
+.profile-page[data-guest=true], .site-modal-mask.account-gate {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  padding: 0;
+  margin: 0;
+  min-height: 100%;
+  max-width: none;
+  background: #07121e;
+}
+.site-modal-mask.account-gate {
+  place-items: stretch;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.account-entry {
+  --edge: 1px solid #cfa67755;
+  --l12-ui-control:#061320b8;
+  --l12-ui-line-strong:#b2d5e846;
+  --gold: #f3d49b;
+  --art: url('/assets/l12/deck-banners/S01-01M1.png');
+  --scene: url('@/assets/l12/scenes/tianting.webp');
+  --vault: url('@/assets/l12/scenes/vault.svg');
+  --corner: url('@/assets/l12/scenes/corner.svg');
+  --step: 26px;
+  --target: 54px;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0,56fr) minmax(0,44fr);
+  background: #06111e;
+  color: #f2efe7;
+  font: 550 15px/1.45 var(--l12-font-family,sans-serif);
+}
+.account-entry.registering {
+  --art: url('/assets/l12/deck-banners/S02-05M1.png');
+  --scene: url('@/assets/l12/scenes/olympus.webp');
+}
+.account-poster,.account-access { position:relative;isolation:isolate;min-width:0 }
+.account-poster {
+  overflow: hidden;
+  background: linear-gradient(180deg,#050e1b9f,transparent 45%,#07101f),var(--scene) 33% 51%/cover;
+}
+.account-poster::before,.account-poster::after,.account-access::before,.account-access::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+.account-poster::before { background:url('@/assets/l12/scenes/dial.svg') center/115% auto no-repeat;opacity:.56 }
+.account-poster::after {
+  background: linear-gradient(180deg,#070e1caa,transparent 28%,transparent 60%,#071120 99%),var(--art) 7% 36%/auto 114% no-repeat;
+  mask-image: linear-gradient(90deg,#000 50%,transparent);
+}
+.registering .account-poster::after {
+  background-image: linear-gradient(145deg,#08172299,transparent 42%,transparent 70%,#05122488),var(--art);
+}
+.account-crest {
+  position: absolute;
+  inset: 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  border: var(--edge);
+  border-right: 0;
+  background: var(--corner) 4px 4px/130px no-repeat;
+  padding: 30px 0 0 36px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: .15em;
+  text-shadow: 0 2px 16px #050811;
+}
+.registering .account-crest { text-shadow: 0 2px 8px #000,0 1px 22px #040912 }
+.account-crest img { width:62px;filter:drop-shadow(0 3px 10px #08091577) }
+.account-crest small { display:block;color:var(--gold);font-size:11px;letter-spacing:.18em }
+.account-insignia {
+  display:flex;align-items:center;gap:14px;position:absolute;left:8%;right:5%;bottom:7%;
+  font-size:16px;color:#e2d3b6;letter-spacing:.1em;
+}
+.account-insignia span { color:var(--gold);font-size:22px }
+.account-insignia::after,.entry-finish::before,.entry-finish::after {
+  content:'';height:1px;flex:1;background:linear-gradient(90deg,#cfa365a8,transparent);
+}
+.account-access {
+  display:flex;align-items:center;justify-content:center;padding:52px 12%;
+  background:var(--vault) right center/cover no-repeat,radial-gradient(ellipse at top,#24445acc,transparent),linear-gradient(160deg,#091727,#081626);
+  border-left:var(--edge);
+}
+.account-access::before { inset:24px;border:var(--edge);border-left:0 }
+.account-access::after { inset:30px;background:var(--corner) left top/130px no-repeat;transform:rotate(180deg) }
+.entry-fields,.account-entry .entry-fields form {
+  display:grid;
+  min-width:0;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--step);
+  margin:0;
+}
+.entry-fields { width:min(100%,462px) }
+.entry-fields :is(h1,h2) { font-size:35px;line-height:1.35;letter-spacing:.025em;margin:0 }
+.entry-fields>div>small { display:block;font-weight:700;font-size:13px;letter-spacing:.21em;color:var(--gold);margin-bottom:4px }
+.entry-fields p,.entry-fields .form-support { margin:0;color:#b1c5d3;font:inherit;font-size:14px;line-height:1.65;overflow-wrap:anywhere }
+.entry-fields .form-support { margin-top:-8px }
+.entry-fields .auth-tabs { display:flex;border-bottom:1px solid #b0d7eb2e;background:#09162580 }
+.entry-fields button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  color:#e2ebef;background:none;border:none;min-height:var(--target);
+  font:inherit;font-size:17px;font-weight:650;padding:6px;cursor:pointer;
+}
+.entry-fields .auth-tabs button { flex:1 }
+.entry-fields .auth-tabs button.active {
+  background:linear-gradient(transparent,#c495522d);box-shadow:inset 0 -2px #eac17d;color:var(--gold);
+}
+.entry-fields .auth-submit {
+  width:100%;min-height:calc(var(--target) + 2px);font-size:19px;font-weight:750;letter-spacing:.1em;
+  background:linear-gradient(110deg,#c39250,#ffe8aa 48%,#c29659);border:1px solid #ffda99;
+  color:#2c1e0e;box-shadow:inset 0 0 0 2px #674c29,0 5px 18px #05081242;
+}
+.entry-fields .auth-home { color:#b1c5d3;font-size:14px;min-height:42px }
+.entry-fields .auth-submit:disabled {
+  --l12-ui-disabled-bg:linear-gradient(110deg,#b38d55,#f3dba2 48%,#ba965f);
+  --l12-ui-disabled-text:#473620;
+  --l12-ui-line-strong:#e7c989;
+  outline:2px solid #765732;
+  outline-offset:-3px;
+}
+.entry-fields button:hover:enabled { filter:brightness(1.15) }
+.entry-fields button:focus-visible,.entry-fields input:focus-visible { outline:2px solid #ffdd99;outline-offset:2px }
+.entry-fields label { display:block;margin:0;color:#e0e6ea;font-size:16px;font-weight:650;min-width:0 }
+.entry-fields label span { position:relative;display:block;margin-top:8px }
+.entry-fields .account-form label span { margin-top:0 }
+.entry-fields svg {
+  width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+.entry-fields label svg { position:absolute;top:50%;left:13px;transform:translateY(-50%);color:var(--gold);pointer-events:none }
+.entry-fields label input {
+  box-sizing:border-box;display:block;margin:0;
+  height:var(--target);min-width:0;width:100%;padding:0 12px 0 42px;
+  background:#061320b8;color:#e9edf0;border:1px solid #b2d5e846;font-size:16px;font-weight:500;
+}
+.entry-fields input::placeholder { color:#a2b4c4 }
+.entry-fields .auth-notice { color:#ffbebc;overflow-wrap:anywhere;border-left:3px solid #bf6469;background:#291016;padding:9px }
+.entry-finish { display:flex;align-items:center;gap:32px;background:url('@/assets/l12/scenes/star.svg') center/19px no-repeat;height:19px }
+.entry-finish::before { transform:rotate(180deg) }
+@media(max-width:1100px) {
+  .account-entry { --step:16px;--target:44px;grid-template-columns:minmax(0,49fr) minmax(0,51fr) }
+  .account-access { padding:26px 9% }
+  .entry-fields :is(h1,h2) { font-size:26px }
+  .entry-fields label { font-size:14px }
+  .account-crest { inset:12px;padding:20px 0 0 22px;font-size:22px;gap:9px;background-size:76px }
+  .account-crest small { font-size:10px }
+  .account-crest img { width:44px }
+  .account-insignia { font-size:14px }
+  .account-access::before { inset:12px }
+  .account-access::after { inset:16px;background-size:76px }
+  .entry-fields button { font-size:15px }
+  .entry-fields .auth-submit { font-size:16px }
+}
+@media(max-height:510px) and (min-width:651px) {
+  .account-entry { --step:9px;--target:40px;grid-template-columns:minmax(0,48fr) minmax(0,52fr) }
+  .entry-fields label span { margin-top:3px }
+  .entry-fields .account-form label { gap:3px }
+  .entry-fields :is(h1,h2) { font-size:23px }
+  .entry-fields>div>small { font-size:10px }
+  .entry-fields label { font-size:13px }
+  .entry-fields p,.entry-fields .form-support { font-size:12px;margin:0 }
+  .entry-finish { display:none }
+  .account-access { padding:18px max(8%,env(safe-area-inset-right)) }
+  .account-poster::after { background-size:auto,auto 124% }
+  .entry-fields .auth-home { min-height:38px }
+}
+@media(max-width:650px) {
+  .account-entry { --step:18px;--target:46px;grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(180px,32svh,380px) 1fr }
+  .account-poster::after {
+    background-position:center,calc(41vw - 115px) 35%;background-size:auto,auto 138%;
+    mask-image:linear-gradient(90deg,transparent,#000 22%,#000 75%,transparent);
+  }
+  .registering .account-poster::after { background-position:center,calc(47vw - 103px) 35% }
+  .account-crest { font-size:18px;padding:13px 0 0 10px;gap:7px;border-right:var(--edge);border-bottom:0 }
+  .account-crest img { width:34px }
+  .account-crest small { font-size:9px }
+  .account-insignia { bottom:9%;font-size:12px;left:24px }
+  .account-access { border:0;align-items:start;background:var(--vault) center 42%/cover,#102239;padding:20px clamp(25px,7.7vw,30px) calc(35px + env(safe-area-inset-bottom)) }
+  .account-access::before { border-left:var(--edge);border-top:0;inset:0 12px 12px }
+  .entry-fields :is(h1,h2) { font-size:24px }
+  .entry-fields>div>small { font-size:11px }
+  .entry-fields .form-support { font-size:12px }
+}
