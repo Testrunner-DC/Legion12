@@ -164,7 +164,7 @@ watch(minimized, folded => {
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 function onPromptKeydown(event: KeyboardEvent) {
   if (!visible.value || minimized.value) return
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
     // the dialog only keeps Tab from escaping to the page behind it.
@@ -195,10 +195,10 @@ async function expandPrompt() {
   document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold,.reveal-fold)')?.focus()
 }
 // Give the dialog a neutral starting point. Focusing an option here would preview it.
-watch([() => prompt.value?.promptId, visible, minimized], async () => {
-  if (!visible.value || minimized.value || !prompt.value || typeof document === 'undefined') return
+watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () => {
+  if (!visible.value || minimized.value || (!prompt.value && !isMulligan.value) || typeof document === 'undefined') return
   await nextTick()
-  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage)')
+  const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage)')
   if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
     panel.focus({ preventScroll: true })
 }, { immediate: true })
@@ -1166,7 +1166,7 @@ watch(() => props.dockHost, (host, _, cleanup) => {
 onMounted(measurePromptDock)
 const minimizedTask = computed(() => {
   if (!prompt.value) return isMulligan.value
-    ? props.mulliganSelectedIds.length ? `调度：已选 ${props.mulliganSelectedIds.length} 张待换` : '调度：未选牌，确认后保留全部'
+    ? props.mulliganSelectedIds.length ? `调度：已选 ${props.mulliganSelectedIds.length} 张待换` : '调度：尚未选牌'
     : overlayTitle.value
   return [promptActor.value.label, promptSelectionRange.value,
     prompt.value.presentation?.paymentStatus === 'paid' ? '费用已支付' : prompt.value.presentation?.paymentStatus === 'pending' ? '费用待支付' : '',
@@ -1175,7 +1175,7 @@ const minimizedTask = computed(() => {
 })
 const minimizedMobileLabel = computed(() => {
   if (isMulligan.value)
-    return props.mulliganSelectedIds.length ? `已选\n${props.mulliganSelectedIds.length}张` : '保留\n全部'
+    return props.mulliganSelectedIds.length ? `已选\n${props.mulliganSelectedIds.length}张` : '展开\n调度'
   const current = prompt.value
   if (!current) return '当前\n待办'
   if (current.presentation?.paymentStatus === 'pending') return '支付\n费用'
@@ -1188,7 +1188,9 @@ const minimizedButtonText = computed(() => topReveal.value
   ? '展开牌库顶' : graveSearch.value
   ? `展开墓地 · ${selectedActionChoices.value.length}/${prompt.value?.maxChoose}`
   : librarySearch.value
-  ? `展开牌库 · ${activeSelected.value.length}/${librarySearch.value.max}` : props.mobileLayout ? minimizedMobileLabel.value : '展开')
+  ? `展开牌库 · ${activeSelected.value.length}/${librarySearch.value.max}` : props.mobileLayout ? minimizedMobileLabel.value : isMulligan.value
+  ? props.mulliganSelectedIds.length ? `继续调度 · 已选 ${props.mulliganSelectedIds.length} 张待换` : '继续调度'
+  : '展开')
 const overlayTitle = computed(() => {
   if (topReveal.value) return '牌库顶'
   if (prompt.value) return promptTitle.value
@@ -1413,7 +1415,7 @@ function kindLabel() {
     <div v-if="visible && !counter" class="l12-prompt-overlay" :data-tutorial-prompt-id="prompt?.promptId" :data-inline-confirm="inlineConfirm ? 'true' : 'false'" :data-tutorial-prompt-kind="prompt?.kind"
       :style="dockActive ? dockStyle : undefined" @scroll.capture="onCardStripScroll" @wheel="onCardStripWheel"
       @pointerdown="onCardStripPointerDown" @pointermove="onCardStripPointerMove" @pointerup="endCardStripPointer" @pointercancel="endCardStripPointer"
-      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
+      :data-prompt-dock-reason="dockReason" :class="{ 'collection-overlay': librarySearch || graveSearch || topReveal, 'dock-left': dockActive, 'brief-decision': inlineConfirm && (dockActive || mobileLayout), 'inline-confirm': inlineConfirm, preparation: isPreparation, 'mulligan-open': isMulligan && !minimized, 'mulligan-folded': isMulligan && minimized && !mobileLayout, initiative: isInitiative, 'disaster-choice': isDisasterChoice, 'information-confirm': isInfoConfirm, waiting: !isInitiative && (waitingPrompt || (isMulliganPhase && !isMulligan)), 'passive-waiting': passiveWaiting, minimized: minimized && !passiveWaiting, 'inspector-active': inspectorVisible || reservePlacementDetailSpace || reserveMulliganDetailSpace, 'mobile-safe-overlay': mobileLayout && !passiveWaiting }">
       <template v-if="librarySearch || graveSearch || topReveal || (minimized && !passiveWaiting)">
         <TopCardReveal v-if="topReveal && prompt && !minimized" :key="decisionKey(prompt)"
           :face="topReveal.face" :source="topReveal.source" :actions="topReveal.actions"
@@ -1703,28 +1705,28 @@ function kindLabel() {
         </div>
       </section>
 
-      <section v-else-if="isMulligan" class="mulligan-stage" role="region" aria-label="起始手牌调度">
+      <section v-else-if="isMulligan" class="mulligan-stage" role="region" aria-label="起始手牌调度" tabindex="-1"
+        :style="{ '--deal-count': Math.max(5, me.hand?.length ?? 0) }">
         <header>
-          <small>{{ sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '你是先手' : '你是后手' }}</small>
-          <h2>请确认调度的手牌</h2>
-          <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
-            :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
+          <small>起手调度 <i>·</i> {{ sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '我方先手' : '我方后手' }}</small>
+          <h2>选择要换掉的手牌</h2>
+          <button type="button" class="prompt-minimize" aria-label="最小化弹框" title="最小化" @click="minimizePrompt">−</button>
         </header>
-        <p class="mulligan-instruction">{{ mulliganInstruction }}</p>
-        <div v-horizontal-scroll-arrows="'换牌候选'" class="mulligan-card-row prompt-card-strip" data-ui-contract="mobile-choice-scroll-body">
+        <div v-horizontal-scroll-arrows="'换牌候选'" class="mulligan-card-row prompt-card-strip" data-ui-contract="mobile-choice-scroll-body"
+          role="group" :aria-label="mulliganInstruction">
           <PromptCardCandidate v-for="card in me.hand" :key="card.instanceId" class="mulligan-card"
-            :data-tutorial-mulligan-card="card.instanceId"
+            :data-tutorial-mulligan-card="card.instanceId" intent="detail"
             :card-id="card.cardId" :legacy-url="card.imageUrl" :name="card.name"
             :horizontal="isHorizontalCardType(card.cardType)" :selected="mulliganSelectedIds.includes(card.instanceId)"
+            :badge="mulliganSelectedIds.includes(card.instanceId) ? '换掉' : ''" :unavailable="busy || l12State.pendingAction"
             @focus="focusChoice(card.instanceId)" @select="emit('mulliganToggle', card.instanceId)"/>
         </div>
         <footer data-ui-contract="equal-action-group">
-          <span>已选 {{ mulliganSelectedIds.length }} 张</span>
-          <div>
-            <button :disabled="busy" data-tutorial-action="keep-all-mulligan" @click="keepAllMulligan">全部保留</button>
-            <button class="primary" data-tutorial-action="confirm-mulligan" :disabled="busy" @click="emit('mulliganConfirm')">{{ busy ? '处理中…' : '确认调度' }}</button>
-          </div>
+          <button :disabled="busy || l12State.pendingAction" data-tutorial-action="keep-all-mulligan" @click="keepAllMulligan">全部保留</button>
+          <button class="primary" data-tutorial-action="confirm-mulligan" :disabled="busy || l12State.pendingAction || !mulliganSelectedIds.length"
+            @click="emit('mulliganConfirm')">{{ busy ? '处理中…' : mulliganSelectedIds.length ? '换掉 ' + mulliganSelectedIds.length + ' 张' : '换掉所选' }}</button>
         </footer>
+        <SetupDecisionClock mulligan :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
       </section>
 
       <section v-else class="prompt-panel waiting-panel" :class="{ 'passive-wait-panel': passiveWaiting }" role="status">
@@ -1882,21 +1884,107 @@ function kindLabel() {
 @media(max-width:700px){.disaster-preparation-history{grid-template-columns:1fr;max-height:260px;overflow:auto}.disaster-preparation-history>section>div{min-height:68px}.disaster-preparation-history button{width:96px;min-width:96px}.disaster-preparation-history img,.disaster-preparation-history .l12-card-image{width:86px}}
 .opening-presentation{position:relative;width:100%;height:100%;isolation:isolate;overflow:hidden;color:#fff;pointer-events:none}
 .opening-dice-row{position:absolute;z-index:8;left:50%;top:41%;display:grid;width:min(820px,86vw);grid-template-columns:1fr 1fr;gap:clamp(180px,31vw,470px);transform:translate(-50%,-50%);animation:opening-dice-enter calc(var(--opening-duration) * var(--l12-animation-scale,1)) ease both}.opening-die{display:grid;justify-items:center;padding:14px 18px;color:#fff;text-shadow:0 5px 18px #000}.opening-die b{font-size:clamp(88px,12vw,156px);line-height:.88;filter:drop-shadow(0 10px 18px rgba(0,0,0,.72));animation:dice-shake calc(180ms * var(--l12-animation-scale,1)) infinite alternate}.opening-die em{margin-top:7px;padding:4px 11px;border:1px solid #8c7650;background:rgba(7,10,11,.9);color:#f4d778;font-size:max(15px,var(--l12-board-copy,13px));font-style:normal;font-weight:900}.opening-die.winner b{color:#fff2c7;filter:drop-shadow(0 0 18px rgba(228,189,88,.78)) drop-shadow(0 10px 18px rgba(0,0,0,.72))}.opening-presentation.settled .opening-die b{animation:dice-land calc(320ms * var(--l12-animation-scale,1)) ease-out}
-.opening-action{position:absolute;z-index:10;left:50%;bottom:clamp(18px,8vh,72px);display:grid;min-width:min(420px,calc(100vw - 32px));justify-items:center;gap:5px;text-align:center;text-shadow:0 3px 9px #000;transform:translateX(-50%);pointer-events:auto}.opening-action>strong{color:#fff2c7;font-size:max(20px,var(--l12-board-copy,13px));font-weight:900}.opening-action>span{color:#d5ddd8;font-size:var(--l12-board-copy,13px);font-weight:800}.opening-action>div{display:grid;width:min(420px,calc(100vw - 32px));grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.opening-action button,.mulligan-stage footer button{box-sizing:border-box;min-height:48px;padding:9px 18px;border:2px solid #eeeadf;background:#121718;color:#fff;font-size:max(16px,var(--l12-board-copy,13px));font-weight:900}.opening-action button:hover,.opening-action button:focus-visible,.mulligan-stage footer button:hover,.mulligan-stage footer button:focus-visible{border-color:#70d7df;background:#174e54}.opening-action button:disabled,.mulligan-stage footer button:disabled{opacity:.48}
+.opening-action{position:absolute;z-index:10;left:50%;bottom:clamp(18px,8vh,72px);display:grid;min-width:min(420px,calc(100vw - 32px));justify-items:center;gap:5px;text-align:center;text-shadow:0 3px 9px #000;transform:translateX(-50%);pointer-events:auto}.opening-action>strong{color:#fff2c7;font-size:max(20px,var(--l12-board-copy,13px));font-weight:900}.opening-action>span{color:#d5ddd8;font-size:var(--l12-board-copy,13px);font-weight:800}.opening-action>div{display:grid;width:min(420px,calc(100vw - 32px));grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.opening-action button{box-sizing:border-box;min-height:48px;padding:9px 18px;border:2px solid #eeeadf;background:#121718;color:#fff;font-size:max(16px,var(--l12-board-copy,13px));font-weight:900}.opening-action button:hover,.opening-action button:focus-visible{border-color:#70d7df;background:#174e54}.opening-action button:disabled{opacity:.48}
 .initiative-skip{position:absolute;z-index:12;right:14px;bottom:14px;box-sizing:border-box;min-width:96px;min-height:44px;padding:7px 12px;border:1px solid #7e8985;background:#111718;color:#fff;font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}.initiative-skip:hover,.initiative-skip:focus-visible{border-color:#70d7df;background:#174e54}
 .opening-presentation.settled .opening-dice-row,.opening-presentation.skipped .opening-dice-row{opacity:1;animation:none}
 .initiative-resolution-message{position:fixed;z-index:2147483650;left:50%;top:50%;max-width:min(520px,calc(100vw - 32px));color:#fff2c7;font-size:clamp(32px,5vw,64px);font-weight:900;letter-spacing:.12em;text-align:center;text-shadow:0 3px 0 #201707,0 0 20px rgba(228,189,88,.65),0 12px 28px #000;transform:translate(-46%,-50%);pointer-events:none!important}.initiative-result-enter-active,.initiative-result-leave-active{transition:opacity calc(160ms * var(--l12-animation-scale,1)) ease,transform calc(160ms * var(--l12-animation-scale,1)) ease}.initiative-result-enter-from,.initiative-result-leave-to{opacity:0;transform:translate(-46%,-45%) scale(.96)}
-.mulligan-stage{display:grid;width:min(1120px,calc(100vw - 32px));max-height:calc(100vh - 24px);grid-template-rows:auto auto minmax(0,1fr) auto;gap:8px;color:#fff;text-align:center}.mulligan-stage>header{display:grid;justify-items:center;gap:3px;text-shadow:0 3px 9px #000}.mulligan-stage>header>small{color:#76dce3;font-size:max(16px,var(--l12-board-copy,13px));font-weight:900;letter-spacing:.16em}.mulligan-stage>header h2{margin:0;color:#fff;font-size:clamp(24px,3vw,38px)}.mulligan-instruction{margin:0;color:#cbd5d0;font-size:var(--l12-board-copy,13px);font-weight:800;text-shadow:0 2px 7px #000}.mulligan-card-row{align-items:center;justify-content:safe center;gap:clamp(3px,.55vw,7px);padding:28px 2px 16px}.mulligan-card-row :deep(.mulligan-card.prompt-card-candidate){flex:0 0 150px;width:150px;min-width:150px;height:252px;min-height:252px;max-height:252px;gap:4px;padding:0;border:0;background:transparent;overflow:visible;transition:transform calc(150ms * var(--l12-animation-scale,1)) ease}.mulligan-card-row :deep(.mulligan-card.prompt-card-candidate:hover),.mulligan-card-row :deep(.mulligan-card.prompt-card-candidate.selected){border:0;background:transparent}.mulligan-card-row :deep(.mulligan-card .l12-card-image){width:142px;height:199px;transition:filter calc(150ms * var(--l12-animation-scale,1)) ease,transform calc(150ms * var(--l12-animation-scale,1)) ease}.mulligan-card-row :deep(.mulligan-card:hover .l12-card-image){filter:drop-shadow(0 0 10px rgba(112,215,223,.5));transform:translateY(-4px)}.mulligan-card-row :deep(.mulligan-card.selected){transform:translateY(-12px)}.mulligan-card-row :deep(.mulligan-card.selected .l12-card-image){filter:grayscale(.24) brightness(.82) drop-shadow(0 0 8px rgba(112,215,223,.42));transform:none}.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__name){height:34px;min-height:34px}.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__meta){display:none}.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__state.empty){display:none}.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__state:not(.empty)){position:absolute;left:50%;top:8px;z-index:3;min-height:0;transform:translateX(-50%);white-space:nowrap}.mulligan-stage footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px}.mulligan-stage footer>span{color:#cbd5d0;font-size:var(--l12-board-copy,13px);font-weight:900}.mulligan-stage footer>div{display:grid;width:min(430px,100%);grid-template-columns:1fr 1fr;gap:10px}.mulligan-stage footer button.primary{border-color:#fff;background:#f2eee3;color:#090c0d}
+/* The overlay's content box excludes the desktop inspector. On rotated phones
+   it follows the logical battlefield, including when the viewport changes. */
+.l12-prompt-overlay.mulligan-open {
+  container-type:size; padding:0!important;
+  background:radial-gradient(ellipse at 50% 47%,#12272b8c,#050d13f5 86%)!important;
+  backdrop-filter:blur(6px);
+}
+.l12-prompt-overlay.mulligan-open.inspector-active:not(.mobile-safe-overlay) { padding-left:17.5vw!important }
+.l12-prompt-overlay.mulligan-open.mobile-safe-overlay { padding:0!important }
+.mulligan-stage {
+  --gap:clamp(6px,1.15cqw,22px);
+  --face:clamp(76px,min(29cqh,calc((100cqw - 28px + var(--gap)) / var(--deal-count) - var(--gap))),244px);
+  --lift:clamp(10px,2.6cqh,24px);
+  --check:clamp(18px,2.4cqw,36px);
+  --headroom:calc(var(--lift) + var(--check) * .5 + 4px);
+  --footroom:clamp(20px,3.3cqh,34px);
+  display:grid; grid-template-columns:minmax(0,1fr); align-content:center; justify-items:center;
+  gap:clamp(4px,1.8cqh,22px); width:100%; min-width:0; max-height:100%;
+  box-sizing:border-box; text-align:center; color:#faf7f0; outline:none;
+}
+.mulligan-stage header {position:relative;width:100%;display:grid;justify-items:center;gap:1.1cqh;text-shadow:0 3px 9px #000}
+.mulligan-stage header small {
+  display:flex;align-items:center;gap:1em;color:#f4cf8b;font-size:clamp(13px,1.48cqw,23px);font-weight:800;letter-spacing:.09em;
+}
+.mulligan-stage header i {font-style:normal}
+.mulligan-stage header small::before,.mulligan-stage header small::after {
+  content:"";width:min(7cqw,calc(50cqw - 258px));height:1px;background:linear-gradient(90deg,transparent,#f0ca7e);
+}
+.mulligan-stage header small::after {transform:scaleX(-1)}
+.mulligan-stage h2 {margin:0;color:#faf7f0;font-size:clamp(19px,min(3cqw,5.8cqh),44px);line-height:1.25}
+.mulligan-stage .prompt-minimize {
+  position:absolute;inset:50% 2cqw auto auto;transform:translateY(-50%);width:44px;height:44px;
+  color:#d9e6e4;background:#0f1c20be;border:1px solid #57726f;font-size:24px;
+}
+.mulligan-stage .mulligan-card-row {
+  position:relative;display:flex;box-sizing:border-box;width:100%;min-height:0;max-height:100%;
+  height:calc(var(--face) * 1.4 + var(--headroom) + var(--footroom));
+  padding:var(--headroom) 12px var(--footroom);margin:1.2cqh 0;gap:var(--gap);
+  align-items:flex-start;justify-content:safe center;overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:none;touch-action:pan-x;overscroll-behavior-inline:contain;
+}
+.mulligan-card-row :deep(.mulligan-card.prompt-card-candidate) {
+  display:block;position:relative;box-sizing:border-box;flex:0 0 var(--face);width:var(--face);min-width:var(--face);
+  height:calc(var(--face) * 1.4)!important;min-height:0;max-height:none;padding:0;border:0;border-radius:5%;background:transparent;
+  overflow:visible;box-shadow:0 1.1cqh 1.5cqh #000a;
+  transition:transform calc(160ms * var(--l12-animation-scale,1)) ease,box-shadow calc(160ms * var(--l12-animation-scale,1));
+}
+.mulligan-card-row :deep(.mulligan-card .l12-card-image) {
+  width:100%!important;height:100%!important;border-radius:5%;object-fit:contain;transform:none;
+}
+.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__name),
+.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__meta),
+.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__state) {display:none!important}
+.mulligan-card-row :deep(.mulligan-card.selected) {
+  transform:translateY(calc(-1 * var(--lift)));outline:2px solid #f4ce79;
+  box-shadow:0 0 20px #efb04f66;z-index:1;
+}
+.mulligan-card-row :deep(.mulligan-card.selected)::before {
+  content:"✓";position:absolute;z-index:2;top:calc(-.4 * var(--check));right:calc(-.28 * var(--check));
+  width:var(--check);height:var(--check);display:grid;place-items:center;border-radius:50%;
+  border:1px solid #544027;background:#f5ce7b;color:#1a1914;font-size:clamp(13px,1.6cqw,24px);font-weight:900;
+}
+.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__badge) {
+  top:100%;left:50%;transform:translate(-50%,-20%);font-size:clamp(12px,1.3cqw,20px);
+  padding:.22em .86em;white-space:nowrap;background:#2d2215;border:1px solid #edc772;color:#ffdc92;
+}
+.mulligan-card-row :deep(.mulligan-card:focus-visible) {outline:2px solid #9bf9f0;outline-offset:4px}
+.mulligan-stage footer {display:flex;justify-content:center;gap:var(--gap)}
+.mulligan-stage footer button {
+  box-sizing:border-box;width:max(116px,15cqw);min-height:48px;height:6.45cqh;padding:4px 8px;
+  font-size:clamp(15px,1.55cqw,23px);background:linear-gradient(#1b292c,#0f191c);
+  color:#e1ebe9;border:1px solid #76908f;font-weight:800;cursor:pointer;
+}
+.mulligan-stage footer button.primary {background:linear-gradient(#276365,#1e4c50);border-color:#7fe2db;color:#e7fffc}
+.mulligan-stage footer button:disabled {opacity:.48;cursor:default}
+.mulligan-stage button:enabled:is(:hover,:focus-visible) {border-color:#ffe1a7;box-shadow:0 0 14px #f9c77344}
+.mobile-safe-overlay .mulligan-stage {--face:clamp(76px,min(27cqh,calc((100cqw - 28px + var(--gap)) / var(--deal-count) - var(--gap))),190px);gap:1.25cqh}
+.l12-prompt-overlay.mobile-safe-overlay .mulligan-stage .mulligan-card-row {max-height:100%;margin:0}
+.mobile-safe-overlay .mulligan-stage .prompt-minimize {right:clamp(126px,16.5cqw,170px)}
+/* Keep the normal action and hand accessible below the desktop log. */
+.l12-prompt-overlay.minimized.mulligan-folded {bottom:10px}
+.mulligan-folded .prompt-minimized-bar {display:flex;align-items:center}
+.mulligan-folded .prompt-minimized-bar button {width:auto;min-height:42px;white-space:nowrap}
+.mulligan-folded .prompt-minimized-task,.mulligan-folded :deep(.setup-clock-entry span) {display:none}
+.mulligan-folded :deep(.setup-decision-clock) {margin:0;min-height:42px;gap:2px}
+.mulligan-card-row :deep(.mulligan-card:not(:has(.l12-card-image)) .prompt-card-candidate__name),
+.mulligan-card-row :deep(.mulligan-card .l12-card-image[data-source="placeholder"] + .prompt-card-candidate__name) {
+  display:grid!important;position:absolute;inset:0;place-items:center;height:auto;
+  background:#0f1c20da;color:#faf7f0;white-space:normal;
+}
 @keyframes opening-dice-enter{0%,68%{opacity:0;transform:translate(-50%,-42%) scale(.8)}82%,100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 :global(html[data-l12-animation="off"] .opening-dice-row),:global(html[data-l12-animation="off"] .opening-die b){animation:none!important}
 :global(html[data-l12-animation="off"] .initiative-result-enter-active),:global(html[data-l12-animation="off"] .initiative-result-leave-active){transition:none!important}
 :global(html[data-l12-animation="off"] .opening-dice-row){opacity:1}
-@media(max-width:900px) and (max-height:500px){.opening-dice-row{top:37%;width:min(580px,82vw);gap:clamp(110px,27vw,260px)}.opening-die{padding:5px 8px}.opening-die em{font-size:var(--l12-board-micro,9px)}.opening-die b{font-size:clamp(64px,13vw,92px)}.opening-action{bottom:8px}.opening-action>strong{font-size:max(17px,var(--l12-board-copy,13px))}.initiative-skip{right:8px;bottom:8px;min-height:46px}.mulligan-stage{width:min(940px,calc(100vw - 16px));max-height:calc(100vh - 12px);gap:3px}.mulligan-stage>header h2{font-size:max(19px,var(--l12-board-copy,13px))}.mulligan-instruction{font-size:var(--l12-board-micro,9px)}.mulligan-card-row{gap:3px;padding:20px 2px 8px}.mulligan-card-row :deep(.mulligan-card.prompt-card-candidate){flex-basis:112px;width:112px;min-width:112px;height:184px;min-height:184px;max-height:184px}.mulligan-card-row :deep(.mulligan-card .l12-card-image){width:106px;height:148px}.mulligan-card-row :deep(.mulligan-card .prompt-card-candidate__name){height:28px;min-height:28px;font-size:var(--l12-board-micro,9px);line-height:14px}.mulligan-stage footer button{min-height:48px;padding:6px 12px}}
+@media(max-width:900px) and (max-height:500px){.opening-dice-row{top:37%;width:min(580px,82vw);gap:clamp(110px,27vw,260px)}.opening-die{padding:5px 8px}.opening-die em{font-size:var(--l12-board-micro,9px)}.opening-die b{font-size:clamp(64px,13vw,92px)}.opening-action{bottom:8px}.opening-action>strong{font-size:max(17px,var(--l12-board-copy,13px))}.initiative-skip{right:8px;bottom:8px;min-height:46px}}
 .l12-prompt-overlay,.l12-prompt-overlay.minimized{z-index:3000!important}
-.l12-prompt-overlay.mobile-safe-overlay{inset:var(--l12-viewport-top,0px) auto auto var(--l12-viewport-left,0px)!important;width:var(--l12-viewport-width,100vw)!important;height:var(--l12-viewport-height,100vh)!important;padding:8px!important;overflow:hidden}.l12-prompt-overlay.mobile-safe-overlay .prompt-panel,.l12-prompt-overlay.mobile-safe-overlay .waiting-panel{box-sizing:border-box;max-width:100%!important;max-height:100%;overflow:auto}.l12-prompt-overlay.mobile-safe-overlay .prompt-panel{padding:12px}.l12-prompt-overlay.mobile-safe-overlay .mulligan-stage{box-sizing:border-box;width:min(1040px,calc(var(--l12-viewport-width,100vw) - 16px));height:calc(var(--l12-viewport-height,100vh) - 16px);max-width:100%;max-height:calc(var(--l12-viewport-height,100vh) - 16px);gap:3px}.l12-prompt-overlay.mobile-safe-overlay .mulligan-stage>header h2{font-size:max(19px,var(--l12-board-copy,13px))}.l12-prompt-overlay.mobile-safe-overlay .mulligan-instruction{font-size:var(--l12-board-micro,9px)}.l12-prompt-overlay.mobile-safe-overlay .mulligan-stage .mulligan-card-row{min-height:0;max-height:100%;padding:20px 2px 8px;overflow-x:auto;overflow-y:hidden}.l12-prompt-overlay.mobile-safe-overlay .mulligan-stage footer button{min-height:48px;padding:6px 12px}.l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip{position:relative;max-height:54vh;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;scroll-behavior:smooth;scrollbar-width:none;touch-action:pan-x}.l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip::-webkit-scrollbar{display:none}.l12-prompt-overlay.mobile-safe-overlay.minimized{inset:auto calc(var(--l12-viewport-left,0px) + 8px) calc(var(--l12-viewport-top,0px) + 8px) auto!important;width:auto!important;height:auto!important;padding:0!important}
-:global(html[data-l12-mobile="true"][data-l12-viewport][data-l12-rotated="true"] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card.prompt-card-candidate){flex-basis:112px!important;width:112px!important;min-width:112px!important}
-:global(html[data-l12-mobile="true"][data-l12-viewport][data-l12-rotated="true"] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card .l12-card-image){width:106px!important}
-:global(html[data-l12-mobile="true"][data-l12-viewport][data-l12-rotated="true"] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card .prompt-card-candidate__name){height:28px!important;min-height:28px!important;font-size:var(--l12-board-micro,9px)!important;line-height:14px!important}
+.l12-prompt-overlay.mobile-safe-overlay{inset:var(--l12-viewport-top,0px) auto auto var(--l12-viewport-left,0px)!important;width:var(--l12-viewport-width,100vw)!important;height:var(--l12-viewport-height,100vh)!important;padding:8px!important;overflow:hidden}.l12-prompt-overlay.mobile-safe-overlay .prompt-panel,.l12-prompt-overlay.mobile-safe-overlay .waiting-panel{box-sizing:border-box;max-width:100%!important;max-height:100%;overflow:auto}.l12-prompt-overlay.mobile-safe-overlay .prompt-panel{padding:12px}.l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip{position:relative;max-height:54vh;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;scroll-behavior:smooth;scrollbar-width:none;touch-action:pan-x}.l12-prompt-overlay.mobile-safe-overlay .prompt-card-strip::-webkit-scrollbar{display:none}.l12-prompt-overlay.mobile-safe-overlay.minimized{inset:auto calc(var(--l12-viewport-left,0px) + 8px) calc(var(--l12-viewport-top,0px) + 8px) auto!important;width:auto!important;height:auto!important;padding:0!important}
 /* Natural landscape belongs to the browser. Rotated candidate/history rows
    belong to the single touch owner above; neither direction may be stolen by
    the old pan-x rule. Keep placement workspaces' drag behavior unchanged. */
@@ -2072,10 +2160,6 @@ function kindLabel() {
 .prompt-action-footer>.order-final-preview{max-height:4.4em;overflow:auto;line-height:1.4;overflow-wrap:anywhere}
 .l12-prompt-overlay.passive-waiting{position:absolute!important;inset:0!important;box-sizing:border-box;width:var(--l12-passive-wait-width,220px)!important;height:var(--l12-passive-wait-height,128px)!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;padding:0!important;overflow:hidden;background:transparent!important;backdrop-filter:none;pointer-events:none}
 .l12-prompt-overlay.passive-waiting .waiting-panel{position:absolute!important;inset:0!important;box-sizing:border-box;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:13px 12px;overflow:hidden;border:1px solid rgba(113,215,223,.62);background:linear-gradient(135deg,rgba(13,22,23,.94),rgba(5,9,10,.9));box-shadow:inset 3px 0 #70d7df,0 7px 18px rgba(0,0,0,.48);pointer-events:none}.l12-prompt-overlay.passive-waiting .waiting-panel small{font-size:var(--l12-board-micro,9px)}.l12-prompt-overlay.passive-waiting .waiting-panel h2{margin:6px 0;font-size:max(16px,var(--l12-board-copy,13px));line-height:1.25}.l12-prompt-overlay.passive-waiting .waiting-panel i{width:5px;height:5px;margin:4px 3px 0}
-/* The bounded mobile grid row, not the viewport guess, owns the available height.
-   Keep the full name below a proportionally contained face and the existing 48px actions. */
-:global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card.prompt-card-candidate){height:100%!important;min-height:0!important;max-height:184px!important}
-:global(html[data-l12-mobile="true"][data-l12-viewport] .l12-prompt-overlay.mobile-safe-overlay .mulligan-card .l12-card-image){height:calc(100% - 32px)!important;min-height:0!important;max-height:148px!important;flex:0 1 auto}
 /* 桌面卡效面板覆盖记录，保留记录的原始滚动位置。3100 是浮动详情层。 */
 .l12-prompt-overlay.dock-left {
   z-index:3101!important;

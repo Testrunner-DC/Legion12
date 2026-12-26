@@ -269,14 +269,22 @@ assert.match(script, /'--opening-rotation': '0deg'/,
   'both opening master faces must remain upright while moving to their side')
 assert.doesNotMatch(template, /opening-master-card[\s\S]{0,420}opening-master-name/,
   'player identity must not remain attached below either flying master card')
-assert.match(template, /class="mulligan-stage"[\s\S]*你是先手[\s\S]*你是后手[\s\S]*请确认调度的手牌/,
+assert.ok(template.includes("sideOf(game, game.firstPlayer) === sideOf(game, me.playerIndex) ? '我方先手' : '我方后手'"),
+  '同队另一位主宰的先后手必须与队伍一致')
+assert.match(template, /class="mulligan-stage"[\s\S]*我方先手[\s\S]*我方后手[\s\S]*选择要换掉的手牌/,
   'mulligan must explain the player role above the real hand without a modal panel')
 assert.match(template, /class="mulligan-card"[\s\S]*:name="card\.name"/,
   'mulligan cards need a dedicated local presentation hook')
 assert.doesNotMatch(template, /data-tutorial-mulligan-card[\s\S]{0,260}meta="手牌"/,
   'mulligan cards must not repeat the obvious hand-zone label')
-assert.match(template, /data-tutorial-action="keep-all-mulligan"[\s\S]*>全部保留<\/button>[\s\S]*data-tutorial-action="confirm-mulligan"[\s\S]*确认调度/,
-  'mulligan must expose the two approved actions below the hand')
+assert.match(template, /class="mulligan-stage"[\s\S]*?class="prompt-minimize"[^>]*@click="minimizePrompt"[\s\S]*?<SetupDecisionClock mulligan /,
+  'the real hand must support minimizing without losing the setup clock')
+assert.match(template, /:badge="mulliganSelectedIds\.includes\(card\.instanceId\) \? '换掉' : ''"/,
+  'only cards queued for replacement show the swap marker')
+assert.match(template, /data-tutorial-action="keep-all-mulligan"[^>]*@click="keepAllMulligan">全部保留<\/button>\s*<button[^>]*data-tutorial-action="confirm-mulligan"[^>]*:disabled="[^"]*!mulliganSelectedIds\.length"[^>]*@click="emit\('mulliganConfirm'\)"/,
+  'players must explicitly keep all cards when none are selected')
+assert.match(template, /mulliganSelectedIds\.length \? '换掉 ' \+ mulliganSelectedIds\.length \+ ' 张' : '换掉所选'/,
+  'the swap button must show the exact selection count')
 assert.match(gameBoardSource, /function keepAllMulligan\(\) \{\s*mulliganIds\.value = \[\]\s*freeCommand\('mulligan'\)/,
   'keep all must atomically submit an explicit empty selection through the existing command')
 assert.match(gameBoardSource, /@mulligan-keep-all="keepAllMulligan"/,
@@ -290,8 +298,8 @@ assert.match(style, /\.initiative-skip\{[^}]*min-height:44px/,
   'the skip control must remain a real mobile touch target')
 assert.match(style, /\.initiative-resolution-message\{[^}]*pointer-events:none/,
   'the brief result may not block the following disaster preparation interaction')
-assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.mulligan-stage \.mulligan-card-row\{[^}]*max-height:100%/,
-  'the mulligan hand must override the generic mobile strip cap so fixed-height cards are not clipped')
+assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.mulligan-stage \.mulligan-card-row\s*\{[^}]*max-height:100%/,
+  'the mulligan hand must override the generic mobile strip cap so the selection marks are not clipped')
 assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.prompt-card-strip\{[^}]*max-height:54vh/,
   'other mobile prompt strips must retain their bounded scrolling height')
 assert.match(style, /\.opening-master-card\{[^}]*drop-shadow\(0 0 24px var\(--opening-faction-color/,
@@ -328,20 +336,23 @@ assert.match(style, /data-l12-rotated="true"[\s\S]*\.opening-master-card\)\{widt
   'rotated portrait must use the contained logical-canvas master footprint')
 assert.match(style, /\.opening-die b\{[^}]*font-size:clamp\(88px,12vw,156px\)/,
   'desktop dice must occupy the central opening composition')
-assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.prompt-card-candidate\)\{[^}]*width:150px[^}]*border:0[^}]*background:transparent/,
-  'only mulligan cards must use the larger frameless presentation')
-assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card \.prompt-card-candidate__meta\)\{display:none\}/,
-  'the mulligan-only zone meta line must not reserve visual space')
-assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.selected \.l12-card-image\)\{[^}]*grayscale\(\.24\)[^}]*brightness\(\.82\)[^}]*transform:none/,
-  'selected mulligan cards must retain the light gray image state')
-assert.match(style, /\.mulligan-card-row\{[^}]*padding:28px 2px 16px[^}]*\}[\s\S]*\.mulligan-card-row :deep\(\.mulligan-card\.selected\)\{transform:translateY\(-12px\)\}/,
-  'selected mulligan cards must lift slightly inside explicit desktop headroom')
-assert.match(style, /\.l12-prompt-overlay\.mobile-safe-overlay \.mulligan-stage \.mulligan-card-row\{[^}]*padding:20px 2px 8px[^}]*overflow-y:hidden/,
-  'mobile mulligan rows must reserve enough top headroom before clipping overflow')
-assert.match(style, /html\[data-l12-mobile="true"\]\[data-l12-viewport\][^}]*\.mulligan-card\.prompt-card-candidate\)[^{]*\{[^}]*height:100%!important[^}]*min-height:0!important[^}]*max-height:184px!important/,
-  'mobile and rotated mulligan cards must fit their actual row height, capped at the original 184px footprint')
-assert.match(style, /html\[data-l12-mobile="true"\]\[data-l12-viewport\][^}]*\.mulligan-card \.l12-card-image\)[^{]*\{[^}]*height:calc\(100% - 32px\)!important[^}]*max-height:148px!important/,
-  'short rows must shrink the image while preserving the complete name and spacing')
+assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.prompt-card-candidate\)\s*\{[^}]*width:var\(--face\)[^}]*height:calc\(var\(--face\) \* 1\.4\)[^}]*border:0[^}]*background:transparent/,
+  'mulligan art must use a responsive frameless 5:7 card')
+assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card \.l12-card-image\)\s*\{[^}]*width:100%!important;height:100%!important[^}]*object-fit:contain/,
+  'short rows must scale the full card face without cropping it')
+assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card \.prompt-card-candidate__name\),\s*\.mulligan-card-row :deep\(\.mulligan-card \.prompt-card-candidate__meta\),\s*\.mulligan-card-row :deep\(\.mulligan-card \.prompt-card-candidate__state\)\s*\{display:none!important\}/,
+  'only the printed face and swap marker should reserve visual space')
+assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.selected\)\s*\{[^}]*transform:translateY\(calc\(-1 \* var\(--lift\)\)\)[^}]*outline:2px solid #f4ce79/,
+  'selected mulligan cards must lift with a gold outline')
+assert.match(style, /\.mulligan-card-row :deep\(\.mulligan-card\.selected\)::before\s*\{[^}]*content:"✓"/,
+  'selected cards need a checkmark independent of their color')
+assert.match(style, /\.mulligan-stage\s*\{[^}]*--headroom:calc\(var\(--lift\) \+ var\(--check\)[^}]*\}[\s\S]*\.mulligan-card-row\s*\{[^}]*padding:var\(--headroom\) [^;]*var\(--footroom\)[^}]*overflow-x:auto;overflow-y:hidden/,
+  'reserve room for the raised check and bottom badge even in a horizontally scrolling hand')
+for (const selector of ['.mulligan-stage', '.mobile-safe-overlay .mulligan-stage']) {
+  const rules = style.split('\n' + selector + ' {').slice(1).map(block => block.split('}')[0])
+  assert.ok(rules.some(block => /--face:clamp\([^;]*cqh[^;]*cqw[^;]*var\(--deal-count\)/.test(block)),
+    selector + ' must bound card width by both canvas dimensions and hand size')
+}
 assert.doesNotMatch(style, /data-l12-rotated="true"[^}]*\.mulligan-card\.prompt-card-candidate\)[^{]*\{[^}]*height:184px!important/,
   'a more specific rotated rule must not override the actual-row height constraint')
 assert.doesNotMatch(style, /data-l12-rotated="true"[^}]*\.mulligan-card \.l12-card-image\)[^{]*\{[^}]*height:148px!important/,

@@ -8,6 +8,7 @@ const props = defineProps<{
   rankedClock?: RankedClockView | null
   roleLabel?: string
   showAllActing?: boolean
+  mulligan?: boolean
   playerLabels?: Record<number, string>
 }>()
 
@@ -38,14 +39,15 @@ function formatClock(value: number) {
 </script>
 
 <template>
-  <div v-if="clock" class="setup-decision-clock" :class="{ disconnected: clock.entries.some(entry => !entry.connected), paused: clock.paused }"
+  <div v-if="clock" class="setup-decision-clock" :class="{ mulligan, disconnected: clock.entries.some(entry => !entry.connected), paused: clock.paused }"
     data-ui-contract="ranked-setup-decision-clock" role="timer" aria-live="off">
     <div v-for="entry in clock.entries" :key="entry.playerIndex" class="setup-clock-entry"
       :class="{ urgent: !clock.paused && entry.remaining > 0 && entry.remaining <= 10000 }" :data-clock-player="entry.playerIndex">
-      <span>{{ playerLabels?.[entry.playerIndex] || roleLabel || '准备步骤' }} · 本次剩余</span>
+      <span v-if="!mulligan">{{ playerLabels?.[entry.playerIndex] || roleLabel || '准备步骤' }} · 本次剩余</span>
       <strong>{{ formatClock(entry.remaining) }}</strong>
       <em v-if="!clock.paused && !entry.connected">断线时继续计时</em>
       <em v-else-if="!clock.paused && entry.remaining === 0">等待服务器处理</em>
+      <span v-else-if="mulligan && !clock.paused">超时将保留全部手牌</span>
     </div>
     <em v-if="clock.paused">计时已暂停</em>
   </div>
@@ -59,4 +61,8 @@ function formatClock(value: number) {
 .setup-decision-clock{flex-wrap:wrap;gap:5px 16px;max-width:100%;box-sizing:border-box}
 .setup-clock-entry{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
 .setup-clock-entry span{overflow-wrap:anywhere}.setup-clock-entry.urgent strong{color:#ffb1a7}.setup-decision-clock.paused{border-color:#71848c;background:#121e24}.setup-decision-clock.paused>em{color:#b9c7ce}
+.setup-decision-clock.mulligan {margin:0;padding:0;min-height:0;border:0;background:none}
+.setup-decision-clock.mulligan span {font-size:clamp(12px,1.25cqw,19px);color:#c6cec9;font-weight:400}
+.setup-decision-clock.mulligan strong {font-size:clamp(14px,1.4cqw,21px)}
+.setup-decision-clock.mulligan .setup-clock-entry:not(.urgent) strong {color:#84dfd9}
 </style>
