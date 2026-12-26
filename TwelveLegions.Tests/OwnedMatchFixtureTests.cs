@@ -32,7 +32,7 @@ internal sealed class OwnedMatchFixture
             }
             foreach (var file in files) File.Delete(file.FullName);
             _directory.Delete();
-        });
+        }, waitForMatchDatabase: true);
     }
 }
 
@@ -60,6 +60,35 @@ public sealed class OwnedMatchFixtureTests
             Assert.Equal(42L, await check.ExecuteScalarAsync());
         }
         await other.CompleteAsync();
+    }
+
+    [Fact]
+    public async Task TransientExclusiveLockCanOutlastTheShortRetryWindow()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Win32 sharing violations only.
+        var fixture = new OwnedMatchFixture();
+        File.WriteAllText(fixture.Database, "synthetic");
+        Task cleanup;
+        using (var held = File.Open(fixture.Database, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            cleanup = fixture.CompleteAsync();
+            await Task.Delay(1000);
+            Assert.True(File.Exists(fixture.Database));
+        }
+        await cleanup;
+        Assert.False(Directory.Exists(Path.GetDirectoryName(fixture.Database)));
+    }
+
+    [Fact]
+    public async Task PersistentExclusiveLockSurfacesAndPreservesDatabase()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Win32 sharing violations only.
+        var fixture = new OwnedMatchFixture();
+        File.WriteAllText(fixture.Database, "synthetic");
+        using (var held = File.Open(fixture.Database, FileMode.Open, FileAccess.Read, FileShare.None))
+            await Assert.ThrowsAsync<IOException>(fixture.CompleteAsync);
+        Assert.Equal("synthetic", File.ReadAllText(fixture.Database));
+        await fixture.CompleteAsync();
     }
 
     [Fact]

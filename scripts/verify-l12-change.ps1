@@ -23,6 +23,26 @@ function Invoke-Checked {
         [Parameter(Mandatory = $true)][string[]]$Arguments,
         [string]$WorkingDirectory = $repoRoot
     )
+    # Only an explicitly selected local Batch workspace owns these outputs.
+    # A new path per suite keeps both success receipts independently verifiable.
+    if ($Level -eq 'Batch' -and $Executable -eq 'dotnet' -and $Arguments.Count -eq 6 -and
+        $Arguments[0] -eq 'test' -and $Arguments[1] -match '(^|[\\/])TwelveLegions(\.Platform)?\.Tests\.csproj$' -and
+        $Arguments[2] -eq '--configuration' -and $Arguments[3] -eq 'Release' -and $Arguments[4] -eq '--' -and
+        [IO.Path]::DirectorySeparatorChar -eq '\' -and $CacheRoot -and
+        !$env:ArtifactsPath -and !$env:UseArtifactsOutput -and !$env:BaseOutputPath -and !$env:BaseIntermediateOutputPath -and !$env:OutDir) {
+        $work = [IO.Path]::GetFullPath($CacheRoot).TrimEnd('\')
+        if ($work -match '^D:\\GPT\\Legion12\\cache\\primary\\[a-z0-9_-]{1,32}$' -and
+            (Split-Path $work -Leaf) -notin 'q','bin','obj','artifacts','release','dependencies','nuget','npm','tools','test-temp','temp','t','node_modules','test-evidence') {
+            $build = Join-Path $work ('batch-' + [guid]::NewGuid().ToString('N'))
+            if (!$DryRun) {
+                . (Join-Path $repoRoot 'ops/windows/L12GeneratedStorage.ps1')
+                if ($work -ine $env:L12_WORK_CACHE.TrimEnd('\') -or (Assert-L12GeneratedPath $build) -ine $build -or
+                    (Test-Path -LiteralPath $build)) { throw 'Unsafe or reused Batch output' }
+                Assert-L12PlainTestPath $build
+            }
+            $Arguments = $Arguments[0..3] + @('--artifacts-path',$build) + $Arguments[4..5]
+        }
+    }
     Write-Host "[L12 $Level] $Label"
     Write-Host "  $Executable $($Arguments -join ' ')"
     if ($DryRun) { return }

@@ -47,12 +47,15 @@ public sealed class TestStorageIsolationTests
     }
 
     // Retry the fixture's own idempotent deletion only, after disposal. Never retry a test.
-    internal static async Task DeleteFixtureAsync(Action delete)
+    internal static async Task DeleteFixtureAsync(Action delete, bool waitForMatchDatabase = false)
     {
+        // A just-closed match DB can remain busy beyond 775 ms on Windows.
+        // Only its owner opts into two more delays (800 + 1600 ms).
+        int retries = waitForMatchDatabase ? 7 : 5;
         for (var attempt = 0; ; attempt++)
         {
             try { delete(); return; }
-            catch (IOException e) when (attempt < 5 &&
+            catch (IOException e) when (attempt < retries &&
                 e.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
             {
                 await Task.Delay(25 << attempt);

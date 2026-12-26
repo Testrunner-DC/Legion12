@@ -69,6 +69,13 @@ function Get-L12BuildSnapshot {
     $hasSuite = $false
     foreach ($item in $tree) {
         if ($item.Name -match '^(PINNED|FAILED|FAILURE|ACTIVE|LEASE|\.keep|\.git)(\.|$)|\.lock$') { throw 'protected' }
+        if ($item.PSIsContainer) {
+            # Enumeration can cache the directory stamp from before its last
+            # child was created. Keep the stamp in the digest, but read it fresh.
+            $item.Refresh()
+            if (!$item.Exists -or !($item.Attributes -band [IO.FileAttributes]::Directory) -or
+                ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'changed-directory' }
+        }
         [void]$signature.AppendLine("$($item.FullName) $($item.CreationTimeUtc.Ticks) $($item.LastWriteTimeUtc.Ticks)")
         if ($item.PSIsContainer) { continue }
         # Only the two shipped data files in their MSBuild output locations.

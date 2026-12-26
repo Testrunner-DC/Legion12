@@ -1,5 +1,27 @@
 # Legion12 Bug 修复记录
 
+## STORE-20261227-BUILD-STAMP｜独立构建刚登记后复核结果不一致
+
+- 状态：本机新建输出通过，旧登记保持原样。
+- 现象：规则测试完成且回执相符，构建目录摘要却不匹配。独立新建对照立即复现。
+- 根因：目录枚举对象可能保留子文件写入完成前的修改时间。独立夹具记录两次摘要输入，12 个子目录时间不同，文件摘要与清单相同。缺少旧规则输出的原始分项，不能认定该历史差异必然同因。
+- 同型扫描：登记、预览和执行复核均使用 scripts/lib/l12-build-retirement.ps1 中的 Get-L12BuildSnapshot，检查了目录、文件、清单和复用保护。
+- 改动：生成摘要前刷新目录，确认目录仍存在、类型正确且非重解析点，继续校验时间、清单和内容。保留原登记，任何不匹配仍保护。
+- 回归：scripts/test-l12-build-retirement.ps1 模拟缓存值过期，原版报 stale directory metadata changed digest。真实目录时间改变时仍要求摘要改变。
+- 验证：16 组退役夹具及监督检查通过，另建 83 项真实测试输出后复算一致，见 artifacts/x135-perf-1227/manifest-refreshed.json。
+- 回滚：同步回退脚本和测试，继续保护不匹配项，不重写历史凭据。
+
+## STORE-20261227-MATCH-LOCK｜测试对局库短时独占超过清理窗口
+
+- 状态：本地验证通过，仅测试设施。
+- 现象：首轮规则 10,574 项通过，晋升长链样例在录制器销毁和对局断言后，独占检查 matches.db 遇到共享冲突，未删除文件。
+- 根因：原有五次退避合计等待 775 毫秒，无法覆盖较长的短时占用。原库稍后可独占读取，未确定具体占用进程。未发现卡牌结算断言失败。
+- 同型扫描：复核两个测试项目对 DeleteFixtureAsync 的调用、长链录制器释放顺序和宿主回收凭据。其他清理路径维持原重试限额。
+- 改动：scripts/lib/TestStorageIsolationTests.cs 提供对局库专用选项。仅 TwelveLegions.Tests/OwnedMatchFixtureTests.cs 选用，限共享和锁冲突增加 800 和 1,600 毫秒两次等待。每次重新核对目录、文件和独占性，其他异常直接抛出。
+- 回归：TransientExclusiveLockCanOutlastTheShortRetryWindow 和 PersistentExclusiveLockSurfacesAndPreservesDatabase 在 Windows 实际独占同一路径。相邻池隔离、未知成员保护和共享帮助类默认重试断言保留。
+- 验证：第二轮 Batch 规则 10,577 项、平台 3,719 项通过。首轮失败库与回执留在 cache/primary/x135，记录见 artifacts/x135-perf-1227/full2.log。
+- 回滚：同步还原两个测试文件，保留宿主成功凭据和失败现场保护，不重试对局操作。
+
 ## UI-SILVER-20261227-05｜批准的对战画面与实际占屏和纹理不一致
 
 - 状态：本地合成场景通过，联机、真机和跨浏览器待验。

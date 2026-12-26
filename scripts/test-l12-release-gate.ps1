@@ -243,6 +243,35 @@ $batchBasePlan = Invoke-ChildPowerShell -ScriptPath $changeGateScript -Arguments
 )
 Assert-True ($batchBasePlan.ExitCode -ne 0 -and $batchBasePlan.Output.Contains("仅可用于")) "Non-Release gate accepted a production base commit."
 
+# The real change gate must keep Batch outputs separate from publishing,
+# no-restore Focused runs, reserved release roots and explicit build paths.
+if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+    $savedOutput = @{}
+    foreach ($key in 'ArtifactsPath','UseArtifactsOutput','BaseOutputPath','BaseIntermediateOutputPath','OutDir') {
+        $savedOutput[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
+        [Environment]::SetEnvironmentVariable($key,$null,'Process')
+    }
+    try {
+        foreach ($mode in 'Batch','Focused','Release','reserved','override') {
+            $level = if ($mode -in 'reserved','override') { 'Batch' } else { $mode }
+            $leaf = if ($mode -eq 'reserved') { 'q' } else { 'testgate' }
+            if ($mode -eq 'override') { $env:ArtifactsPath = 'explicit' }
+            $plan = Invoke-ChildPowerShell -ScriptPath $changeGateScript -Arguments @(
+                '-Level',$level,'-DryRun','-ChangedPaths','服务端WebSocket/TwelveLegions/L12RoomManager.cs',
+                '-CacheRoot',"D:\GPT\Legion12\cache\primary\$leaf")
+            Assert-True ($plan.ExitCode -eq 0) "Batch path probe failed for $mode"
+            if ($mode -eq 'Batch') {
+                $folders = [regex]::Matches($plan.Output,'--artifacts-path (D:\\GPT\\Legion12\\cache\\primary\\testgate\\batch-[a-f0-9]{32}) -- xUnit\.ParallelizeTestCollections=false')
+                Assert-True ($folders.Count -eq 2 -and $folders[0].Value -ne $folders[1].Value) 'Missing independent suite paths or misplaced run settings.'
+            } else {
+                Assert-True (!$plan.Output.Contains('--artifacts-path')) "Batch output leaked into $mode"
+            }
+        }
+    } finally {
+        foreach ($key in $savedOutput.Keys) { [Environment]::SetEnvironmentVariable($key,$savedOutput[$key],'Process') }
+    }
+}
+
 # A platform-only source must not pay for the rule engine, and a rule-only
 # source must not miss its semantic audits. Unknown shared sources run both.
 foreach ($case in @(

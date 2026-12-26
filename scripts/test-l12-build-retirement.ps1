@@ -92,6 +92,34 @@ function Get-L12BuildFreeBytes {
 $script:processName='dotnet.exe'
 foreach ($case in 'clean','cardchanged','tainted','guarded','linked','marked','changed','reused','locked','unknown') {
     $proof = New-FixtureBuild $case 16
+    if ($case -eq 'clean') {
+        # NTFS can return an older directory timestamp during enumeration.
+        # Model this without changing any content or the recorded manifest.
+        & {
+            $buildPath = Join-Path $cache 'clean'
+            $folder = Join-Path $buildPath 'bin/TwelveLegions.Tests'
+            $original = [IO.Directory]::GetLastWriteTimeUtc($folder)
+            $initial = Get-L12BuildSnapshot $fixture $buildPath
+            try {
+                [IO.Directory]::SetLastWriteTimeUtc($folder,$original.AddSeconds(2))
+                $changedStamp = Get-L12BuildSnapshot $fixture $buildPath
+                Assert-Case ($changedStamp.digest -cne $initial.digest) 'directory change must remain detectable'
+                $stale = Get-Item -LiteralPath $folder
+                $stale.Refresh()
+            } finally {
+                [IO.Directory]::SetLastWriteTimeUtc($folder,$original)
+            }
+            Assert-Case ($stale.LastWriteTimeUtc -ne $original) 'expected stale directory metadata'
+            $enumerate = (Get-Command Get-L12PlainTestTree).ScriptBlock
+            function Get-L12PlainTestTree([string]$Path) {
+                foreach ($child in & $enumerate $Path) {
+                    if ($child.FullName -eq $folder) { $stale } else { $child }
+                }
+            }
+            $actual = Get-L12BuildSnapshot $fixture $buildPath
+            Assert-Case ($actual.digest -ceq $initial.digest) 'stale directory metadata changed digest'
+        }
+    }
     if ($case -eq 'cardchanged') {
         $copy = "$cache/cardchanged/bin/TwelveLegions.Tests/release/TwelveLegions/Data/cards.s3.json"
         $originalTime = [IO.File]::GetLastWriteTimeUtc($copy)

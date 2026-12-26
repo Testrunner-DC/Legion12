@@ -88,6 +88,7 @@ public sealed partial class L12PlatformStore
         var pending = new Dictionary<string, LoginThrottleRow>(throttles.Count, StringComparer.Ordinal);
         foreach (var throttle in throttles) pending[throttle.Key] = throttle;
         List<string>? obsolete = null;
+        var pruneBySurvivors = false;
         using (var scan = connection.CreateCommand())
         {
             scan.Transaction = transaction;
@@ -107,7 +108,16 @@ public sealed partial class L12PlatformStore
                 var last = MatchesSessionStamp(utf8, reader, 3, current?.LastFailureAt);
                 var locked = reader.IsDBNull(4) ? current?.LockedUntil is null
                     : MatchesSessionStamp(utf8, reader, 4, current?.LockedUntil);
-                if (current is null) (obsolete ??= []).Add(key);
+                if (current is null)
+                {
+                    if (pruneBySurvivors) continue;
+                    if ((obsolete?.Count ?? 0) < throttles.Count) (obsolete ??= []).Add(key);
+                    else
+                    {
+                        pruneBySurvivors = true;
+                        obsolete = null;
+                    }
+                }
                 else if (window && last && locked && failures == current.FailureCount) pending.Remove(key);
             }
         }
@@ -134,11 +144,23 @@ public sealed partial class L12PlatformStore
                 throw new InvalidDataException("登录限流行写入丢行");
         }
 
-        if (obsolete is null) return;
+        if (!pruneBySurvivors && obsolete is null) return;
         using var prune = connection.CreateCommand();
         prune.Transaction = transaction;
-        prune.CommandText = "DELETE FROM login_throttles WHERE key IN (SELECT value FROM json_each($keys));";
-        prune.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(obsolete));
+        // Keep the smaller key set. Pending has already dropped unchanged rows.
+        // The full desired list includes both those rows and newly inserted keys.
+        if (pruneBySurvivors && throttles.Count == 0)
+            prune.CommandText = "DELETE FROM login_throttles;";
+        else if (pruneBySurvivors)
+        {
+            prune.CommandText = "DELETE FROM login_throttles WHERE key NOT IN (SELECT value FROM json_each($keys));";
+            prune.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(throttles.Select(row => row.Key)));
+        }
+        else
+        {
+            prune.CommandText = "DELETE FROM login_throttles WHERE key IN (SELECT value FROM json_each($keys));";
+            prune.Parameters.AddWithValue("$keys", JsonSerializer.Serialize(obsolete));
+        }
         prune.ExecuteNonQuery();
     }
 
