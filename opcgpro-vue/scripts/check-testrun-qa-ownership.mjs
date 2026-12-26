@@ -83,7 +83,7 @@ export function inspectQaOwnership(manifest,{repo=QA_REPO,tracked,read=file=>fs.
   const equalMirror=(relative,bytes)=>{
     if(sourceMirror)assert.ok(bytes.equals(read(path.join(sourceMirror.root,relative))),'QA_STAGED_SOURCE_DIFFERS: '+relative)
   }
-  const seen=new Set(),hashes={},importTargets=new Set()
+  const seen=new Set(),hashes={},importTargets=new Set(),dependencies=new Map()
   for(const relative of manifest.sources) {
     assert.ok(allowedSource(relative),'QA_SOURCE_PATH_INVALID')
     assert.ok(!seen.has(relative),'QA_SOURCE_DUPLICATE');seen.add(relative)
@@ -96,15 +96,37 @@ export function inspectQaOwnership(manifest,{repo=QA_REPO,tracked,read=file=>fs.
     hashes[relative]=crypto.createHash('sha256').update(bytes).digest('hex').toUpperCase()
     if(!relative.endsWith('.mjs'))continue
     const ast=ts.createSourceFile(relative,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS)
+    const targets=new Set()
+    dependencies.set(relative,targets)
+    // Pressure adapters also use re-exports and optional, literal import().
+    // Preserve the existing static-import checks for other QA families.
+    const resolveImport=specifier=>path.relative(repo,path.resolve(path.dirname(absolute),specifier)).replaceAll('\\','/')
+    function inspectIndirectImport(node) {
+      const specifier=ts.isExportDeclaration(node)?node.moduleSpecifier:
+        ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword?node.arguments[0]:undefined
+      if(specifier&&ts.isStringLiteralLike(specifier)&&specifier.text.startsWith('.'))targets.add(resolveImport(specifier.text))
+      ts.forEachChild(node,inspectIndirectImport)
+    }
+    inspectIndirectImport(ast)
     for(const node of ast.statements)if(ts.isImportDeclaration(node)&&ts.isStringLiteral(node.moduleSpecifier)) {
       const specifier=node.moduleSpecifier.text
       if(!specifier.startsWith('.'))continue
-      const target=path.relative(repo,path.resolve(path.dirname(absolute),specifier)).replaceAll('\\','/')
+      const target=resolveImport(specifier)
       assert.ok(!target.startsWith('../')&&!path.isAbsolute(target),'QA_IMPORT_ESCAPES_REPO')
       assert.ok(tracked.has(target),'UNVERSIONED_QA_IMPORT: '+target)
       if(sourceMirror)equalMirror(target,read(path.join(repo,target)))
       importTargets.add(target)
+      targets.add(target)
     }
+  }
+  // All relative module dependencies reached by pressure runners must be
+  // hashed, even when a helper is re-exported or loaded only by a probe.
+  const pressureChain=new Set(['qualify-local-pressure.mjs','measure-terminal-wire-fields.mjs',
+    'run-testrun-representative-pressure.mjs','run-testrun-confirmation-trace.mjs','test-testrun-pressure-current.mjs']
+    .map(file=>'opcgpro-vue/scripts/'+file).filter(file=>seen.has(file)))
+  for(const source of pressureChain)for(const target of dependencies.get(source)??[]) {
+    assert.ok(seen.has(target),'QA_PRESSURE_DEPENDENCY_NOT_OWNED: '+source+' -> '+target)
+    pressureChain.add(target)
   }
   assert.ok(Array.isArray(manifest.entries)&&manifest.entries.length>0)
   for(const entry of manifest.entries) {

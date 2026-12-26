@@ -1,3 +1,5 @@
+import {pressureDeltaSource, presetPreparationHooks} from './pressure-client-source.mjs'
+export {confirmPreparedPreset} from './pressure-client-source.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -88,9 +90,6 @@ export async function createLocalQualificationProtocol(binding, {handArrayDeltaV
     checkedBytes.set(file, bytes)
   }
   const source = checkedBytes.get(binding.netSourcePath).toString('utf8').replaceAll('\r\n', '\n')
-  const start = source.indexOf('function rebuildDeltaGameState('), end = source.indexOf('function clearReconnectTimer()')
-  assert.ok(start >= 0 && end > start)
-  assert.equal(source.indexOf('function rebuildDeltaGameState(', start + 1), -1)
   const ts = createRequire(import.meta.url)('typescript')
   const compile = text => {
     const result = ts.transpileModule(text, {reportDiagnostics: true,
@@ -100,7 +99,7 @@ export async function createLocalQualificationProtocol(binding, {handArrayDeltaV
   }
   const rawReduce = new Function('lastGameStateEnvelope', 'delta', 'negotiatedEventWindowDelta',
     'negotiatedHandArrayDelta', 'restoreHandSplices', 'validHandDeltaChangePath',
-    compile(source.slice(start, end)) + ';return rebuildDeltaGameState(delta);')
+    compile(pressureDeltaSource(source)) + ';return rebuildDeltaGameState(delta);')
   const hand = sources.length === 3 ? await import('data:text/javascript;base64,' + Buffer.from(compile(
     checkedBytes.get(binding.handArraySourcePath).toString('utf8'))).toString('base64')) : null
   if (hand) {
@@ -122,8 +121,9 @@ export function adaptFrozenPressureCore(source, adapterUrl, {withEvidence=false}
   assert.equal(digest(Buffer.from(source)),FROZEN_WORKLOAD_SHA,'local workload must be the exact original F737 source')
   assert.equal(typeof withEvidence,'boolean')
   const replacements = [
+    ...presetPreparationHooks('    this.metrics.recordWs(wireType, wireBytes, logicalJsonBytes)'),
     ['reconstructCandidateDelta as reduceEnvelope', 'reconstructCandidateDelta as remoteReduceEnvelope'],
-    ['let productionCodec=null', `import {createLocalQualificationProtocol,assertLocalPressureTarget,cleanupLocalQualificationAccounts,createLocalWireCostObserver} from ${JSON.stringify(adapterUrl)}\nlet reduceEnvelope=remoteReduceEnvelope\nlet localProtocolBase=null\nlet localHandArrayDelta=false\nlet localWireCostEnabled=false\nexport async function initializeLocalQualificationProtocol(binding,options={}){\n const loaded=await createLocalQualificationProtocol(binding,options)\n productionCodec=loaded.codec;reduceEnvelope=loaded.reduce;deployedNetSha=binding.deployedNetSha256\n initializePresenceConsumer(binding);localProtocolBase=assertLocalPressureTarget(binding.baseUrl)\n localHandArrayDelta=loaded.handArrayDeltaV1;localWireCostEnabled=loaded.wireCost\n}\nlet productionCodec=null`],
+    ['let productionCodec=null', `import {createLocalQualificationProtocol,assertLocalPressureTarget,cleanupLocalQualificationAccounts,createLocalWireCostObserver,confirmPreparedPreset} from ${JSON.stringify(adapterUrl)}\nlet reduceEnvelope=remoteReduceEnvelope\nlet localProtocolBase=null\nlet localHandArrayDelta=false\nlet localWireCostEnabled=false\nexport async function initializeLocalQualificationProtocol(binding,options={}){\n const loaded=await createLocalQualificationProtocol(binding,options)\n productionCodec=loaded.codec;reduceEnvelope=loaded.reduce;deployedNetSha=binding.deployedNetSha256\n initializePresenceConsumer(binding);localProtocolBase=assertLocalPressureTarget(binding.baseUrl)\n localHandArrayDelta=loaded.handArrayDeltaV1;localWireCostEnabled=loaded.wireCost\n}\nlet productionCodec=null`],
     ['function initializePresenceConsumer() {', 'function initializePresenceConsumer(binding=FIXED) {'],
     ["const source=fs.readFileSync(FIXED.netSourcePath,'utf8')", "const source=fs.readFileSync(binding.netSourcePath,'utf8')"],
     ["if(sha256File(FIXED.netSourcePath)!==FIXED.deployedNetSha256)", "if(sha256File(binding.netSourcePath)!==binding.deployedNetSha256)"],

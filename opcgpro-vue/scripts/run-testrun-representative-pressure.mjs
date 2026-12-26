@@ -12,7 +12,7 @@ import {createExecutableCore,createOwnedLedgerSinks,readPeripheralPreflight,read
 import {inspectNormalPressureEvidence} from './testrun-pressure-finalizer.mjs'
 import {FULL_TRACE_PROFILE,createConfirmationObserver,composeConfirmationMarkers,observeFailedSetupTail,readFullOwnedJournal} from './testrun-confirmation-trace.mjs'
 
-const SOURCE_FILES=['run-testrun-representative-pressure.mjs','testrun-confirmation-trace.mjs','test-testrun-confirmation-trace.mjs','testrun-pressure-control.mjs','testrun-pressure-protocol.mjs','testrun-pressure-runtime.mjs','testrun-pressure-recovery.mjs','testrun-pressure-execution.mjs','testrun-pressure-finalizer.mjs','qualify-normal-testrun-lifecycle.mjs','property-frame-source-module.mjs','ws-burst-observer.mjs']
+const SOURCE_FILES=['run-testrun-representative-pressure.mjs','testrun-confirmation-trace.mjs','test-testrun-confirmation-trace.mjs','testrun-pressure-control.mjs','testrun-pressure-protocol.mjs','pressure-client-source.mjs','testrun-pressure-runtime.mjs','testrun-pressure-recovery.mjs','testrun-pressure-execution.mjs','testrun-pressure-finalizer.mjs','qualify-normal-testrun-lifecycle.mjs','property-frame-source-module.mjs','ws-burst-observer.mjs']
 const sources=()=>[...SOURCE_FILES.map(file=>({file,sha256:digest(fs.readFileSync(path.join(import.meta.dirname,file)))})),
  ...PROTOCOL_CLIENT_SOURCES.map(([, , file])=>({file,sha256:digest(fs.readFileSync(path.join(REPO,file)))}))]
 // Optional full Journal diagnosis consumes its own reserve. It is not an

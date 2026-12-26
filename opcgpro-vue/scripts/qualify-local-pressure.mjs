@@ -62,6 +62,10 @@ const report = {schema: 1, status: 'starting', runId, scope: 'local Windows real
   handArrayDeltaRequested: handArrayDeltaV1,
   wireCostRequested: wireCost,
   originalCoreSha256: digest(originalBytes), adaptedCoreSha256: digest(fs.readFileSync(adaptedPath)), sourceRelocation:adaptedCore.evidence,
+  pressureSourceHashes: Object.fromEntries(['qualify-local-pressure.mjs', 'local-pressure-protocol.mjs',
+    'pressure-client-source.mjs', 'local-pressure-cost.mjs', 'local-pressure-wire-cost.mjs',
+    ...(notificationProbeOnly ? ['verify-notification-real-chain.mjs'] : [])]
+    .map(file => [file, digest(fs.readFileSync(path.join(import.meta.dirname, file)))])),
   hostAssemblySha256: digest(fs.readFileSync(hostAssembly)), owner, ownedProcesses: [],
   acceptedServerSourceEvidence: {path: acceptedBindingPath, sha256: digest(acceptedBindingBytes),
     sourceBefore: acceptedBinding.head, sourceLeavesVerified: acceptedBinding.sources.length,

@@ -50,7 +50,25 @@ const declared=structuredClone(fixture);declared.completeLegacyCodeClosure=false
 declared.legacyExecutableInputs=[{path:'D:/legacy.mjs',sha256:crypto.createHash('sha256').update('legacy').digest('hex').toUpperCase(),execution:'module-import',role:'executed legacy fixture'}]
 assert.equal(inspectQaOwnership(declared,{tracked:fakeTracked,read:file=>Buffer.from(file==='D:/legacy.mjs'?'legacy':'export const valid=true')}).completeLegacyCodeClosure,false);cases++
 assert.equal(manifest.legacyExecutableInputs.length,0);assert.equal(manifest.immutableEvidenceInputs.length,19)
-assert.equal(actual.sourceCount,93)
+assert.equal(actual.sourceCount,95)
+for(const name of ['pressure-client-source.mjs','verify-notification-real-chain.mjs']) {
+ const relative='opcgpro-vue/scripts/'+name
+ assert.equal(actual.sources[relative],crypto.createHash('sha256').update(fs.readFileSync(path.join(QA_REPO,relative))).digest('hex').toUpperCase())
+ cases++
+}
+// A Git-tracked module absent from the manifest has no bound SHA. Check a
+// dependency of an adapter, including both re-export and optional probe paths.
+for(const statement of ["import './leaf.mjs'","export {leaf} from './leaf.mjs'","async function probe(){await import('./leaf.mjs')}"]) {
+ const value=structuredClone(fixture)
+ const root='opcgpro-vue/scripts/qualify-local-pressure.mjs',leaf='opcgpro-vue/scripts/leaf.mjs'
+ value.sources.push(root)
+ const tracked=new Set([...value.sources,leaf])
+ const read=file=>Buffer.from(file.endsWith('qualify-local-pressure.mjs')?"import './probe.mjs'":file.endsWith('leaf.mjs')?'export const leaf=true':statement)
+ assert.throws(()=>inspectQaOwnership(value,{tracked,read}),/QA_PRESSURE_DEPENDENCY_NOT_OWNED/)
+ value.sources.push(leaf)
+ assert.equal(inspectQaOwnership(value,{tracked,read}).sourceCount,3)
+ cases++
+}
 assert.equal(actual.ownedLedgerPins.consumerPins,9)
 assert.equal(actual.ownedLedgerPins.repositoryPaths,7)
 assert.equal(manifest.immutableEvidenceInputs.filter(row=>row.path.includes('/ledger-r5/')).length,3)

@@ -21,6 +21,8 @@ assert.equal(digest(bytes), 'F737052DCBFDA4A29FF53BA5DFAD76E771774C1C89C993275FF
 const source = bytes.toString('utf8')
 const adapted = adaptFrozenPressureCore(source, pathToFileURL(path.join(import.meta.dirname, 'local-pressure-protocol.mjs')).href)
 assert.ok(adapted.includes('local_qualification_cannot_run_remote')); cases++
+assert.ok(adapted.includes('confirmPreparedPreset(peer,') && adapted.includes("'preset-broadcast'") && adapted.includes('this.presetPreparationObserver?.(message)')); cases++
+assert.equal(adapted.split('this.presetPreparationObserver?.close()').length - 1, 2); cases++
 assert.throws(() => adaptFrozenPressureCore(source.replace('async function runPressure(configuration) {', 'async function different(configuration) {'), 'file:///unused'))
 cases++
 assert.equal(digest(fs.readFileSync(frozenPath)), digest(bytes)); cases++
@@ -54,6 +56,18 @@ const expected = structuredClone(base)
 expected.state.revision = 2; expected.state.stateHash = 'h2'
 expected.state.players[0].hand.push(card('c')); expected.state.players[1].hand = []
 const before = JSON.stringify(base)
+const initial = {...base, state: {...base.state, recentEvents: [{sequence: 1}]}}
+const ordinary = {matchId: initial.state.matchId, baseRevision: 1, revision: 2,
+  changes: [{path: ['state', 'revision'], value: 2},
+    {path: ['state', 'players', 0, 'power'], value: 3000}],
+  eventWindow: {baseSequences: [1], removeFirst: 0, append: [{sequence: 2}], resultSequences: [1, 2]}}
+const updated = protocol.reduce(initial, ordinary, true)
+assert.deepEqual(updated?.state.recentEvents, [{sequence: 1}, {sequence: 2}]); cases++
+assert.equal(updated.state.revision, 2); cases++
+assert.equal(updated.state.players[0].power, 3000); cases++
+assert.ok(!('power' in initial.state.players[0])); cases++
+assert.deepEqual(initial.state.recentEvents, [{sequence: 1}]); cases++
+assert.equal(protocol.reduce(initial, ordinary, false), null); cases++
 assert.deepEqual(enabled.reduce(base, delta, true, true), expected); cases++
 assert.equal(enabled.reduce(base, delta, true, false), null); cases++
 assert.equal(protocol.reduce(base, delta, true, true), null); cases++

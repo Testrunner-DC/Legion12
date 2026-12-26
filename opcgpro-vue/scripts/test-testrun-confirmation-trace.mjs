@@ -36,6 +36,14 @@ await check('actual generated core imports; only export suffix added; original f
  details.generatedSourceSha256=generated.evidence.traceSourceSha256
 })
 
+function emitRoomBroadcast(sender,peers,roomCode,message) {
+ const members=message.type==='createRoom'?[sender]:peers
+ if(message.type==='selectDeck')sender.deckIndex=message.deckIndex
+ const players=members.map(({playerIndex,deckIndex})=>({playerIndex,deckIndex:deckIndex??0,customDeck:false,ready:false}))
+ queueMicrotask(()=>members.forEach(socket=>socket.emit({type:'roomState',roomCode,
+   yourPlayerIndex:socket.playerIndex,started:false,players})))
+}
+
 function memoryFixture({respond=true,full=false,roomSlot=0,sharedMarkers=null,sourceOverride=null}={}){
  const currentCore=sourceOverride??(full?fullCore:core)
  let responseMode=respond
@@ -50,7 +58,7 @@ function memoryFixture({respond=true,full=false,roomSlot=0,sharedMarkers=null,so
   send(raw){
    const message=JSON.parse(raw);this.sent.push(message);wire.push(message.type)
    if(message.type==='hello')queueMicrotask(()=>{this.emit({type:'session',capabilities:{...message.capabilities,handArrayDeltaV1:true}});this.emit({type:'recoveryComplete'})})
-   else if(['createRoom','joinRoom','selectDeck'].includes(message.type))queueMicrotask(()=>this.emit({type:'roomState',roomCode,yourPlayerIndex:this.playerIndex}))
+   else if(['createRoom','joinRoom','selectDeck'].includes(message.type))emitRoomBroadcast(this,sockets,roomCode,message)
    else if(message.type==='ready'&&sockets.every(socket=>socket.sent.some(row=>row.type==='ready')))queueMicrotask(()=>sockets.forEach(socket=>socket.emit({type:'gameState',state:state(socket,1)})))
    else if(message.type==='gameAction'&&responseMode)queueMicrotask(()=>{
     if(responseMode==='reject'){this.emit({type:'actionRejected',requestId:message.requestId});return}
@@ -65,7 +73,7 @@ function memoryFixture({respond=true,full=false,roomSlot=0,sharedMarkers=null,so
  }
  globalThis.WebSocket=MemorySocket
  const observer=createConfirmationObserver({confirmationForRequest:currentCore.payloadFloorTestHooks.confirmationForRequest,salt:Buffer.alloc(32,7),...(full?{profile:confirmation.FULL_TRACE_PROFILE.name}:{})})
- const controller=new AbortController(),context={local:false,baseUrl:binding.baseUrl,requestTimeoutMs:10000,signal:controller.signal,actionMarkers:observer.markers,cleanupDeadline:Date.now()+900000}
+ const controller=new AbortController(),context={local:false,baseUrl:binding.baseUrl,requestTimeoutMs:10000,pressureDeadline:Date.now()+10000,signal:controller.signal,actionMarkers:observer.markers,cleanupDeadline:Date.now()+900000}
  const metrics=new currentCore.workloadTestHooks.Metrics();metrics.currentHandArrayDelta={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
  metrics.currentPresenceOrderReuse={negotiatedSessions:0,packets:0,wireBytes:0,applied:0,rejected:0}
  const originalMarkers=full?(sharedMarkers??new LoadV2Markers({nonce:'a'.repeat(32)})):null
@@ -390,7 +398,7 @@ if(fullCore)for(const mode of ['prepareWorkloads','create','join','ready','stage
   send(raw){const message=JSON.parse(raw)
    if(message.type==='hello')queueMicrotask(()=>{this.emit({type:'session',capabilities:message.capabilities});this.emit({type:'recoveryComplete'})})
    else if((mode==='create'&&message.type==='createRoom')||(mode==='join'&&message.type==='joinRoom')||(mode==='ready'&&message.type==='ready'))queueMicrotask(()=>this.close())
-   else if(['createRoom','joinRoom','selectDeck'].includes(message.type))queueMicrotask(()=>this.emit({type:'roomState',roomCode:this.room.code,yourPlayerIndex:this.playerIndex}))
+   else if(['createRoom','joinRoom','selectDeck'].includes(message.type))emitRoomBroadcast(this,this.room.peers,this.room.code,message)
    else if(message.type==='ready'){this.ready=true;if(this.room.peers.every(peer=>peer.ready)&&!this.room.started){this.room.started=true;queueMicrotask(()=>this.room.peers.forEach(peer=>peer.emit({type:'gameState',state:state(peer)})))}}
    else if(message.type==='gameAction')queueMicrotask(()=>{this.room.revision++;this.room.peers.filter(peer=>peer!==this).forEach(peer=>peer.emit({type:'gameState',state:state(peer,message.command.type==='surrender'?'GameOver':'Main')}));this.emit({type:'gameState',requestId:message.requestId,state:state(this,message.command.type==='surrender'?'GameOver':'Main')})})
    else if(message.type==='ping')queueMicrotask(()=>{if(mode==='stage-worker'&&metricsSeen.currentStage==='payload-preparation'){this.room.badPrompt=true;this.room.peers.forEach(peer=>peer.emit({type:'gameState',state:state(peer)}))};this.emit({type:'pong'})})

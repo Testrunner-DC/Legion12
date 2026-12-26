@@ -34,7 +34,8 @@ const reject = (name, action) => check(name, () => assert.throws(action))
 const asyncCheck = async (name, action) => {await action(); results.push({name, status: 'passed'})}
 const head = execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], {encoding: 'utf8', windowsHide: true}).trim()
 const protectedSourceHashes = Object.fromEntries(['opcgpro-vue/scripts/local-pressure-protocol.mjs',
-  'opcgpro-vue/scripts/qualify-local-pressure.mjs'].map(relative => [relative,digest(fs.readFileSync(path.join(REPO,relative)))]))
+  'opcgpro-vue/scripts/pressure-client-source.mjs', 'opcgpro-vue/scripts/qualify-local-pressure.mjs']
+  .map(relative => [relative,digest(fs.readFileSync(path.join(REPO,relative)))]))
 fs.writeFileSync(path.join(output, 'baseline.json'), JSON.stringify({schema: 1,
   leaseBaseline: {head: 'baf301a70fd37f0241fff8ec0eb5b6838b8e3c35',
     unrelatedUntracked: ['TwelveLegions.Platform.Tests/SnapshotJsonEncodingTests.cs', '服务端WebSocket/TwelveLegions/L12SnapshotJson.cs'],
@@ -204,6 +205,15 @@ await asyncCheck('preset-exact-busy-recovers-with-original-error-frame-count',as
   assert.deepEqual(item.sent.filter(row=>row.type==='selectDeck'),[{type:'selectDeck',deckIndex:0},{type:'selectDeck',deckIndex:0}])
   assertPresetReleased(item);item.client.close()
 })
+await asyncCheck('preset-default-broadcast-during-busy-backoff-is-not-a-confirmation',async()=>{
+  let sends=0
+  const item=await presetClient(value=>queueMicrotask(()=>{
+    if(++sends===1)value.client.socket.emit(presetBusy)
+    value.client.socket.emit(selectedPreset())
+  }))
+  assert.deepEqual(await confirmPreset(item),{attempts:2,busyResponses:1,confirmed:true})
+  assert.equal(sends,2);assertPresetReleased(item);item.client.close()
+})
 await asyncCheck('preset-persistent-busy-stops-after-three-attempts-and-keeps-all-errors',async()=>{
   const item=await presetClient(value=>queueMicrotask(()=>value.client.socket.emit(presetBusy)))
   await assert.rejects(confirmPreset(item),/busy-exhausted/)
@@ -249,8 +259,15 @@ await asyncCheck('preset-original-success-needs-no-retry',async()=>{
   assertPresetReleased(item);item.client.close()
 })
 await asyncCheck('generated-actual-preset-block-binds-both-original-seats-and-presets',async()=>{
-  const host=await presetClient(value=>queueMicrotask(()=>value.client.socket.emit(selectedPreset())))
-  const guest=await presetClient(value=>queueMicrotask(()=>value.client.socket.emit(presetState({yourPlayerIndex:1}))))
+  let firstBroadcastDrained=false
+  const host=await presetClient(value=>queueMicrotask(()=>{
+    value.client.socket.emit(selectedPreset())
+    setTimeout(()=>{firstBroadcastDrained=true;guest.client.socket.emit(presetState({yourPlayerIndex:1}))},5)
+  }))
+  const guest=await presetClient(value=>{
+    assert.equal(firstBroadcastDrained,true)
+    queueMicrotask(()=>{value.client.socket.emit(presetState({yourPlayerIndex:1}));host.client.socket.emit(selectedPreset())})
+  })
   guest.client.playerIndex=1;guest.client.socket.emit(presetState({yourPlayerIndex:1}))
   const start='  for(const [peer,deckIndex] of [[host,0],[guest,1]]) {'
   const end="  const hostGame = host.waitFor(message => message.type === 'gameState', 'game-start')"
@@ -713,7 +730,8 @@ const report = {schema: 1, status: 'offline-tests-passed', cases: results.length
   networkCalls: 0, sshCalls: 0, businessRequests: 0, productBuilds: 0, remoteApplyReady: false,
   onlineCapacityAccepted: false, missingExecutionComponents: [...EXECUTION_GAPS],
   qaSources: ['ops/qa/Invoke-TestrunRepresentativePressure.ps1', 'opcgpro-vue/scripts/testrun-pressure-protocol.mjs',
-    'ops/qa/testrun-normal-resource-guard.py', 'opcgpro-vue/scripts/testrun-pressure-finalizer.mjs',
+    'opcgpro-vue/scripts/pressure-client-source.mjs', 'ops/qa/testrun-normal-resource-guard.py',
+    'opcgpro-vue/scripts/testrun-pressure-finalizer.mjs',
     'opcgpro-vue/scripts/test-testrun-pressure-current.mjs'].map(relative => ({path: relative,
     sha256: digest(fs.readFileSync(path.join(REPO, relative)))})),
   priorObservedFailure: {classification: 'Git LF versus working-tree CRLF raw-byte mismatch',

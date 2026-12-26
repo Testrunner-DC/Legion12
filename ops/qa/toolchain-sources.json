@@ -81,6 +81,8 @@
     "ops/qa/ledger/AccountLedgerReader.ps1",
     "ops/qa/Verify-LocalPressureLedgers.ps1",
     "opcgpro-vue/scripts/qualify-local-pressure.mjs",
+    "opcgpro-vue/scripts/pressure-client-source.mjs",
+    "opcgpro-vue/scripts/verify-notification-real-chain.mjs",
     "opcgpro-vue/scripts/test-owned-ledger-sources.mjs",
     "opcgpro-vue/scripts/owned-workload-sources.mjs",
     "opcgpro-vue/scripts/test-owned-workload-sources.mjs",

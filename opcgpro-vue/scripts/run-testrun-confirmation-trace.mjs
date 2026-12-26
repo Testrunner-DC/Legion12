@@ -12,7 +12,7 @@ import {createOwnedLedgerSinks,FROZEN_GUARD,readPressureDisk,assertPressureDisk}
 import {TRACE_LIMITS,createConfirmationTraceCore,createConfirmationObserver,runConfirmationWindow,snapshotDecodeCounters,OWNED_JOURNAL_CODE} from './testrun-confirmation-trace.mjs'
 
 const SOURCE_FILES=['testrun-confirmation-trace.mjs','run-testrun-confirmation-trace.mjs','test-testrun-confirmation-trace.mjs',
- 'testrun-pressure-protocol.mjs','testrun-pressure-runtime.mjs','testrun-pressure-recovery.mjs','testrun-pressure-execution.mjs','testrun-pressure-control.mjs','qualify-normal-testrun-lifecycle.mjs']
+ 'testrun-pressure-protocol.mjs','pressure-client-source.mjs','testrun-pressure-runtime.mjs','testrun-pressure-recovery.mjs','testrun-pressure-execution.mjs','testrun-pressure-control.mjs','qualify-normal-testrun-lifecycle.mjs']
 const sources=()=>SOURCE_FILES.map(file=>({file,sha256:digest(fs.readFileSync(path.join(import.meta.dirname,file)))}))
 function inside(selected,root){const relative=path.relative(root,selected);assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative),'TRACE_OUTPUT_OUTSIDE_EXISTING_LEASE')}
 export function assertTraceConfiguration(configuration){

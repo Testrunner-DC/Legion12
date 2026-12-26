@@ -1,3 +1,4 @@
+import {pressureDeltaSource} from './pressure-client-source.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -81,7 +82,7 @@ async function main() {
     '服务端WebSocket/TwelveLegions/Models.cs',
     'opcgpro-vue/src/l12/handArrayDelta.ts', 'opcgpro-vue/src/l12/gameStateCardFrame.ts',
     'opcgpro-vue/src/l12/gameStatePropertyFrame.ts', 'opcgpro-vue/src/l12/gameStatePropertyNamesV1.json',
-    'opcgpro-vue/scripts/property-frame-source-module.mjs',
+    'opcgpro-vue/scripts/property-frame-source-module.mjs', 'opcgpro-vue/scripts/pressure-client-source.mjs',
     'ops/qa/TerminalWireProbe/Program.cs', 'ops/qa/TerminalWireProbe/TerminalWireProbe.csproj',
     'ops/qa/Invoke-L12TerminalWireProbe.ps1', 'opcgpro-vue/scripts/measure-terminal-wire-fields.mjs']
   const sourceHashes = Object.fromEntries(sources.map(name => [name, hash(fs.readFileSync(path.join(repo, name)))]))
@@ -109,9 +110,7 @@ async function main() {
   const cards = loadTs('opcgpro-vue/src/l12/gameStateCardFrame.ts')
   const propertyDecoder = await import(propertyFrameSourceModuleUrl())
   const net = fs.readFileSync(path.join(repo, 'opcgpro-vue/src/l12/net.ts'), 'utf8')
-  const start = net.indexOf('function rebuildDeltaGameState('), end = net.indexOf('function clearReconnectTimer(', start)
-  assert(start > 0 && end > start)
-  const netBody = ts.transpileModule(net.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const netBody = ts.transpileModule(pressureDeltaSource(net), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const rebuild = new Function('lastGameStateEnvelope', 'negotiatedEventWindowDelta', 'negotiatedHandArrayDelta',
     'restoreHandSplices', 'validHandDeltaChangePath', 'delta', netBody + ';return rebuildDeltaGameState(delta)')
   // Reuse the frozen original workload selector, not a newly easier policy.
