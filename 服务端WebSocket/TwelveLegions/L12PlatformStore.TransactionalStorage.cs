@@ -1181,7 +1181,8 @@ public sealed partial class L12PlatformStore
                 payload_json TEXT NOT NULL,
                 payload_sha256 TEXT NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS ix_admin_audit_created ON admin_audit_events(created_utc DESC);
+            CREATE INDEX IF NOT EXISTS ix_admin_audit_created_id ON admin_audit_events(created_utc DESC,id DESC);
+            DROP INDEX IF EXISTS ix_admin_audit_created;
             CREATE INDEX IF NOT EXISTS ix_admin_audit_filters
                 ON admin_audit_events(category,outcome,actor_id,command_id,correlation_id);
             CREATE TABLE IF NOT EXISTS season_finalization_coordination (

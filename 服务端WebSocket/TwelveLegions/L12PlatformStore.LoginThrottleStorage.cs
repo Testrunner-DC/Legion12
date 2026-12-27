@@ -121,7 +121,7 @@ public sealed partial class L12PlatformStore
                 else if (window && last && locked && failures == current.FailureCount) pending.Remove(key);
             }
         }
-        foreach (var throttle in pending.Values)
+        if (pending.Count != 0)
         {
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -134,14 +134,22 @@ public sealed partial class L12PlatformStore
                     last_failure_utc=excluded.last_failure_utc,
                     locked_until_utc=excluded.locked_until_utc;
                 """;
-            command.Parameters.AddWithValue("$key", throttle.Key);
-            command.Parameters.AddWithValue("$failures", throttle.FailureCount);
-            command.Parameters.AddWithValue("$window", FormatAccountSessionStamp(throttle.WindowStartedAt));
-            command.Parameters.AddWithValue("$last", FormatAccountSessionStamp(throttle.LastFailureAt));
-            command.Parameters.AddWithValue("$locked", throttle.LockedUntil is { } locked
-                ? FormatAccountSessionStamp(locked) : DBNull.Value);
-            if (command.ExecuteNonQuery() != 1)
-                throw new InvalidDataException("登录限流行写入丢行");
+            var pKey = command.Parameters.Add("$key", SqliteType.Text);
+            var pFailures = command.Parameters.Add("$failures", SqliteType.Integer);
+            var pWindow = command.Parameters.Add("$window", SqliteType.Text);
+            var pLast = command.Parameters.Add("$last", SqliteType.Text);
+            var pLocked = command.Parameters.Add("$locked", SqliteType.Text);
+            foreach (var throttle in pending.Values)
+            {
+                pKey.Value = throttle.Key;
+                pFailures.Value = throttle.FailureCount;
+                pWindow.Value = FormatAccountSessionStamp(throttle.WindowStartedAt);
+                pLast.Value = FormatAccountSessionStamp(throttle.LastFailureAt);
+                pLocked.Value = throttle.LockedUntil is { } locked
+                    ? FormatAccountSessionStamp(locked) : DBNull.Value;
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidDataException("登录限流行写入丢行");
+            }
         }
 
         if (!pruneBySurvivors && obsolete is null) return;

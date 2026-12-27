@@ -127,7 +127,7 @@ public sealed partial class L12PlatformStore
                     pending.Remove(id);
             }
         }
-        foreach (var session in pending.Values)
+        if (pending.Count != 0)
         {
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -143,17 +143,28 @@ public sealed partial class L12PlatformStore
                     auth_strength=excluded.auth_strength,
                     permission_version=excluded.permission_version;
                 """;
-            command.Parameters.AddWithValue("$id", session.Id);
-            command.Parameters.AddWithValue("$hash", session.TokenHash);
-            command.Parameters.AddWithValue("$account", session.AccountId);
-            command.Parameters.AddWithValue("$created", FormatAccountSessionStamp(session.CreatedAt));
-            command.Parameters.AddWithValue("$expires", FormatAccountSessionStamp(session.ExpiresAt));
-            command.Parameters.AddWithValue("$revoked", session.RevokedAt is { } revoked
-                ? FormatAccountSessionStamp(revoked) : DBNull.Value);
-            command.Parameters.AddWithValue("$strength", session.AuthStrength);
-            command.Parameters.AddWithValue("$version", session.PermissionVersion);
-            if (command.ExecuteNonQuery() != 1)
-                throw new InvalidDataException("会话行写入丢行");
+            var pId = command.Parameters.Add("$id", SqliteType.Text);
+            var pHash = command.Parameters.Add("$hash", SqliteType.Text);
+            var pAccount = command.Parameters.Add("$account", SqliteType.Text);
+            var pCreated = command.Parameters.Add("$created", SqliteType.Text);
+            var pExpires = command.Parameters.Add("$expires", SqliteType.Text);
+            var pRevoked = command.Parameters.Add("$revoked", SqliteType.Text);
+            var pStrength = command.Parameters.Add("$strength", SqliteType.Text);
+            var pVersion = command.Parameters.Add("$version", SqliteType.Integer);
+            foreach (var session in pending.Values)
+            {
+                pId.Value = session.Id;
+                pHash.Value = session.TokenHash;
+                pAccount.Value = session.AccountId;
+                pCreated.Value = FormatAccountSessionStamp(session.CreatedAt);
+                pExpires.Value = FormatAccountSessionStamp(session.ExpiresAt);
+                pRevoked.Value = session.RevokedAt is { } revoked
+                    ? FormatAccountSessionStamp(revoked) : DBNull.Value;
+                pStrength.Value = session.AuthStrength;
+                pVersion.Value = session.PermissionVersion;
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidDataException("会话行写入丢行");
+            }
         }
 
         if (obsolete is null) return;
