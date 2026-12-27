@@ -29,7 +29,7 @@ function emptyProgress(): StoredTutorialProgress {
   return { version: TUTORIAL_PROGRESS_VERSION, completed: {} }
 }
 
-function browserStorage(): TutorialProgressStorage | null {
+function browserStorage(): Storage | null {
   try { return window.localStorage }
   catch { return null }
 }
@@ -80,6 +80,34 @@ export function recordTutorialCompletion(projection: ActiveTutorialState,
     selected.setItem(tutorialProgressStorageKey(binding.accountId), JSON.stringify(progress))
     return true
   } catch { return false }
+}
+
+// Reminder choices never advance a lesson or get overwritten by progress retries.
+type ReminderStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+const reminderFallback = new Map<string, boolean>()
+const reminderKey = (accountId: string) => 'l12-tutorial-dismissed:v1:account:' + encodeURIComponent(accountId)
+
+export function tutorialDismissed(accountId: string, storage: ReminderStorage | null = browserStorage()) {
+  if (!accountId) return false
+  const fallback = reminderFallback.get(accountId)
+  if (fallback != null) return fallback
+  try { return storage?.getItem(reminderKey(accountId)) === '1' }
+  catch { return false }
+}
+
+export function setTutorialDismissed(accountId: string, dismissed: boolean, storage: ReminderStorage | null = browserStorage()) {
+  if (!accountId) return
+  const key = reminderKey(accountId)
+  if (storage) {
+    try {
+      if (dismissed) storage.setItem(key, '1')
+      else storage.removeItem(key)
+      reminderFallback.delete(accountId)
+      return
+    } catch { /* Keep this session usable even when the browser denies writes. */ }
+  }
+  reminderFallback.set(accountId, dismissed)
+  if (reminderFallback.size > 16) reminderFallback.delete(reminderFallback.keys().next().value!)
 }
 
 // A single frontier also records the two mid-chapter checkpoints. Keep the same

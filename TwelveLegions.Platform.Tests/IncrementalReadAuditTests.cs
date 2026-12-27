@@ -323,7 +323,7 @@ public sealed class IncrementalReadAuditTests
         Append(store, f.Admin, "small");
         WarmAuditMerge(f);
         var hits = store.LastAuditReusedRows;
-        Append(store, f.Admin, new string('x', 4096));
+        Append(store, f.Admin, new string('x', 9 * 1024 * 1024));
         store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "audit-mixed");
         store.ApplyResponsePreference(f.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "audit-mixed-repeat");
         Assert.Equal(hits, store.LastAuditReusedRows);

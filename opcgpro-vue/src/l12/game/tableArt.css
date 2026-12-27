@@ -107,6 +107,42 @@
   mask-image:linear-gradient(#000 26%, #000b 54%, #0001 90%);
 }
 
+/* The same rail can move into a prompt overlay. Keep its card summary compact
+   in both locations and leave the mobile drawer and catalog untouched. */
+.inspector-stack .card-inspector.archive-detail.wide-inspector {
+  --thumb-width:74px;--thumb-ratio:5/7;
+  display:grid;grid-template-columns:var(--thumb-width) minmax(0,1fr);
+  grid-auto-rows:max-content;align-content:start;gap:7px 13px;overflow:auto;
+  &.horizontal-inspector {--thumb-width:96px;--thumb-ratio:1752/1255}
+  &.card-inspector-auto-face-suppressed {--thumb-width:0px;column-gap:0}
+  & .card-detail-copy {display:contents}
+  & :is(.archive-detail-image,.inspector-zoom) {
+    grid-area:1/1/4/2;align-self:start;box-sizing:border-box;min-height:0;
+    width:100%;height:auto;aspect-ratio:var(--thumb-ratio);margin:0
+  }
+  & .inspector-zoom {
+    display:grid;place-items:end;z-index:1;padding:0;border:0;cursor:zoom-in;
+    color:#ffe3a9;background:transparent
+  }
+  & .inspector-zoom svg {width:22px;height:22px;background:#07121ce6;stroke:currentColor;stroke-width:2;fill:none}
+  & .inspector-zoom:is(:hover,:focus-visible) {outline:2px solid #e6c68a;outline-offset:-2px}
+  & .archive-number {grid-area:1/2;color:#81d8d7;font-size:var(--l12-board-meta,11px);overflow-wrap:anywhere}
+  & h2 {grid-area:2/2;margin:0;line-height:1.2;overflow-wrap:anywhere}
+  & .archive-tags {grid-area:3/2;gap:3px 9px}
+  & .archive-tags span {padding:0;margin:0;font-size:var(--l12-board-meta,11px);overflow-wrap:anywhere}
+  & :is(dl,.archive-effect,.archive-artist) {grid-column:1/-1;margin:0}
+  & dl {
+    grid-template-columns:max-content 1fr max-content 1fr;align-items:center;gap:2px 9px;
+    padding:6px 8px;background:#07131e99;border-inline-start:2px solid #9bc7c7
+  }
+  & :is(dt,dd) {padding:0;line-height:1.35}
+  & dd {color:#f6dfab;font-size:var(--l12-board-copy,13px)}
+  & .archive-effect {padding:6px 0 0}
+  & .archive-effect>b {color:#edd5a7;letter-spacing:.07em}
+  & .archive-effect p {margin:3px 0 0;color:#eef2f4}
+  & .archive-artist {order:1;font-size:var(--l12-board-meta,11px)}
+}
+
 /* 2048 × 1152 design stage. The centre seam is always in flow. */
 #app .board-viewport[data-table]:not(.mobile-landscape-board) {
   inset:0!important;overflow:hidden;
@@ -191,7 +227,6 @@
   & .left-card-column {min-height:0}
   & .card-inspector {padding:0!important;scrollbar-width:thin}
   & .left-card-column::before {content:"卡牌详情   INSPECT";color:#f0d7a3;font-size:20px;font-weight:700;letter-spacing:.05em;margin-bottom:8px}
-  & .card-inspector .archive-detail-image {height:auto!important;width:100%!important;max-width:none;max-height:none;aspect-ratio:5/7;margin:0 auto 12px}
   & .card-inspector .archive-detail-image img {height:100%;width:100%;object-fit:contain}
   & .battle-utility-dock {border-top:1px solid var(--rule)}
 }
@@ -293,8 +328,8 @@
   & .phase-column .l12-phase-track.vertical span:not(:first-of-type) em+em {display:none}
   & .phase-column .l12-phase-track.vertical .round::before {content:"第"}
   & .phase-column .l12-phase-track.vertical .round::after {content:"回合"}
-  & .card-inspector .archive-detail-image {display:grid;align-items:center}
-  & .card-inspector .archive-detail-image:not(.horizontal) {min-height:100%}
+  & .card-inspector:not(.wide-inspector) .archive-detail-image {display:grid;align-items:center}
+  & .card-inspector:not(.wide-inspector) .archive-detail-image:not(.horizontal) {min-height:100%}
   & .card-inspector .archive-detail-image img {border-radius:5%}
   /* Trial cards occupy the left edge and the two clocks occupy the right.
      Keep both fans inside the same track, including their rotated corners. */

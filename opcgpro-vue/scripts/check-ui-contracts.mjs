@@ -1183,7 +1183,7 @@ const contracts = [
     && lobby.includes("const tab = ref<'match' | 'friendly' | 'watch' | 'tutorial'>('match')")
     && lobby.includes("<PublicWatchPanel v-else-if=\"tab === 'watch'\"")
     && lobby.includes('data-lobby-art-slot="watch"')
-    && !lobby.includes("tab.value === 'sandbox'") && lobby.includes('<TutorialPage v-else embedded />')
+    && !lobby.includes("tab.value === 'sandbox'") && lobby.includes('<TutorialPage v-else embedded @exit-tutorial="exitTutorial" />')
     && !lobby.includes('进入教学目录')
     && !lobby.includes('/decks?from=%2Fbattle%2Flobby')
     && !lobby.includes('class="room-decks"'), '排位、休闲与好友房必须复用闭环选择器，好友房按房规启用禁限卡且不得跳转牌库页；公开单人入口必须进入教学，不得重新暴露沙盒'],
