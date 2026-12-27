@@ -113,6 +113,12 @@ footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; 
   .report-bars>div { gap:.35em }
   .report-key,nav { gap:.65em }
 }
+@container (max-height:539px) and (orientation:portrait) {
+  .battle-report:not(.teams) { min-height:460px }
+  .battle-report:not(.teams) .report-copy { inset:3% 6%; grid-template-rows:5% 24% 14% minmax(0,1fr) 96px }
+  .report-head { gap:.35em }
+  footer { gap:4px }
+}
 @container (max-height:500px) and (orientation:landscape) {
   .battle-report { font-size:clamp(12px,1.5cqw,14px) }
   .report-copy { left:3%; width:43%; top:4%; bottom:4% }

@@ -79,6 +79,7 @@ function fanStyle(index: number, count: number) {
   const centerLift = Math.max(0, radius - Math.abs(offset))
   const angleLimit = count >= 12 ? 4 : 7
   return {
+    ...(props.hidden ? { '--back-steps': Math.max(1, count - 1) } : { '--fan-step': `${fanStep.value}px` }),
     '--fan-angle': `${Math.max(-angleLimit, Math.min(angleLimit, offset * 1.35))}deg`,
     '--fan-lift': `${Math.min(8, centerLift * 2.2)}px`,
     '--fan-shift': `${index === 0 ? 0 : fanStep.value - cardWidth.value}px`,

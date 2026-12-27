@@ -659,6 +659,9 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-choices:not(
   box-sizing: border-box;
   overflow: visible;
 }
+html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-choices:is(.uniform-text-option-list,.effect-option-list,.response-target-list) {
+  grid-auto-rows: minmax(44px, 1fr);
+}
 html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-choices.response-target-list { grid-template-columns: minmax(0, 1fr); }
 html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-choices:not(.prompt-card-strip) > :is(button,.response-target-row) {
   box-sizing: border-box;

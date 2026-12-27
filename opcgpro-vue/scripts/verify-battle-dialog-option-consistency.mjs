@@ -75,7 +75,11 @@ try {
     await page.locator('.effect-option-list>button:not(:disabled)').first().click()
     const optionsAfter=await assertEqualGroup(`${viewport.name} selected text options`, '.effect-option-list>button', 4)
     ok(optionsAfter.some(item=>item.selected), `${viewport.name}: selected state missing`)
-    await assertEqualGroup(`${viewport.name} prompt footer`, '.prompt-action-footer>button', 2)
+    await assertEqualGroup(`${viewport.name} prompt footer`, '.prompt-action-footer>button:not(.prompt-minimize)', 2)
+    if (viewport.mobile) {
+      const [fold] = await boxes('.prompt-action-footer>.prompt-minimize')
+      ok(fold && fold.width >= 43 && fold.height >= 43, viewport.name + ': minimize touch area')
+    }
 
     await load(viewport, 'card-choice=1&choice-count=8&mixed-availability=1&mixed-orientation=1')
     const cardsBefore=await assertEqualGroup(`${viewport.name} mixed card options`, '.prompt-card-candidate:not(.size-featured)', 8, true)
@@ -106,7 +110,8 @@ try {
       if (await page.locator('.prompt-minimize').count()) await page.locator('.prompt-minimize').click()
       await page.locator('.my-half .resource-morale-summary:visible').evaluate(node=>node.click())
       await page.locator('.mobile-morale-overlay').waitFor()
-      await assertEqualGroup(`${viewport.name} morale resources`, '.mobile-morale-choice', 2)
+      await assertEqualGroup(`${viewport.name} morale resources`, '.mobile-resource-row .mobile-morale-choice', 5)
+      await assertEqualGroup(`${viewport.name} rune resources`, '.mobile-rune-row .mobile-morale-choice', 5)
       await assertEqualGroup(`${viewport.name} morale footer`, '.mobile-morale-actions>button', 2)
     }
 

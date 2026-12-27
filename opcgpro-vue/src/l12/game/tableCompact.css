@@ -136,8 +136,8 @@ html:not([data-l12-battle-portrait]) #app .board-viewport[data-table].mobile-lan
 }
 html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
   & .left-rail .current-disaster-card {min-width:0!important;width:100%!important;margin:0!important;overflow:hidden!important}
-  & .left-rail .mobile-current-disaster-value {min-width:0!important;justify-items:center!important}
-  & .left-rail .mobile-current-disaster-value b {justify-self:center!important;position:static!important;transform:none!important}
+  & .left-rail .mobile-current-disaster-value {min-width:0!important;min-height:0!important;justify-items:center!important}
+  & .left-rail .mobile-current-disaster-value b {max-width:50px!important;justify-self:center!important;position:static!important;transform:none!important}
   &:has(.mobile-marker-rail,.mobile-extra-zone) {
     --portrait-band:clamp(55px,calc(var(--portrait-h) * .089),82px);
     --portrait-hand:clamp(58px,calc(var(--portrait-h) * .105),105px);
@@ -148,7 +148,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
       &>* {height:100%!important;max-height:100%!important}
     }
     & .resource-zone .resource-morale-stack .morale-orb {height:min(4.8vw,2.25vh)!important;width:min(4.8vw,2.25vh)!important;min-width:0!important;min-height:0!important}
-    & .left-rail :is(.mobile-marker-rail,.mobile-extra-zone) {height:var(--track-height)!important;margin:0!important;left:9px!important}
+    & .left-rail :is(.mobile-marker-rail,.mobile-extra-zone) {min-height:0!important;height:var(--track-height)!important;margin:0!important;left:9px!important}
     & .left-rail .mobile-extra-zone {left:auto!important;right:10px!important}
     & .left-rail :is(.mobile-marker-rail.opponent,.mobile-extra-zone-opponent) {top:calc((var(--portrait-h) + var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px)/2 - var(--track-height))!important}
     & .left-rail :is(.mobile-marker-rail.my,.mobile-extra-zone-my) {bottom:calc(var(--portrait-foot) + var(--portrait-hand) + 2px)!important}
@@ -196,6 +196,9 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .master-column {transform:translateY(2px)!important}
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .mini-master {width:calc(var(--portrait-field) * .24)!important}
 }
+html:not([data-l12-battle-portrait]) #app .board-viewport[data-table].mobile-landscape-board .commander-zone:has(.master-marker-track.compact:not(.relocated)) .mini-master .master-name {
+  inset:auto -3px 1.2em!important; margin:0!important; background:#07131de6!important;
+}
 /* Logical viewport units also cover a forced landscape canvas. */
 html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board[data-table] {
   --l12-mobile-slot:min(calc(var(--l12-mobile-card-h) + 2px),calc((var(--l12-mobile-player-w) - var(--l12-mobile-commander-w) - var(--l12-mobile-pile-w) - var(--l12-mobile-resource-w) - 16px) / 3));
@@ -208,8 +211,38 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
 }
 @media(max-height:300px) and (orientation:landscape), (max-width:300px) and (orientation:portrait) {
   html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:not(:has(.inline-prompt-controls,.combat-resolution-panel)) {
+    &:has(.folded-draft-clock) > .mobile-battle-dock__primary {display:none!important}
     & .mobile-record-trigger {height:26px!important;min-height:26px!important;margin:0!important}
     & .mobile-rail-clock {height:40px!important;min-height:40px!important;padding:0!important;gap:0!important}
     & .l12-actions {gap:0!important;padding:0!important;margin:0!important}
+  }
+}
+
+/* Allow the power digits to clear the bottom card border. */
+html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-tile .card-power {
+  display:flex!important; align-items:center; justify-content:center;
+  box-sizing:border-box; min-height:1.25em!important; line-height:1!important; padding-block:0!important;
+  bottom:2px!important;
+}
+
+/* Short portrait screens share the idle decision space with the hand.
+   Keep the battlefield anchored when a choice opens. */
+@media (max-width:556px) and (max-height:556px) {
+  html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
+    --portrait-foot:76px;
+    --portrait-head:101px;
+    --portrait-band:48px!important;
+    --portrait-hand:50px!important;
+    & .battlefield-half .commander-zone .mini-master .master-name {
+      width:46px!important; inset:calc(100% - 1px) auto auto 50%!important; transform:translateX(-50%);
+    }
+    & .formation-slot .battlefield-legion-card.short-card .card-name {bottom:max(11px,23% + 1px)!important}
+    & .left-rail .mobile-current-disaster-value b {max-width:36px!important}
+    & .battlefield-half .commander-zone .master-column {transform:none!important}
+    & .mobile-primary-hand .hand-card-wrap:not(:last-child) {margin-right:-1.5vw!important}
+    & .battlefield-half .formation-slot .card-tile .card-power {
+      font-size:9px!important;min-height:10px!important;letter-spacing:-.35px!important;
+      width:100%!important;max-width:100%!important;left:0!important;padding:0!important;border-block:0!important;
+    }
   }
 }

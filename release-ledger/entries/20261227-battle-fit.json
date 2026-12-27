@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-battle-fit",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "对战操作与天灾计时优化",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "手机横屏选择进攻目标时，取消操作与结束回合分开显示。天灾禁选计时与最小化按钮各有独立位置。多张手牌不再遮挡试炼和时钟，竖屏下更容易点选士气和不发动。结算收起后可以立即恢复。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/mobileViewport.css",
+        "opcgpro-vue/src/l12/game/DisasterDraft.css",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css",
+        "opcgpro-vue/src/l12/game/tableArt.css",
+        "opcgpro-vue/src/l12/game/tableCompact.css"
+      ]
+    }
+  ]
+}

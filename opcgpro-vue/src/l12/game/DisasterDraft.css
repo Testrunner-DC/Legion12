@@ -13,8 +13,8 @@ header h1 { font-size:var(--title); font-weight:800; letter-spacing:.03em; line-
 .kicker { display:flex; align-items:center; justify-content:center; gap:1em; margin-bottom:.65cqh; font-weight:bold; color:var(--gold); letter-spacing:.12em; font-size:var(--micro) }
 .kicker:before,.kicker:after { content:""; width:6.4cqw; height:1px; background:linear-gradient(90deg,transparent,#dfb970) }
 .kicker:after { transform:scaleX(-1) }
-.fold.prompt-minimize { position:absolute; width:44px; height:44px; background:#14232796; border:1px solid #57726f; font-size:26px; color:#d9e6e4 }
-.clock { position:absolute; display:flex; align-items:center; gap:.5em; color:var(--mint); font-variant-numeric:tabular-nums; font-weight:800; letter-spacing:.03em }
+.fold.prompt-minimize { flex:none; width:44px; height:44px; background:#14232796; border:1px solid #57726f; font-size:26px; color:#d9e6e4 }
+.clock { display:flex; align-items:center; gap:.5em; color:var(--mint); font-variant-numeric:tabular-nums; font-weight:800; letter-spacing:.03em }
 .history { display:grid; grid-template-columns:repeat(var(--steps),minmax(0,1fr)); background:linear-gradient(90deg,#0b161ade,#081115e6); border-block:1px solid var(--stroke); box-shadow:0 6px 16px #0003 }
 .slot { position:relative; display:flex; gap:.8cqw; align-items:center; justify-content:center; padding:1.35cqh .5cqw; border-right:1px solid #51646754 }
 .slot:last-child { border-right:none }
@@ -76,7 +76,6 @@ header>div { display:flex; align-items:center; gap:1.75cqw }
 .kicker:before { display:none }
 .kicker:after { width:1px; height:1.2em; background:#7e7556 }
 .fold.prompt-minimize { height:100%; font-size:22px }
-.clock { height:100%; right:55px }
 .slot { padding:1.4cqh 0; gap:.7cqw }
 .slot small { font-size:var(--micro) }
 .slot b { font-size:clamp(11px,1.48cqw,16px) }
@@ -187,21 +186,29 @@ header>div { display:flex; align-items:center; gap:1.75cqw }
 .clock :deep(.setup-clock-entry strong)  { font-size:var(--copy) }
 .clock :deep(.clock-role-only)  { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .clock :deep(.setup-clock-entry span),.clock :deep(em)  { font-size:var(--micro) }
-.clock { right:60px; top:auto; bottom:0; max-width:30cqw; height:auto }
-.fold.prompt-minimize { right:0; top:auto; bottom:0 }
+/* Keep the timer in normal flow. Never offset digits underneath a button. */
+.clock { min-width:0; justify-content:flex-end }
+.clock :deep(.setup-clock-entry strong) { white-space:nowrap; flex:none }
+.clock :deep(.setup-decision-clock) { display:grid; row-gap:0; justify-items:start; max-width:100% }
+.clock :deep(.setup-clock-entry) { display:flex; align-items:center; flex-wrap:nowrap; white-space:nowrap }
+.clock :deep(em) { white-space:normal; line-height:1.1 }
 
 @container draft (min-width:961px) and (min-height:581px) {
-  .fold.prompt-minimize { right:220px; bottom:auto; top:0 }
-  .clock { right:276px; bottom:auto; top:4px; max-width:18cqw }
-  .clock:has(.setup-clock-entry + .setup-clock-entry)  { right:auto; left:0 }
+  /* The fixed leave/surrender controls scale with the table on large screens. */
+  header { display:grid; grid-template-columns:1fr auto 1fr }
+  header>div:first-child { grid-area:1/2 }
+  .fold.prompt-minimize { grid-area:1/1; justify-self:start }
+  .clock { grid-area:1/1; margin-left:56px; justify-content:flex-start }
   .pool.pick:not(.compare) .option { font-size:clamp(16px,2.4cqw,28px) }
 }
 
 @container draft (max-height:580px) or (max-width:960px) {
-  header { padding-left:88px; padding-right:122px; justify-content:center }
-  .fold.prompt-minimize { right:124px; top:0 }
-  .clock { right:177px; top:0; bottom:0; max-width:25cqw }
-  header>div:first-child { margin-right:13cqw }
+  header { padding-right:max(124px,16cqw); gap:8px }
+  .fold.prompt-minimize { order:-2 }
+  .clock { order:-1 }
+  header>div:first-child { flex:1; min-width:0 }
+  header h1 { flex:none }
+  .clock { flex:0 1 auto }
   .clock :deep(.setup-clock-entry strong)  { font-size:14px }
   .clock :deep(.setup-clock-entry),.clock :deep(.setup-decision-clock)  { min-height:0; gap:0 }
   .clock :deep(.setup-clock-entry span),.clock :deep(em)  { font-size:10px; line-height:1.1 }
@@ -215,18 +222,15 @@ header>div { display:flex; align-items:center; gap:1.75cqw }
 }
 
 @container draft (max-width:720px) {
-  header>div:first-child { margin-right:auto }
   header .kicker { display:none }
-  .clock { max-width:24cqw }
+  .fold.prompt-minimize, .clock { order:0 }
 }
 
 @container draft (max-width:545px) {
   .slot .who { max-width:100% }
-  header { padding-left:0; padding-right:0 }
+  header { padding:0; gap:5px }
   /* The route controls own the top-right corner even above a full draft. */
   :global(html[data-l12-mobile=true] #l12-landscape-teleports .draft-open .disaster-stage .draft-layout) { top:50px }
-  .fold.prompt-minimize { right:0 }
-  .clock { right:48px }
 }
 
 .history .slot:disabled {opacity:1;cursor:default}
@@ -235,6 +239,6 @@ header>div { display:flex; align-items:center; gap:1.75cqw }
 .foot {grid-row:3}
 .clock :deep(.setup-clock-entry:not(:only-child) span) {font-size:var(--micro);margin-right:.4em}
 @container draft (max-height:580px) or (max-width:960px) {
-  .clock :deep(.setup-decision-clock:has(.setup-clock-entry + .setup-clock-entry)) {display:grid;gap:0}
-  .clock :deep(.setup-clock-entry) {flex-wrap:nowrap}
+  .clock :deep(.setup-clock-entry:not(:only-child) span) {font-size:10px}
+  .clock :deep(.setup-clock-entry) {line-height:1.1}
 }

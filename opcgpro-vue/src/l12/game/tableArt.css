@@ -139,9 +139,7 @@
   & .resource-zone .resource-faction-action {order:2;height:50px;width:100%;font-size:19px!important;display:flex;align-items:center;justify-content:center}
   & .board-status-lane:has(.untimed-clock) {visibility:hidden}
   & .l12-hand.opponent-hand {align-self:start;justify-self:center;justify-content:center;inset:auto;width:70%;height:125px;align-items:start}
-  /* The fan spans the public trial lane. Only visible backs own that space. */
-  & .board-center > .opponent-hand.hidden {pointer-events:none}
-  & .opponent-hand .card-back {pointer-events:auto;width:82px;height:114px;flex:0 0 82px;margin-inline:-8px;transform:translateY(-7px) rotate(3deg)}
+  & .opponent-hand .card-back {pointer-events:auto;width:82px;height:114px;flex:0 0 82px;transform:translateY(-7px) rotate(3deg)}
   & .l12-hand:not(.hidden) {align-self:center;justify-self:center;justify-content:center;inset:auto;height:164px;overflow:visible}
   & .hand-card-wrap {width:114.4px;height:160.6px;flex-basis:114.4px}
   & .hand-card-wrap .card-tile {width:100%;height:100%}
@@ -227,10 +225,27 @@
   & .phase-column .l12-phase-track.vertical .round::after {content:"回合"}
   & .card-inspector .archive-detail-image {min-height:100%;display:grid;align-items:center}
   & .card-inspector .archive-detail-image img {border-radius:5%}
-  & .l12-hand:not(.hidden), & .l12-hand.opponent-hand {left:-5%!important}
+  /* Trial cards occupy the left edge and the two clocks occupy the right.
+     Keep both fans inside the same track, including their rotated corners. */
+  & .board-center > .l12-hand {
+    left:0!important;transform:none;width:calc(100% - 2 * (var(--l12-clock-track-width) + 16px));
+    gap:0;padding-inline:12px;min-width:0;
+  }
+  & .board-center > .l12-hand.hidden {
+    --back-width:114.4px;
+    &.opponent-hand {--back-width:82px;pointer-events:none}
+    & .card-back {margin-inline:0}
+    & .card-back + .card-back {
+      margin-left:min(-16px,calc((100% - var(--back-width)) / var(--back-steps) - var(--back-width)));
+    }
+  }
   & .l12-hand:not(.hidden) .hand-card-wrap {margin-left:var(--fan-shift,0)!important;margin-right:0!important}
   & .l12-hand.overflowing {overflow-x:auto;justify-content:start}
-  & .l12-hand.dense-fan .hand-card-wrap .card-power {left:1px!important;width:auto!important;padding-inline:2px;font-size:15px!important}
+  & .l12-hand.dense-fan .hand-card-wrap .card-power {
+    left:1px!important;width:auto!important;letter-spacing:0;padding-inline:0!important;
+    /* Leave room for both tilted borders, even on the first card. */
+    font-size:clamp(13px,calc((var(--fan-step) - 8px) / 2.6),20px)!important;
+  }
   & .action-panel .l12-actions:has(>button:only-of-type) {text-align:center;justify-content:center;font-size:19px}
   & .action-panel .l12-actions>button:only-of-type::after {content:'';background:url('../../assets/l12/scenes/next.svg') center/contain no-repeat;display:inline-block;width:.9em;height:.9em;vertical-align:middle;margin-left:.3em;filter:brightness(.24)}
   & .record-log {--l12-board-copy:19px;--l12-board-meta:17px;--l12-board-micro:15px}
@@ -267,4 +282,48 @@ body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls {visibi
   #app .board-viewport.mobile-landscape-board .relic-zone > .card-tile .card-cost {
     top:0!important;left:0!important;font-size:8px!important;letter-spacing:-.25px;padding:0!important;
   }
+}
+
+/* Counter the short desktop stage's scale only where a label has room.
+   Keep the normal field geometry and the mobile canvas independent. */
+#app .board-viewport[data-table].compact-viewport:not(.mobile-landscape-board) {
+  & .record-log {
+    --l12-board-copy:calc(12 * var(--l12-board-unit));
+    --l12-board-meta:calc(11 * var(--l12-board-unit));
+    --l12-board-micro:calc(10 * var(--l12-board-unit));
+  }
+  & .record-log h3, & .phase-column .phase-owner, & .left-card-column::before {
+    font-size:calc(13 * var(--l12-board-unit));
+  }
+  & .record-log h3::after {content:none}
+  & .battlefield-half .resource-zone .resource-faction-action,
+  & .phase-column .l12-phase-track.vertical span,
+  & .formation-slot .field-actions button {
+    font-size:calc(12 * var(--l12-board-unit))!important;
+  }
+  & .resource-faction-action::before {display:none}
+  & .action-panel .l12-actions>button:only-of-type {
+    font-size:calc(15 * var(--l12-board-unit))!important;
+    min-height:calc(32 * var(--l12-board-unit));
+  }
+  & .felt-board .card-tile .card-power {font-size:calc(11 * var(--l12-board-unit))!important;letter-spacing:0}
+  & .felt-board .formation-slot .card-tile :is(.card-cost,.card-disaster) {
+    font-size:calc(10 * var(--l12-board-unit))!important;
+    width:auto;min-width:25%;min-height:1.2em;aspect-ratio:auto;
+  }
+
+  & .left-card-column::before {content:"卡牌详情"}
+  & .phase-column .l12-phase-track.vertical {grid-template-columns:1.8fr 1fr 1fr}
+  & .phase-column .l12-phase-track.vertical .round {gap:2px;font-size:calc(11 * var(--l12-board-unit))!important}
+  & .board-player-clock {
+    --l12-board-copy:calc(10.5 * var(--l12-board-unit));
+    padding:5px;gap:3px;letter-spacing:0;
+    & strong {letter-spacing:0}
+    & small i {display:none}
+  }
+  & .mini-master .master-name {font-size:calc(11 * var(--l12-board-unit))!important;margin-top:24px}
+  & .hand-card-wrap .card-tile .card-cost {font-size:calc(10 * var(--l12-board-unit))!important;min-width:1.2em}
+  & .l12-hand:not(.dense-fan) .card-tile .card-power {font-size:calc(11 * var(--l12-board-unit))!important}
+  & :is(.felt-board,.l12-hand) .card-tile .card-power {padding-block:0!important;min-height:1.22em}
+  & .battle-utility-dock button svg {width:calc(15 * var(--l12-board-unit));height:calc(15 * var(--l12-board-unit))}
 }

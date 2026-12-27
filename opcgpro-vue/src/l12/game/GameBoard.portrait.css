@@ -679,7 +679,7 @@ html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
   }
 
   /* Give the restore control a full row above the shortcut bar. */
-  & .mobile-battle-dock__context:has(> :is(.board-control-restore,.mobile-record-restore,.mobile-morale-restore,.combat-decision-restore,.minimized,.folded)):not(:has(.card-context-actions)) {
+  & .mobile-battle-dock__context:has(> :is(.board-control-restore,.mobile-record-restore,.mobile-morale-restore,.combat-decision-restore,.minimized,.folded)):not(:has(.card-context-actions,.board-mode-hint,.board-target-controls)) {
     inset:auto 4px 50px !important; width:auto !important; height:44px !important;
     flex-flow:row; justify-content:safe center; overflow:auto;
     & > .mobile-record-trigger { display:none !important }

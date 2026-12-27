@@ -745,6 +745,7 @@ html[data-l12-mobile=true] #l12-landscape-teleports:has(.inline-prompt-controls)
   padding:12px; border-top:1px solid #dac083; background:#10232c; box-shadow:0 -6px 18px #0005
 }
 @media(max-width:900px){.battle-ranked-ticker{top:52px;width:calc(100vw - 20px)}}
+.game-over.fade-leave-active, .game-over.fade-leave-active :deep(*) { pointer-events:none !important }
 .game-over-minimize{display:none}
 .game-over-restore{position:fixed;z-index:var(--l12-z-result,200001);right:20px;bottom:20px;min-height:40px;padding:6px 14px;background:#12242c;color:#f0d188;border:1px solid #ad915c}
 .missing-game{box-sizing:border-box;min-height:60vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:32px;text-align:center}.missing-game small{color:var(--muted);font-weight:900;letter-spacing:.14em}.missing-game h1,.missing-game p{margin:0}

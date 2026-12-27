@@ -1528,7 +1528,8 @@ function kindLabel() {
           <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
           <span v-if="autoCloseMessage" class="prompt-auto-close" role="timer" :aria-label="autoCloseMessage" :title="autoCloseMessage">{{ mobileLayout ? `${autoCloseSeconds}秒` : autoCloseMessage }}</span>
           <SetupDecisionClock :player-index="setupClockPlayerIndex" :phase="game.phase" :ranked-clock="l12State.rankedClock"
-            :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation" :player-labels="setupRoleLabels" />
+            :role-label="setupRoleLabel(setupClockPlayerIndex)" :show-all-acting="isDisasterPreparation"
+            :compact-draft="isDraft" :class="{ 'folded-draft-clock': isDraft }" :player-labels="isDraft ? draftClockLabels : setupRoleLabels" />
         </section>
       </template>
 
@@ -2053,6 +2054,20 @@ function kindLabel() {
   right:calc(max(0px,(100vw - 177.7778vh) / 2) + 16px);
   bottom:calc(max(0px,(100vh - 56.25vw) / 2) + clamp(90px,11vh,132px));
 }
+/* The folded preparation slot is just 44px high, including both players. */
+.prompt-minimized-bar .folded-draft-clock {
+  display:grid !important; grid-template-columns:minmax(0,1fr); align-content:center;
+  grid-auto-flow:row; gap:2px !important; padding:1px !important;
+}
+.prompt-minimized-bar .folded-draft-clock :deep(.setup-clock-entry) {
+  flex-wrap:nowrap; gap:2px; line-height:1.1; white-space:nowrap;
+}
+.prompt-minimized-bar .folded-draft-clock :deep(.setup-clock-entry span) {
+  display:block !important; font-size:9px; color:#f0df9d;
+}
+.prompt-minimized-bar .folded-draft-clock :deep(strong) {
+  font-size:10px !important; letter-spacing:-.04em; white-space:nowrap;
+}
 .mulligan-folded .prompt-minimized-bar {display:flex;align-items:center;max-width:min(360px,15vw,27vh)}
 .mulligan-folded .prompt-minimized-bar button {width:auto;min-width:0;min-height:42px;padding:6px;white-space:normal;text-wrap:balance}
 .mulligan-folded .prompt-minimized-task,.mulligan-folded :deep(.setup-clock-entry span) {display:none}
@@ -2277,7 +2292,7 @@ function kindLabel() {
 }
 .dock-left .task-first .response-targets + .prompt-choice-body :deep(.prompt-card-candidate__state.empty) {display:none}
 .dock-left .prompt-dock-options .prompt-choices:not(.prompt-card-strip) {
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;
   gap:5px;width:100%;min-height:0;max-height:none;overflow:visible;margin:5px 0 0;padding:0;
 }
 .dock-left .prompt-panel .prompt-action-footer {
@@ -2294,7 +2309,7 @@ function kindLabel() {
   font-size:var(--l12-board-copy,13px);line-height:1.3;white-space:normal;overflow-wrap:anywhere;overflow:visible;
 }
 .prompt-dock-options .prompt-choices:empty {display:none}
-.dock-left .prompt-dock-options .prompt-choices > :last-child:nth-child(odd) {grid-column:1/-1}
+.dock-left .prompt-dock-options .prompt-choices > :last-child:nth-child(odd):not(.response-target-row) {grid-column:1/-1}
 .l12-prompt-overlay:not(.dock-left) .prompt-dock-options .prompt-choices {
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));
   margin:6px auto 0;gap:6px;max-height:none;

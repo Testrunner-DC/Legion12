@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## UI-FIT-1227｜跨尺寸操作被遮挡、天灾计时与按钮相撞
+
+- 复现。480×270 与旋转 270×480，点取消进攻误发 endTurn。短竖屏详情入口拦截不发动，标记栏截住士气。高分屏天灾最小化误开离场确认，矮宽屏时钟被按钮压住。计时在准备阶段单人、双方同时行动均需避让。12 张以上手牌在部分尺寸遮住试炼。见 battle-audit-1227-all/index.html 和三路检查原始记录。
+- 根因与同型。MobileBattleDock 与 GameBoard.portrait 对收起状态和局部决策分别排版，记录恢复与提示重复争用决策区。选择进攻目标时让结束操作退出该区域。调整详情入口、战报离场命中和小屏结算布局。DisasterDraft 用正常文档流分隔操作、计时与标题。收起后双方计时分行，极短横屏隐藏重复行动提示。竖屏手牌的长短卡均为兵力数字与可用标记留出空间。PromptOverlay 与 mobileViewport 对同级选项使用等高行，单独校验最小化热区。tableCompact 隔离主宰名、天灾值、标记及兵力。HandArea 和 tableArt 按可用空间安排牌扇并改善矮窗口阅读。
+- 防回退。verify-battle-control-boundaries 用真实 GamePage 检查天灾单双计时、收起、选目标取消零指令、士气与放弃选择、战报立即恢复。verify-battle-hand-fit 检查 8 至 20 张代表档位的试炼、牌扇、时钟和打出指令。联跑 zone-fit、dock-reachability、inline-prompts、手势与恢复，证据 D:/GPT/Legion12/artifacts/battle-fit-1227。无正式服对局写入。
+
 ## UI-REACH-1227｜站点可视范围和控件命中
 
 - 复现与扫描。原先主要按单页静态尺寸检查，遗漏侧栏占宽、短窗口、旋转后旧状态和按钮的实际覆盖范围。交叉检查大厅四入口、牌库与图鉴、记录与回放、个人、好友及赛事。区别可滚动内容、关闭的房规、模态遮罩和无法到达的控件。

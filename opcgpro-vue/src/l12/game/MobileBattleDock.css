@@ -609,3 +609,21 @@ html[data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock .mobile-
 html[data-l12-mobile=true][data-l12-battle-portrait] #l12-landscape-teleports .mulligan-stage .prompt-minimize {
   right:8px;
 }
+
+/* A local attack is still cancellable. The turn action must never sit under it.
+   While the log is minimized its restore button replaces the normal log entry. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.mobile-record-restore,[data-ui-contract="cancel-local-attack-selection"])) {
+  padding-top:0;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.mobile-record-restore,[data-ui-contract="cancel-local-attack-selection"])) > .mobile-record-trigger {
+  display:none !important;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .mobile-battle-dock__context > .mobile-record-restore { min-height:40px !important }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has([data-ui-contract="cancel-local-attack-selection"]) > .mobile-battle-dock__primary { display:none !important }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock [data-ui-contract="cancel-local-attack-selection"] button { min-height:44px }
+html[data-l12-mobile=true][data-l12-battle-portrait] #l12-landscape-teleports:has(.brief-decision:not(.minimized) .decline-action) .mobile-card-inspector-handle-global {
+  visibility:hidden !important;
+}
+#l12-landscape-teleports .mobile-battle-dock__context:has(> :is(.card-context-actions,.board-target-controls,.board-mode-hint,.counter-dock,.no-target)) > .mobile-record-restore {
+  display:none !important;
+}
