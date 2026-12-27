@@ -1,0 +1,349 @@
+.admin-system .admin-content {
+  --system-edge: #8fb0c566;
+  --system-rule: #7b9cb34d;
+  --system-ink: #e8eff4;
+  --system-soft: #b7cbd8;
+  --system-box: linear-gradient(117deg,#15344bdb,#0c2032f2);
+  --system-line: linear-gradient(110deg,#25586199,#122b4188);
+}
+#app .admin-system .admin-content :is(.releases-page, .security-page, .storage-panel, .commands-page, .audit-page) {
+  min-width: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  color: var(--system-ink);
+  font-variant-numeric: tabular-nums;
+}
+#app .admin-system .admin-content :is(.releases-page > header, .security-page > header, .commands-page > header, .storage-panel, .audit-page, .panel, .security-page .metrics article) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: clamp(12px,1.2vw,20px);
+  background: var(--l12-vault-panel);
+  border: 1px solid var(--system-edge);
+  border-top-color: #c9b582b5;
+  box-shadow: 0 6px 18px #04101c26;
+}
+#app .admin-system .admin-content :is(.releases-page, .security-page, .storage-panel, .commands-page) > header { align-items: center; gap: 12px; }
+#app .admin-system .admin-content :is(.releases-page, .security-page, .storage-panel, .commands-page, .audit-page) h2 {
+  color: #fff0d1;
+  letter-spacing: .012em;
+  font-size: clamp(19px,1.48vw,22px);
+}
+#app .admin-system .admin-content :is(.releases-page, .security-page, .storage-panel, .commands-page, .audit-page) h3 { color: #fae4b9; font-size: 17px; line-height: 1.4; margin: 0; }
+#app .admin-system .admin-content :is(h3, dialog > section > header > strong):before {
+  content: '';
+  display: inline-block;
+  vertical-align: 2px;
+  height: 8px;
+  width: 8px;
+  margin-right: 10px;
+  transform: rotate(45deg);
+  background: var(--l12-vault-chamfer);
+}
+#app .admin-system .admin-content :is(.panel p:not(:where([role], .error, .failure, .notice, .warning)), .panel small, .metrics small, .metrics span, .storage-panel small, .storage-panel p:not(:where([role], .failure, .warning, .stale)), .runtime-grid span, .admin-grid code, .admin-grid small, .audit-page small, .panel label, .sampled) { color: var(--system-soft); line-height: 1.55; }
+#app .admin-system .admin-content :is(.panel, .commands-page > header, .releases-page > header, .security-page > header) p { margin-block: 0; }
+#app .admin-system .admin-content :is(input:not([type=checkbox], [type=radio], [type=range], [type=file]), textarea, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 41px;
+  padding: 9px 11px;
+  background: #081b2b;
+  color: #f1f2ed;
+  border: 1px solid #7191a89c;
+  border-radius: 0;
+  color-scheme: dark;
+}
+#app .admin-system .admin-content :is(input, textarea)::placeholder { color: #a3b8c8; }
+#app .admin-system .admin-content button:not(.admin-grid) {
+  box-sizing: border-box;
+  background: var(--l12-vault-control);
+  color: #e3eef5;
+  border: 1px solid #7aa3b580;
+  border-radius: 0;
+  min-height: 41px;
+  padding: 8px 13px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+#app .admin-system .admin-content :is(.compose .actions, .archive > div, .rollback-actions) button:first-child,
+#app .admin-system .admin-content .audit-page .filters button:last-child,
+#app .admin-system .admin-content .advanced > button {
+  background: var(--l12-vault-chamfer);
+  color: #352511;
+  box-shadow: var(--l12-vault-in);
+  border: 1px solid #fcd9a0;
+}
+#app .admin-system .admin-content button:disabled { opacity: .66; }
+#app .admin-system .admin-content button:not(:disabled, .admin-grid, .danger):hover { border-color: var(--l12-vault-teal); filter: brightness(1.12); }
+#app .admin-system .admin-content :is(.releases-page > header, .security-page > header) > button { min-width: 88px; flex: none; }
+
+/* Release plan and history */
+#app .admin-system .admin-content .releases-page {
+  grid-template-columns: minmax(0,37fr) minmax(0,63fr);
+  align-items: start;
+  gap: 12px;
+  container-type: inline-size;
+}
+#app .admin-system .admin-content .releases-page .compose { grid-row: auto; }
+#app .admin-system .admin-content .releases-page .panel:not(.compose, .release-snapshot) { container-type: inline-size; container-name: history; }
+#app .admin-system .admin-content .releases-page:not(:has(.compose)) > .panel { grid-column: 1/-1; }
+#app .admin-system .admin-content .releases-page .panel { gap: 12px; }
+#app .admin-system .admin-content .releases-page .panel :is(label, article, article > *, details) { min-width: 0; overflow-wrap: anywhere; }
+#app .admin-system .admin-content .releases-page .panel label { font-size: 14px; line-height: 1.45; }
+#app .admin-system .admin-content .releases-page .panel :is(select, textarea) { width: 100%; font-size: 15px; line-height: 1.4; }
+#app .admin-system .admin-content .releases-page .panel article {
+  background: #0c2130a6;
+  border: 1px solid var(--system-rule);
+  padding: 12px;
+}
+#app .admin-system .admin-content .releases-page .runtime-row {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,1.32fr);
+  align-items: start;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#app .admin-system .admin-content .releases-page .runtime-row > b {
+  color: var(--l12-vault-teal);
+  font-size: 16px;
+  line-height: 1.35;
+}
+#app .admin-system .admin-content .releases-page .runtime-row small { font-size: 13px; font-weight: 400; line-height: 1.45; }
+#app .admin-system .admin-content :is(.runtime-row, .detail) summary {
+  color: #f8d99b;
+  line-height: 1.5;
+  padding-block: 6px;
+  cursor: pointer;
+}
+#app .admin-system .admin-content .releases-page .panel article:not(.runtime-row) {
+  grid-template-columns: minmax(0,1fr) minmax(75px,.36fr) minmax(104px,.38fr);
+  font-size: 14px;
+  line-height: 1.55;
+}
+#app .admin-system .admin-content .releases-page .panel article:not(.runtime-row) small { font-size: 13px; }
+#app .admin-system .admin-content .releases-page .panel:where(:not(.compose)) article:not(:has(.rollback-actions, .rollback-actions button), .runtime-row) { grid-template-columns: minmax(0,1fr) auto; }
+#app .admin-system .admin-content .releases-page .panel code { color: var(--l12-vault-teal); font: inherit; }
+#app .admin-system .admin-content :is(.compose .actions, .archive > div, .rollback-actions) {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+#app .admin-system .admin-content .releases-page .rollback-actions { grid-template-columns: 1fr; }
+
+/* Security and archives */
+#app .admin-system .admin-content .security-page { gap: 12px; container-type: inline-size; }
+#app .admin-system .admin-content .security-page .metrics { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; }
+#app .admin-system .admin-content :is(.metrics article, .runtime-grid article) {
+  align-content: start;
+  background: var(--system-box);
+  border: 1px solid var(--system-edge);
+  border-left: 2px solid #6bb6b0;
+  box-sizing: border-box;
+  padding: 14px;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+#app .admin-system .admin-content :is(.metrics article, .runtime-grid article) b {
+  font-size: clamp(19px,1.45vw,23px);
+  color: #ffe3aa;
+  line-height: 1.35;
+}
+#app .admin-system .admin-content :is(.metrics article, .runtime-grid article) small { font-size: 13px; line-height: 1.45; }
+#app .admin-system .admin-content .security-page .alerts article {
+  background: #392d2080;
+  display: grid;
+  grid-template-columns: minmax(150px,25%) minmax(0,1fr);
+  border: 1px solid #bb914352;
+  border-left: 2px solid #efc574;
+  padding: 12px;
+  gap: 8px;
+  border-radius: 0;
+  color: #f0d29a;
+}
+#app .admin-system .admin-content .security-page .alerts article span { color: #e4e5dd; }
+#app .admin-system .admin-content .security-page .alerts article[data-severity=critical] {
+  background: #491f2b82;
+  color: #ffc0be;
+  border-color: #95535780;
+  border-left-color: #ed8686;
+}
+#app .admin-system .admin-content .security-page .actions > div {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+}
+#app .admin-system .admin-content .security-page .actions > div:not(:has(button:nth-child(3))) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#app .admin-system .admin-content .security-page .archive article { align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+#app .admin-system .admin-content .security-page .archive article code { color: var(--l12-vault-teal); font: inherit; }
+#app .admin-system .admin-content .security-page .archive input { width: 100%; }
+
+/* Runtime and storage */
+#app .admin-system .admin-content .storage-panel { container-type: inline-size; }
+#app .admin-system .admin-content .storage-panel .header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-direction: row;
+}
+#app .admin-system .admin-content .storage-panel .runtime-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+#app .admin-system .admin-content .storage-panel .runtime-grid .http-budget.failed { border-color: #a95b60; box-shadow: inset 2px 0 #ce7077; }
+#app .admin-system .admin-content .storage-panel :is(.volumes article, .health-summary, .trend) {
+  background: #0a1e2ede;
+  border: 1px solid var(--system-rule);
+  padding: 14px;
+}
+#app .admin-system .admin-content .storage-panel .health-summary[data-health=warning] {
+  border-color: #ccb07770;
+  border-left: 2px solid #f2bf75;
+  background: linear-gradient(108deg,#47371c80,#1b304199);
+}
+#app .admin-system .admin-content .storage-panel .health-summary[data-health=critical],
+#app .admin-system .admin-content .volumes article.tone-critical { border-color: #ba656a; background: #321c288c; }
+#app .admin-system .admin-content .storage-panel .volumes article.tone-warn { border-color: #c0a575a1; }
+#app .admin-system .admin-content .storage-panel .health-summary h3 { margin-block: 6px; }
+#app .admin-system .admin-content .storage-panel .volumes .bar { height: 8px; border-radius: 1px; background: #213849; }
+#app .admin-system .admin-content .storage-panel .volumes .tone-ok i { background: linear-gradient(90deg,#377e80,#94e6ce); }
+#app .admin-system .admin-content .storage-panel .volumes .tone-warn i { background: linear-gradient(90deg,#b38549,#ffdc91); }
+#app .admin-system .admin-content .storage-panel p.stale {
+  background: #282312;
+  color: #f1d894;
+  border-color: #8e7334;
+}
+#app .admin-system .admin-content .storage-panel .categories article {
+  border-bottom: 1px solid var(--system-rule);
+  gap: 6px;
+  padding: 13px 10px;
+  align-items: center;
+  background: #102639;
+}
+#app .admin-system .admin-content .storage-panel .categories .bytes { white-space: nowrap; }
+#app .admin-system .admin-content .storage-panel .categories .state-ok .bytes { color: #f2d5a0; }
+#app .admin-system .admin-content .storage-panel .categories small { display: block; margin: 0; }
+#app .admin-system .admin-content .storage-panel .sampled { color: #b5cad9; }
+
+/* Command history and audit */
+#app .admin-system .admin-content .commands-page { gap: 8px; }
+#app .admin-system .admin-content .commands-page .panel { padding: 0; overflow-wrap: anywhere; }
+#app .admin-system .admin-content :is(.commands-page, .audit-page) .admin-grid {
+  padding: 12px 10px;
+  gap: 9px;
+  line-height: 1.45;
+  font-size: 14px;
+  border: 0;
+  border-top: 1px solid var(--system-rule);
+  color: var(--system-ink);
+  background: #0c1e30a8;
+  font-weight: 400;
+}
+#app .admin-system .admin-content :is(.commands-page, .audit-page) .admin-grid > time { font-size: 13px; color: #b2cddd; }
+#app .admin-system .admin-content :is(.commands-page, .audit-page) .admin-grid.headings { background: #1c394c; color: #f9deaa; }
+#app .admin-system .admin-content :is(.commands-page, .audit-page) button.admin-grid:nth-of-type(even) { background: #132d41; }
+#app .admin-system .admin-content :is(.commands-page, .audit-page) button.admin-grid:is(:hover, :focus-visible) {
+  background: var(--system-line);
+  box-shadow: inset 2px 0 var(--l12-vault-teal);
+}
+#app .admin-system .admin-content .commands-page button.admin-grid code,
+#app .admin-system .admin-content .audit-page .entry > span:last-child small { font-family: inherit; color: var(--l12-vault-teal); }
+#app .admin-system .admin-content .commands-page button.admin-grid > small { color: #ffc4c0; line-height: 1.45; }
+#app .admin-system .admin-content .commands-page .panel button.admin-grid:has(> small) {
+  box-shadow: inset 2px 0 #ee848b;
+  background: linear-gradient(90deg,#442534aa,#172c3b);
+}
+#app .admin-system .admin-content .commands-page .panel { --cols: 154px 1.25fr 1.1fr 1fr minmax(144px,1.2fr); }
+#app .admin-system .admin-content .commands-page .panel.compact { --cols: 154px 1.35fr 1fr minmax(145px,1.25fr); }
+#app .admin-system .admin-content .admin-list-bar > button[aria-pressed=true] { background: #23525b; border-color: var(--l12-vault-teal); color: #ccfff5; }
+@media (min-width: 1101px) {
+  #app .admin-system .admin-content .audit-page button.entry { padding-block: 8px; }
+  #app .admin-system .admin-content .audit-page button.entry small { line-height: 1.35; }
+}
+#app .admin-system .admin-content .audit-page .filters {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2,minmax(128px,1fr)) minmax(108px,.6fr) minmax(92px,.6fr);
+  margin-bottom: 8px;
+}
+#app .admin-system .admin-content .audit-page .filters select { width: 100%; }
+#app .admin-system .admin-content :is(.commands-page, .audit-page) .admin-list-bar { gap: 8px; }
+#app .admin-system .admin-content .audit-page .advanced { gap: 12px; }
+#app .admin-system .admin-content .audit-page .advanced label {
+  margin-top: 0;
+  display: grid;
+  min-width: 0;
+  color: #e7e8db;
+  font-size: 14px;
+  gap: 5px;
+}
+
+/* Drawers */
+#app .admin-system .admin-content dialog[open] {
+  border-left: 1px solid #bea36b93;
+  color: var(--system-ink);
+  background: var(--l12-vault-panel);
+  scroll-padding-block: 96px 12px;
+}
+#app .admin-system .admin-content dialog[open]::backdrop { background: #020b15af; }
+#app .admin-system .admin-content dialog[open] > section > header {
+  background: linear-gradient(112deg,#173043,#102235);
+  border-bottom: 1px solid #cfaf7591;
+  z-index: 2;
+  padding-block: 11px;
+}
+#app .admin-system .admin-content dialog[open] > section > header strong { color: #fff0d1; font-size: 18px; }
+#app .admin-system .admin-content dialog[open] > section > header button { min-width: 66px; padding-inline: 10px; }
+#app .admin-system .admin-content dialog[open] :is(.panel, .runtime-grid) { margin-top: 14px; }
+#app .admin-system .admin-content dialog[open] .runtime-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#app .admin-system .admin-content dialog[open] :is(.detail nav a, dd a) {
+  display: inline-block;
+  color: var(--l12-vault-teal);
+  min-height: 32px;
+  line-height: 32px;
+  text-underline-offset: 4px;
+}
+#app .admin-system .admin-content dialog[open] dl {
+  margin-block: 12px;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(78px,26%) minmax(0,1fr);
+  border: 1px solid var(--system-rule);
+  gap: 0;
+}
+#app .admin-system .admin-content dialog[open] dl :is(dt, dd) {
+  margin: 0;
+  padding: 11px 10px;
+  min-width: 0;
+  border-top: 1px solid #7791a537;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 14px;
+  color: #ecf1ed;
+  background: #0b2033b0;
+}
+#app .admin-system .admin-content dialog[open] dl dt { background: #193449; color: #c9d7db; }
+#app .admin-system .admin-content dialog[open] .detail pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #081b2a;
+  color: #c4dadf;
+  border: 1px solid var(--system-rule);
+  font: 14px/1.5 var(--l12-font-sans);
+}
+#app .admin-system .admin-content .audit-page dialog[open] > section > div > h3:first-child { margin-top: 14px; }
+#app .admin-system .admin-content .audit-page dialog[open] .advanced button { background: var(--l12-vault-chamfer); color: #33230d; }
+#app .admin-system .admin-content .releases-page .rollback-actions button:first-child {
+  background: var(--l12-vault-control);
+  color: #d5e8ed;
+  border-color: #81aabc80;
+  box-shadow: none;
+}
+#app .admin-system .admin-content :is(.releases-page, .security-page) .panel button.danger,
+#app .admin-system .admin-content .releases-page .rollback-actions button:last-child {
+  /* Keep the shared disabled state, with a muted warning tint for irreversible actions. */
+  --l12-ui-disabled-bg: #30212a;
+  --l12-ui-disabled-text: #c0a0aa;
+  background: #40212c;
+  color: #ffc3c4;
+  border-color: #ae5c64;
+}

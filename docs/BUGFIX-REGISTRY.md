@@ -1,5 +1,10 @@
 # Legion12 Bug 修复记录
 
+## UI-76–80｜后台审计详情重复、列表密度与操作状态辨识
+
+- AdminAuditPage.vue 未映射动作的标题回退到原始分类与动作名，固定副行重复显示同一内容。共用 rawAction，仅两者完全相同时省略副行。check-admin-lists-drawers.mjs 覆盖已映射的授予完全导播及未映射动作，确认原始编号仍可查。保持 900 高度首屏至少 10 条的既有门槛。
+- adminSystem.css 分开处理执行、回滚、禁用、失败行、存储不可用与过期提示，避免斑马纹和通用文字样式覆盖状态色。adminSystem.mobile.css 在短横屏合并抽屉导航为一行。568×320 实测展开原始结构会向下滚动，检查滚动前后及回到顶部的两条追溯链接命中。check-admin-workbench.mjs 逐路由检查五页边界。仅使用本地合成数据，未执行真实发布、回滚或归档。
+
 ## UI-71–75｜同坐标主宰、表单状态和赛事操作遮挡
 
 - 主宰图原本按数据逐项绝对定位。六位同坐标时只有一位能直接命中。AdminBalanceOverview.vue 按真实坐标显示数量，重叠的相邻点也可逐一进入原主宰详情。选人列表原本会挤动图表，混合样本移入后点位上移 52.5 像素。固定展开时的绘图高度，刷新清除旧近邻。verify-balance-overview.mjs 增加原坐标点击、同点与邻近区分、六个不同主宰身份和焦点返回断言。见 before-move.json、after-move.json、states.json、adjacent.json。

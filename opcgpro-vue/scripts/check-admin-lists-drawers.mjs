@@ -69,7 +69,7 @@ window.fetch=async input=>{
   if (!['audit','integrity-audits','draw-requests','player-reports'].includes(kind)) return new Response(JSON.stringify({items:[]}))
   const items=many(50,i=>{
     const base={id:'event-'+i,matchId:'match-'+i,createdAt:date,requestedAt:date,modeId:'ranked',history:[]}
-    if(kind==='audit')return {...base,actorId:'owner-'+i,actorName:'操作人',action:i===1?'director-grant':i===2?'director-revoke':'ranked-ban-set',category:'account',target:'用户 '+i,outcome:'succeeded'}
+    if(kind==='audit')return {...base,actorId:'owner-'+i,actorName:'操作人',action:i===1?'director-grant':i===2?'director-revoke':i===3?'content-update':'ranked-ban-set',category:i===3?'content':'account',target:'用户 '+i,outcome:'succeeded'}
     if(kind==='integrity-audits')return {...base,signals:[{label:'需核对',code:'check'}],firstPlayer:'玩家甲',secondPlayer:'玩家乙',firstAccountId:'A'+i,
       secondAccountId:'B'+i,seasonId:'S1',durationMs:30000,meaningfulCommandCount:0,finalRound:1,effectiveDisposition:'review',enforcement:'none'}
     if(kind==='player-reports')return {...base,reporterName:'举报人 '+i,reportedName:'另一方',status:'reviewing',updatedAt:date}
@@ -244,6 +244,15 @@ try {
   assert.match(await page.locator('.audit-page .entry').first().innerText(),/授予完全导播/)
   assert.match(await page.locator('.audit-page .entry').nth(1).innerText(),/撤销完全导播/)
   await sample('audit-columns',()=>click('显示类型'),()=>click('隐藏类型'))
+  const auditHeading = page.locator('.audit-page dialog[open] h3').first()
+  await page.locator('.audit-page .entry').first().click()
+  assert.equal(await auditHeading.innerText(), '授予完全导播')
+  assert.equal(await page.locator('.audit-page dialog[open] h3 + small').innerText(), 'account · director-grant')
+  await esc()
+  await page.locator('.audit-page .entry').nth(2).click()
+  assert.equal(await auditHeading.innerText(), 'content · content-update')
+  assert.equal(await page.locator('.audit-page dialog[open] h3 + small').count(), 0)
+  await esc()
   await sample('audit',()=>page.locator('.entry').first().click(),esc)
   await sample('advanced',()=>click('高级筛选'),esc)
   await click('高级筛选')

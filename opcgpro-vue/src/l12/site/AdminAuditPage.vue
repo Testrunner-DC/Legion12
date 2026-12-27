@@ -53,10 +53,11 @@ const actions: Record<string, string> = {
   'director-grant': '授予完全导播', 'director-revoke': '撤销完全导播',
   'logical-delete': '逻辑删除', 'tournament-reputation-fact': '赛事信誉变更',
 }
+function rawAction(row: AdminAudit) { return row.category + ' · ' + row.action }
 function actionLabel(row: AdminAudit) {
   if ((row.category === 'account' || row.category === 'command') && Object.prototype.hasOwnProperty.call(actions, row.action))
     return actions[row.action]
-  return row.category + ' · ' + row.action
+  return rawAction(row)
 }
 const result = (row: AdminAudit) => {
   const labels = outcomes
@@ -134,7 +135,7 @@ onMounted(loadRoute)
     </PagedCollection>
     <AdminDrawer v-if="selected" title="审计详情" :index="rows.findIndex(row => row.id === selected?.id)" :count="rows.length" @step="selected = rows[$event]" @close="selected = undefined">
       <h3>{{ actionLabel(selected) }}</h3>
-      <small>{{ selected.category }} · {{ selected.action }}</small>
+      <small v-if="actionLabel(selected) !== rawAction(selected)">{{ rawAction(selected) }}</small>
       <p>{{ localTime(selected.createdAt) }} · {{ result(selected) }}</p>
       <dl>
         <dt>操作者</dt><dd>{{ selected.actorName }} · {{ selected.actorId || '未记录编号' }}</dd>
