@@ -382,14 +382,6 @@
   line-height: 17px !important;
 }
 .mobile-landscape-board :deep(.battlefield-half .master-health small) { font-size: 8px !important; }
-.mobile-landscape-board :deep(.battlefield-half .relic-zone .card-tile),
-.mobile-landscape-board :deep(.battlefield-half .relic-zone .card-tile.tapped) {
-  width: 54px !important;
-  height: 76px !important;
-  max-width: 54px !important;
-  max-height: 76px !important;
-  flex-basis: 54px !important;
-}
 .mobile-landscape-board :deep(.battlefield-half .extra-relic) { max-width: 54px !important; max-height: 76px !important; }
 .mobile-landscape-board :deep(.battlefield-half .special-lane.visible) {
   position: static !important;
@@ -986,9 +978,7 @@
   aspect-ratio:5/7 !important;
 }
 .mobile-landscape-board :deep(.battlefield-half .master-column) { grid-column:1 !important; grid-row:2 !important; }
-.mobile-landscape-board :deep(.battlefield-half .relic-zone),
-.mobile-landscape-board :deep(.battlefield-half .relic-zone .card-tile),
-.mobile-landscape-board :deep(.battlefield-half .relic-zone .card-tile.tapped) {
+.mobile-landscape-board :deep(.battlefield-half .relic-zone) {
   box-sizing:border-box !important;
   width:var(--l12-mobile-relic-w) !important;
   min-width:var(--l12-mobile-relic-w) !important;

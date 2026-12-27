@@ -3,7 +3,8 @@ html[data-l12-battle-portrait] {
   --portrait-w: var(--l12-viewport-width);
   --portrait-h: var(--l12-viewport-height);
   --portrait-head: 84px;
-  --portrait-decision-h: 72px;
+  /* Keep hand and field anchored through attack, cancel and defense. */
+  --portrait-decision-h: 66px;
   --portrait-foot: calc(46px + var(--portrait-decision-h));
   --portrait-band: clamp(36px, var(--portrait-h) * .062, 54px);
   --portrait-hand: clamp(62px, var(--portrait-h) * .124, 122px);
@@ -549,7 +550,7 @@ html[data-l12-battle-portrait] #app .left-rail:has(.mobile-turn-status) .session
   html[data-l12-battle-portrait] #app .left-rail:has(.mobile-turn-status) .current-disaster-card { justify-content:center }
 }
 
-/* The tally shares the 72px decision row with both actions. Keep the full
+/* The tally shares the decision row with both actions. Keep the full
    buttons in the row even if a long support name needs another line. */
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__primary
   .combat-resolution-panel:is(.master-defense,.support-defense) .l12-actions {

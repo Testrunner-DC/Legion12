@@ -110,7 +110,14 @@
   & .mini-master .master-name {font-size:21px!important}
   & .mini-master .master-health {font-size:30px!important}
   & .mini-master .master-visual-body,& .mini-master .master-art {width:100%;height:100%}
-  & .relic-zone {width:132px;height:150px;border-color:#dbbf8755;outline:1px solid #dbbf8738;outline-offset:-7px}
+  & .relic-zone {width:132px;height:185px;border-color:#dbbf8755;outline:1px solid #dbbf8738;outline-offset:-7px}
+  & .commander-zone .master-marker-track:not(.compact) {
+    --marker-size:46px;--marker-hit:50px;--marker-step:59px;
+    left:7px;top:-59px;bottom:auto;justify-content:flex-start;
+    &.canopic {left:14px;--marker-step:63px}
+    & button:not(.active,.completed) .l12-round-card-image {filter:grayscale(.62) brightness(.75)}
+  }
+  & .opponent-half .commander-zone .master-marker-track:not(.compact) {bottom:-59px;top:auto}
   & .zone-placeholder {font-size:18px;color:#e6d1a1}
   & .zone-placeholder i {font-size:0;width:36px;height:36px;background:var(--star) center/contain no-repeat}
   & .mat-piles {display:grid;grid-template-rows:repeat(2,1fr);justify-items:center;align-items:center;height:91%;width:100%;gap:3px}
@@ -132,7 +139,9 @@
   & .resource-zone .resource-faction-action {order:2;height:50px;width:100%;font-size:19px!important;display:flex;align-items:center;justify-content:center}
   & .board-status-lane:has(.untimed-clock) {visibility:hidden}
   & .l12-hand.opponent-hand {align-self:start;justify-self:center;justify-content:center;inset:auto;width:70%;height:125px;align-items:start}
-  & .opponent-hand .card-back {width:82px;height:114px;flex:0 0 82px;margin-inline:-8px;transform:translateY(-7px) rotate(3deg)}
+  /* The fan spans the public trial lane. Only visible backs own that space. */
+  & .board-center > .opponent-hand.hidden {pointer-events:none}
+  & .opponent-hand .card-back {pointer-events:auto;width:82px;height:114px;flex:0 0 82px;margin-inline:-8px;transform:translateY(-7px) rotate(3deg)}
   & .l12-hand:not(.hidden) {align-self:center;justify-self:center;justify-content:center;inset:auto;height:164px;overflow:visible}
   & .hand-card-wrap {width:114.4px;height:160.6px;flex-basis:114.4px}
   & .hand-card-wrap .card-tile {width:100%;height:100%}
@@ -239,3 +248,23 @@ body:has(#app .board-viewport[data-table]:not(.mobile-landscape-board)) .battle-
   &>button {flex:1;height:100%;min-height:0!important;min-width:0;padding:0;font-size:clamp(12px,.94vw,20px)!important;white-space:nowrap}
 }
 body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls {visibility:hidden}
+
+/* The team board uses the original grid, including the labels below the art. */
+#app .board-viewport:not(.mobile-landscape-board) .battlefield-half .commander-zone .mini-master {overflow:visible}
+
+#app .board-viewport:not([data-table],.mobile-landscape-board) .commander-zone .master-marker-track:not(.compact) {
+  --marker-step:44px;--marker-hit:44px;--marker-size:38px;
+  &.canopic {--marker-step:50px}
+}
+
+/* A quarter of a small relic can be narrower than a single digit. */
+#app .board-viewport .commander-zone .relic-zone > .card-tile .card-cost {
+  display:flex;align-items:center;justify-content:center;
+  width:max-content;min-width:max(25%,1.2em);min-height:1.2em;max-width:100%;
+  box-sizing:border-box;aspect-ratio:auto;line-height:1.1!important;padding:0!important;
+}
+@container (max-width:34px) {
+  #app .board-viewport.mobile-landscape-board .relic-zone > .card-tile .card-cost {
+    top:0!important;left:0!important;font-size:8px!important;letter-spacing:-.25px;padding:0!important;
+  }
+}

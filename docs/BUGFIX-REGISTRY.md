@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## UI-ZONES-1227｜圣物裁切与公开区域点击
+
+- 根因。原圣物复用固定牌面尺寸，在较矮容器内被截断，横置旋转后宽高未对调。对方手牌的透明区域遮住第二张试炼。小屏各列最小宽度合计超出可用宽度。多人主宰按钮裁掉位于卡面外的姓名血量。此前只测菜单和提示按钮，没检查上述容器。
+- 扫描与改动。沿 PlayerMat、tableArt、GameBoard.mobile / portrait / short、tableCompact 和 GamePage 检查正横置、底层圣物、双方试炼与圆图、短卡、变体和横竖屏入口。按实际容器尺寸排版，不触碰投影、敌方私区、操作条件和结算。
+- 回归。verify-battle-zone-fit.mjs 在自动滚动前检查卡面边界和五点命中、正横置、叠放、公开试炼详情与圆图间隔。联跑 verify-battle-dock-reachability、verify-battle-inline-prompts、test-battle-card-display。原审阅和本批复测证据分别位于 battle-full-audit-1227、battle-fit-fix-1227。后续样式验收时必须同时覆盖普通局面和决策切换。
+
 ## UI-BATTLE-1227｜军团行动菜单遮挡和小屏决策入口过小
 
 - 根因。相邻独立层叠上下文盖住军团菜单。竖屏反击继承窄栏尺寸，短横屏摘要与操作区争用高度。缩略卡的数字、状态和叠放区重叠，触屏还会把军团中心的接触点吸附到叠放卡。

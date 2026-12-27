@@ -1023,7 +1023,15 @@ onBeforeUnmount(() => {
 .resource-zone,.resource-faction-action,.resource-morale-summary,.resource-morale-stack{width:156px;max-width:156px}.resource-zone{gap:8px}.resource-morale-summary{grid-template-columns:68px 88px;height:38px}.resource-morale-label{min-width:68px;height:38px;padding:0 10px}.resource-morale-count{width:88px;max-width:88px;height:38px;min-height:38px;padding:0 12px}.resource-morale-stack{min-height:54px;justify-content:center;gap:8px 10px;padding:10px}
 .resource-morale-stack.morale-remainder-1::after,.resource-morale-stack.morale-remainder-2::after{content:'';display:block;flex:none;height:32px;pointer-events:none;visibility:hidden}.resource-morale-stack.morale-remainder-1::after{width:74px}.resource-morale-stack.morale-remainder-2::after{width:32px}
 .commander-zone{grid-template-columns:140px 132.25px}.battle-zone{transform:none}.mat-piles{transform:none}
-.relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}.relic-zone :deep(.card-tile){width:127.65px;height:178.71px;flex-basis:127.65px;aspect-ratio:5/7}.relic-zone :deep(.card-tile.tapped){width:calc(100cqw * 5 / 7);height:100cqw;max-width:100cqh;max-height:100cqw;flex-basis:calc(100cqw * 5 / 7)}
+.relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}
+/* Fit the primary face inside the actual slot, not the nominal column.
+   Rotation swaps the two available axes. Keep retained cards independently selectable. */
+.relic-zone > :deep(.card-tile) {
+  --relic-face-height:min(100cqh,140cqw);
+  box-sizing:border-box;min-width:0;min-height:0;flex:none;
+  width:calc(var(--relic-face-height) * 5 / 7);height:var(--relic-face-height);aspect-ratio:5/7;
+}
+.relic-zone > :deep(.card-tile.tapped) {--relic-face-height:min(100cqw,140cqh)}
 .special-lane{left:6px;width:152px;height:286px}.special-lane.visible{align-content:start}.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}
 /* Leave the hand hit layer intact, including the narrower timed lane. */
 .special-lane.visible:has(.trial-card + .trial-card){width:176px}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-battle-zones",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "对战卡面与操作区域调整",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "圣物竖放和横置时均完整显示。宽屏主宰标记放大并拉开间距，对方第二张公开试炼牌可点开查看。小屏下主宰、天灾和结束回合更容易辨认和点选，变体对战的主宰姓名与血量恢复完整显示。",
+      "paths": [
+        "opcgpro-vue/src/l12/GamePage.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.mobile.css",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/GameBoard.short.css",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/tableArt.css",
+        "opcgpro-vue/src/l12/game/tableCompact.css"
+      ]
+    }
+  ]
+}

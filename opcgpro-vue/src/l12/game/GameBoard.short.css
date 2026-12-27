@@ -78,7 +78,7 @@
     font-weight:700;
   }
   .board-viewport[data-card-view="short"] .card-tile.short-card .card-name {
-    bottom:max(16px,22%);
+    bottom:max(16px,calc(23% + 1px));
     max-width:90%;
     font-size:max(7px,11cqw);
     background:linear-gradient(90deg,#10141bf5,#10141ba6);
@@ -173,6 +173,7 @@
     & .card-cost { top:0 !important; height:9px !important }
     & .short-field-info.effects { font-size:7px; letter-spacing:-.6px }
     & :is(.attached-card-orbs,.short-field-info.effects) { top:9px !important }
-    & .card-power { font-size:8px !important }
+    & .card-power { left:0!important; width:100%!important; height:10px!important; bottom:0!important; font-size:9px!important; letter-spacing:-.3px; padding:0!important; border-block-width:0 }
+    & .card-name { bottom:10px }
   }
 }

@@ -37,7 +37,7 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
   & .current-disaster-panel {order:-1;display:block!important;height:clamp(46px,calc(var(--l12-viewport-height,100vh)*.195),96px)!important;max-height:none!important}
   & .current-disaster-card {height:100%!important}
   & .mobile-current-disaster-copy i {color:#fff2ce;font-size:clamp(11px,calc(var(--l12-mobile-left-rail-w)*.14),17px)}
-  & .left-rail .session-disaster-strip {display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;width:calc(var(--l12-mobile-left-rail-w) - 9px)!important;max-width:100%!important;gap:2px!important;padding:2px 0!important}
+  & .left-rail .session-disaster-strip {display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;width:100%!important;max-width:100%!important;gap:1px!important;padding:2px 0!important}
   & .session-disaster-panel,& .session-disaster-strip {height:auto!important;min-height:0!important}
   & .left-rail .session-disaster-strip button {min-width:0!important;min-height:0!important;width:100%!important;aspect-ratio:1;height:auto!important}
   & .left-rail .session-disaster-strip {grid-template-rows:auto!important;align-content:start!important;flex:none!important;min-width:0!important}
@@ -61,6 +61,9 @@ html:not([data-l12-battle-portrait]):has(#app .board-viewport.mobile-landscape-b
    it for the phase track. Match controls keep their own docking targets. */
 html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
   --portrait-head:105px;
+  /* Recompute here, after the special-zone rail has changed both row heights.
+     Inheriting the value calculated on html makes tablet cards overrun their slots. */
+  --portrait-field:calc((var(--portrait-h) - var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px) / 2 - var(--portrait-band) - 10px);
   --portrait-wing:calc(var(--portrait-w) * .17);
   --portrait-card:min(calc((var(--portrait-field) - 6px) / 2), calc(var(--portrait-w) * .192));
   & .battle-zone .formation {min-width:0!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}
@@ -72,7 +75,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   & .left-rail:has(.mobile-turn-status) .phase-owner {visibility:hidden}
   & .left-rail>.mobile-turn-status>span {white-space:normal;overflow-wrap:anywhere}
   & .board-center {left:7px!important;right:7px!important;width:auto!important}
-  & .left-rail>.left-disaster-row {position:absolute!important;inset:45px auto auto 4px!important;width:42%!important;height:54px!important;display:grid!important;grid-template-columns:27% 41% 32%!important;grid-template-rows:100%!important;gap:0!important;padding:0!important;background:#08131f}
+  & .left-rail>.left-disaster-row {position:absolute!important;inset:45px auto auto 4px!important;width:42%!important;height:54px!important;display:grid!important;grid-template-columns:26% 38% 36%!important;grid-template-rows:100%!important;gap:0!important;padding:0!important;background:#08131f}
   & .left-rail .mobile-current-disaster-value {grid-column:1!important;grid-row:1!important;display:grid!important;place-items:center;width:100%!important;height:100%!important;padding:0!important;overflow:visible!important;position:static!important}
   & .mobile-current-disaster-value img {display:none!important}
   & .left-rail .mobile-current-disaster-value span {position:absolute!important;left:34%!important;top:1px!important;font-size:10px!important;z-index:2;white-space:nowrap;color:#fff1c1;text-shadow:0 1px 2px black}
@@ -85,7 +88,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   & .session-disaster-panel {grid-column:3!important;grid-row:1!important;display:block!important;width:100%!important}
   & .left-rail .session-disaster-panel, & .left-rail .session-disaster-strip {min-width:0!important;max-width:100%!important;min-height:0!important;height:100%!important;padding:0!important;margin:0!important;position:static!important}
   & .left-rail .session-disaster-strip {display:grid!important;width:100%!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:repeat(2,minmax(0,1fr))!important;place-items:center;gap:1px!important}
-  & .left-rail .session-disaster-strip button {min-width:0!important;width:min(5.8vw,23px)!important;height:min(5.8vw,23px)!important}
+  & .left-rail .session-disaster-strip button {min-width:0!important;width:min(7.25vw,26px)!important;height:min(7.25vw,26px)!important}
   & .left-rail .phase-column {position:absolute!important;inset:45px 21% auto 44%!important;height:55px!important;width:auto!important;flex-direction:column;padding:0!important;gap:1px!important}
   & .phase-column .l12-phase-track.vertical {grid-template-columns:repeat(3,1fr)!important}
   & .phase-column .l12-phase-track.vertical span {font-size:10px!important;clip-path:none!important}
@@ -94,7 +97,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   & .battlefield-half {grid-template-rows:minmax(0,1fr) var(--portrait-band)!important;padding:6px!important}
   & .battlefield-half :is(.commander-zone,.battle-zone,.mat-piles) {grid-row:1!important}
   & .battlefield-half .commander-zone {grid-template-rows:1fr 28%!important;overflow:visible!important}
-  & .battlefield-half .master-column {overflow:visible!important;position:relative!important;transform:translateY(-3px)}
+  & .battlefield-half .master-column {overflow:visible!important;position:relative!important;transform:translateY(2px)!important}
   & .battlefield-half .relic-zone {height:94%!important}
   & .battlefield-half .resource-zone {grid-row:2!important;grid-column:1/4!important;width:100%!important;display:flex!important;flex-direction:row!important;justify-content:start!important;align-items:center!important;border-top:1px solid var(--rule);padding:0 3px!important}
   & .resource-zone .resource-morale-summary {order:0!important;display:flex!important;width:24%!important;flex:0 0 24%!important;flex-direction:row!important;justify-content:space-around;align-items:center}
@@ -103,9 +106,13 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   & .resource-zone .resource-faction-action {order:2!important;margin-left:auto!important;width:26%!important;flex:0 0 26%!important;font-size:11px!important}
   & .battlefield-half .mobile-hand-count {position:absolute!important;inset:4px auto auto 6px!important;background:none!important;border:0!important;color:white!important;font-size:11px!important;height:16px!important;padding:0!important}
   & .battlefield-half .mobile-hand-count i {font-size:10px!important;color:#d2ddeb}
-  & .battlefield-half .commander-zone .mini-master {min-width:0!important;min-height:0!important;width:min(14vw,var(--l12-mobile-master-w))!important;height:auto!important;aspect-ratio:5/7!important;flex:none!important}
-  & .battlefield-half .commander-zone .relic-zone {max-height:100%!important;min-height:0!important;width:12vw!important;margin:0!important}
-  & .battlefield-half .mat-piles .pile {max-width:12vw!important;min-width:0!important;min-height:0!important;width:100%!important;aspect-ratio:5/7;height:auto!important}
+  & .battlefield-half .commander-zone .mini-master {min-width:0!important;min-height:0!important;width:min(14vw,var(--l12-mobile-master-w),calc((var(--portrait-field) * .7 - 37px) / 1.4))!important;height:auto!important;aspect-ratio:5/7!important;flex:none!important}
+  & .battlefield-half .commander-zone .relic-zone {
+    max-height:100%!important;min-height:0!important;min-width:0!important;
+    width:100%!important;max-width:100%!important;margin:0!important;
+    display:grid!important;place-items:center;grid-template:100% / 100%;padding:0!important;
+  }
+  & .battlefield-half .mat-piles .pile {max-width:12vw!important;min-width:0!important;min-height:0!important;width:auto!important;aspect-ratio:5/7;height:min(14.5vw,calc(var(--portrait-field) * .44))!important}
   & .battlefield-half .resource-zone .resource-morale-stack:not(.choosing-morale):not(:has(.morale-orb:nth-child(9))) {
     max-width:36%!important;width:36%!important;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;
     grid-template-rows:repeat(2,minmax(0,1fr))!important;align-items:center!important;justify-items:center!important;
@@ -172,17 +179,37 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
 }
 @media(max-height:700px) {
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
-    --portrait-field:calc((var(--portrait-h) - var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px) / 2 - var(--portrait-band) - 6px);
-    & .battlefield-half .commander-zone {grid-template-rows:76% 24%!important}
+    & .battlefield-half .commander-zone {grid-template-rows:70% 30%!important}
     & .battlefield-half .commander-zone .master-column {align-self:center!important;transform:translateY(0)!important;height:calc(var(--portrait-field) * .45)!important;min-height:0!important}
-    & .battlefield-half .commander-zone .mini-master {width:min(13vw,calc(var(--portrait-field) * .32))!important;height:auto!important;max-height:none!important}
+    & .battlefield-half .commander-zone .mini-master {width:min(13vw,calc(var(--portrait-field) * .29))!important;height:auto!important;max-height:none!important}
     & .battlefield-half .mobile-hand-count {inset:0 auto auto 4px!important;height:13px!important;font-size:10px!important}
-    & .battlefield-half .commander-zone .mini-master .master-name {inset:100% -34% auto!important}
+    & .battlefield-half .commander-zone .mini-master .master-name {inset:calc(100% - 1px) -48% auto!important}
     & .battlefield-half .commander-zone .mini-master .master-name {font-size:9px!important}
     & .battlefield-half .commander-zone .mini-master .master-health {font-size:10px!important}
-    & .battlefield-half .commander-zone .relic-zone {min-height:0!important;height:78%!important;align-self:end!important;font-size:10px!important;display:flex!important;align-items:center;justify-content:center}
-    & .battlefield-half .mat-piles .pile {height:min(14.5vw,calc(var(--portrait-field) * .46))!important;width:auto!important}
+    & .battlefield-half .commander-zone .relic-zone {min-height:0!important;height:94%!important;align-self:end!important;font-size:10px!important}
     & .battlefield-half .resource-zone .resource-faction-action {font-size:10px!important}
     & .master-marker-track {align-content:center!important;margin:0!important}
+  }
+}
+
+@media(max-height:602px) {
+  html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .master-column {transform:translateY(2px)!important}
+  html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .mini-master {width:calc(var(--portrait-field) * .24)!important}
+}
+/* Logical viewport units also cover a forced landscape canvas. */
+html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board[data-table] {
+  --l12-mobile-slot:min(calc(var(--l12-mobile-card-h) + 2px),calc((var(--l12-mobile-player-w) - var(--l12-mobile-commander-w) - var(--l12-mobile-pile-w) - var(--l12-mobile-resource-w) - 16px) / 3));
+}
+@media (max-width:540px) and (orientation:landscape), (max-height:540px) and (orientation:portrait) {
+  html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board[data-table] {
+    --l12-mobile-master-w:26px!important;--l12-mobile-resource-w:67px;--l12-mobile-dock-width:108px;
+    & .battlefield-half .formation-slot .card-tile {max-height:32px!important;max-width:27px!important;min-height:0!important;min-width:0!important}
+  }
+}
+@media(max-height:300px) and (orientation:landscape), (max-width:300px) and (orientation:portrait) {
+  html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:not(:has(.inline-prompt-controls,.combat-resolution-panel)) {
+    & .mobile-record-trigger {height:26px!important;min-height:26px!important;margin:0!important}
+    & .mobile-rail-clock {height:40px!important;min-height:40px!important;padding:0!important;gap:0!important}
+    & .l12-actions {gap:0!important;padding:0!important;margin:0!important}
   }
 }
