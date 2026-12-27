@@ -139,7 +139,7 @@ html[data-l12-mobile=true] #l12-landscape-teleports:has(:is(.battle-social-popov
 html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports:has(.collection-overlay:not(.minimized) :is(.library-stage, .order-stage)) .mobile-card-inspector-handle-global:not(.open) {
   inset: 5px auto auto 5px !important;
 }
-html[data-l12-mobile=true] .battle-modal-mask .tools-dialog:has(.tool-menu) {
+html[data-l12-mobile=true] .battle-modal-mask .tools-dialog {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -180,3 +180,26 @@ html body .battle-settings-mask .l12-settings-modal .setting-row small:not([role
 html body .battle-settings-mask .l12-settings-modal .setting-row .toggle.on {
   background: #163c45; border-color: #68b9b4; color: #a2e9df;
 }
+
+/* A short landscape dialog must show the whole action row at first paint.
+   Keep long choices and reports scrollable inside their own forms. */
+html[data-l12-mobile=true] .battle-dialog.tools-dialog > form {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-l12-mobile=true] .battle-dialog.tools-dialog > form > footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: 6px;
+  padding-top: 4px;
+  background: #102436;
+}
+html[data-l12-mobile=true] .battle-dialog.tools-dialog form > footer button {
+  flex: 0 1 132px;
+  min-width: 0;
+}
+html[data-l12-mobile=true] .tools-dialog .response-settings-form fieldset { min-width: 0; gap: 5px }
+html[data-l12-mobile=true] .tools-dialog .response-settings-form fieldset > label { padding: 6px; min-height: 44px }

@@ -141,10 +141,18 @@ async function verifySecondTrial(width,height,count,clock,gm) {
     const action=page.locator('.faction-effect-actions [data-tutorial-card-instance="trial-showcase-my-2"][data-tutorial-ability="completeTrial"]')
     await action.waitFor()
     const image=page.locator('.trial-ability-dialog > .l12-card-image')
-    if (art) await image.locator('img').evaluate(async el=>{
-      await el.decode()
-      if (el.naturalWidth<=el.naturalHeight) throw Error('expected loaded landscape trial face')
-    })
+    // CardImage replaces the initial placeholder asynchronously. Wait for the
+    // resolved landscape source before decoding, including with a cold cache.
+    if (art) {
+      await page.waitForFunction(async ()=>{
+        const el=document.querySelector('.trial-ability-dialog > .l12-card-image img')
+        if (!el?.complete || !el.currentSrc.includes('/ST06-S1/') || el.naturalWidth<=el.naturalHeight) return false
+        const source=el.currentSrc
+        // A board-size preview can be upgraded while decode is in flight.
+        try { await el.decode() } catch { return false }
+        return el.isConnected && el.currentSrc===source
+      })
+    }
     const frame=await image.boundingBox()
     assert(Math.abs(frame.width/frame.height - 1752/1255)<.02,label)
     assert(await action.isDisabled(),label)
