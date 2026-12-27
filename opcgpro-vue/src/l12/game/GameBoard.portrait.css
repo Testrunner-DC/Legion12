@@ -647,7 +647,7 @@ html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
       & .layer > div { display:block }
     }
     & .counter-choices {
-      grid-area:3/1; gap:4px; height:auto; padding:0 0 4px;
+      grid-area:3/1; gap:4px; height:auto; min-height:0; padding:0 0 4px;
       overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
       & button {
         width:calc((100% - 8px) / 3); display:flex; align-items:center; gap:4px;

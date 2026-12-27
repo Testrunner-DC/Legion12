@@ -82,10 +82,20 @@ async function verify([mode,width,height]) {
       if (portrait) assert.deepEqual(await tiles.first().boundingBox(),baseline,label)
       if (opts.many) {
         await reachable('.counter-choices button')
+        const checkSeparation=async()=> {
+          if (!portrait) return
+          const top=(await dock.locator('footer').boundingBox()).y
+          for (const button of await dock.locator('.counter-choices button').all()) {
+            const rect=await button.boundingBox()
+            assert(rect.y+rect.height<=top,label+' choice overlaps footer')
+          }
+        }
+        await checkSeparation()
         await act(dock.locator('[data-tutorial-choice="reply-2"]'))
         await act(dock.locator('.counter-fold'))
         await reachable('.counter-restore')
         await act(dock.locator('.counter-restore'))
+        await checkSeparation()
         assert.equal(await dock.locator('[aria-pressed=true]').getAttribute('data-tutorial-choice'),'reply-2')
       }
       if (opts.target) {
