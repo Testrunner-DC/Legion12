@@ -158,8 +158,10 @@ html[data-l12-mobile=true] .mobile-trial-ability-dialog { padding-top: 54px }
 html[data-l12-mobile=true] .mobile-trial-ability-content { padding-right: 0 }
 
 html body :is(.faction-effect-dialog.trial-ability-dialog, .mobile-trial-ability-dialog) > .l12-card-image {
+  /* CardImage's loaded landscape class normally fills the whole grid row. */
   aspect-ratio: 1752 / 1255;
-  height: auto;
+  height: auto !important;
+  min-height: 0;
   object-fit: contain;
   align-self: start;
 }

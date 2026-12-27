@@ -1,10 +1,14 @@
 // Real desktop hand fans, public zones and both clock lanes. Check before
 // locator actions can move the fan or scroll a covered target into view.
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'playwright')
 const base = process.argv[2] || 'http://127.0.0.1:5174/__l12_battle_preview__'
+assert.equal(new URL(base).hostname,'127.0.0.1')
+const art = process.env.L12_CARD_ASSET_ROOT
 const browser = await chromium.launch({ channel:'msedge', headless:true })
 
 async function verify(width, height, count) {
@@ -92,6 +96,14 @@ async function verify(width, height, count) {
 async function verifySecondTrial(width,height,count,clock,gm) {
   const page = await browser.newPage({ viewport:{width,height} })
   page.setDefaultTimeout(4500)
+  await page.route('**/*', r => {
+    const u = new URL(r.request().url())
+    if (art && /^\/card-assets\/(?:card-assets\.manifest\.json|cards\/[\w\-./]+)$/.test(u.pathname)) {
+      const file = path.join(art,u.pathname.slice(13))
+      if (existsSync(file)) return r.fulfill({path:file})
+    }
+    return u.origin === new URL(base).origin && !u.pathname.startsWith('/api/') ? r.continue() : r.abort()
+  })
   const label = [width,height,count,clock,gm].join('/')
   try {
     await page.goto(base+'?canvas=1&field=full&trials=2&myTrials=2&action-fixture=1&hand='+count+
@@ -128,7 +140,12 @@ async function verifySecondTrial(width,height,count,clock,gm) {
     await page.mouse.click(x,y)
     const action=page.locator('.faction-effect-actions [data-tutorial-card-instance="trial-showcase-my-2"][data-tutorial-ability="completeTrial"]')
     await action.waitFor()
-    const frame=await page.locator('.trial-ability-dialog > .l12-card-image').boundingBox()
+    const image=page.locator('.trial-ability-dialog > .l12-card-image')
+    if (art) await image.locator('img').evaluate(async el=>{
+      await el.decode()
+      if (el.naturalWidth<=el.naturalHeight) throw Error('expected loaded landscape trial face')
+    })
+    const frame=await image.boundingBox()
     assert(Math.abs(frame.width/frame.height - 1752/1255)<.02,label)
     assert(await action.isDisabled(),label)
     await page.evaluate(()=>{
