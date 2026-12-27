@@ -1,0 +1,167 @@
+@media (max-width:850px) {
+  #app .admin-tools .admin-content { --admin-action-height: 44px; }
+  #app .admin-tools .admin-content button:not(.card-row, .gallery-card-open, .match-row, .admin-grid) {
+    min-height: 44px;
+  }
+  #app .admin-tools .admin-content dialog { scroll-padding-top: 128px; }
+  #app .admin-tools .admin-content :is(.alternate-admin, .ruling-admin, .governance-panel) { padding-inline: 12px; }
+  #app .admin-tools .admin-content :is(.alternate-admin, .ruling-admin) > header {
+    margin-inline: -12px;
+    padding: 14px 12px;
+  }
+  #app .admin-tools .admin-content :is(.ruling-admin, .alternate-admin, .governance-panel) .workspace-tabs {
+    min-width: 0;
+  }
+  #app .admin-tools .admin-content .ruling-admin .workspace-tabs {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 6px;
+  }
+  #app .admin-tools .admin-content .ruling-admin .workspace-tabs button { padding-inline: 8px; }
+  #app .admin-tools .admin-content .ruling-admin > header .actions {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    width: 100%;
+    gap: 6px;
+  }
+  #app .admin-tools .admin-content .ruling-admin > header .actions .publish { grid-column: 1/-1; height: 44px; }
+  #app .admin-tools .admin-content .ruling-admin > header .actions button { margin: 0; min-width: 0; }
+  #app .admin-tools .admin-content .alternate-admin .cross-search button { width: 100%; grid-column: 1/-1; }
+  #app .admin-tools .admin-content .alternate-admin .gallery-list :is(.art-summary, button) { min-width: 0; }
+  #app .admin-tools .admin-content .site-content-admin .content-panel { padding-inline: 12px; }
+  #app .admin-tools .admin-content .site-content-admin .content-panel > header {
+    margin-inline: -12px;
+    padding: 12px;
+    gap: 12px;
+    max-width: none;
+  }
+  #app .admin-tools .admin-content .site-content-admin .content-panel > header select { width: 100%; }
+  #app .admin-tools .admin-content .site-content-admin .media-search button { min-width: 66px; }
+  #app .admin-tools .admin-content .site-content-admin .site-content-nav button:last-child { grid-column: span 2; }
+}
+@media (max-width:900px),(pointer:coarse) {
+  #app .admin-tools .admin-content .alternate-admin .gallery-list { scroll-margin-top: 46px; }
+  #app .admin-tools .admin-content .alternate-admin .workspace-tabs { background: #112639; }
+}
+@media (max-width:760px) {
+  #app .admin-tools .admin-content .alternate-admin .gallery-list > article {
+    grid-template-columns: 52px minmax(0,1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  #app .admin-tools .admin-content .alternate-admin .gallery-list > article > button:not(.gallery-card-open) {
+    min-width: 68px;
+    padding-inline: 7px;
+    font-size: 13px;
+    white-space: nowrap;
+    min-height: 44px;
+    grid-column: 3;
+  }
+  #app .admin-tools .admin-content .alternate-admin .gallery-list > article > .art-summary { overflow-wrap: anywhere; }
+  #app .admin-tools .admin-content .ruling-admin .admin-item-card > summary {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 6px;
+  }
+  #app .admin-tools .admin-content .ruling-admin .admin-item-card > summary em { justify-self: end; }
+}
+@media (max-width:900px),(pointer:coarse) {
+  #app .admin-tools .admin-content .alternate-admin .gallery-filters { margin-bottom: 10px; }
+}
+
+/* Compact only the non-interactive progress labels when the rail itself is narrow. */
+@container effect-steps (max-width:470px) {
+  #app .admin-tools .admin-content .effects-page .workflow-rail > i { display: none; }
+  #app .admin-tools .admin-content .effects-page .workflow-rail > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    flex: 1 0 calc((100% - 7px)/2);
+    padding: 6px 3px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #c3d4db;
+    background: #11293b;
+    white-space: nowrap;
+  }
+  #app .admin-tools .admin-content .effects-page .workflow-rail > span.done {
+    background: #12373b;
+    color: #94e6d4;
+    border-color: #4f9a8e;
+  }
+}
+
+/* In the narrow split pane keep enough room for each of the four commands. */
+@media (min-width:901px) and (max-width:1379px) {
+  #app .admin-tools .admin-content .effects-page .workbench-actions {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    align-items: stretch;
+  }
+  #app .admin-tools .admin-content .effects-page .workbench-actions > label { grid-column: 1/-1; min-width: 0; }
+  #app .admin-tools .admin-content .effects-page .workbench-actions > button {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 5px;
+    white-space: normal;
+    line-height: 1.4;
+  }
+}
+@container effect-list (max-width:330px) {
+  #app .admin-tools .admin-content .effects-page .list > footer { gap: 6px; }
+  #app .admin-tools .admin-content .effects-page .list > footer > button {
+    font-size: 14px;
+    min-width: 64px;
+    padding-inline: 7px;
+  }
+  #app .admin-tools .admin-content .effects-page .list > footer > span { font-size: 13px; }
+  #app .admin-tools .admin-content .effects-page .filters select { font-size: 14px; padding-inline: 8px; }
+}
+@container effect-list (max-width:247px) {
+  #app .admin-tools .admin-content .effects-page .filters { grid-template-columns: minmax(0,1fr); }
+  #app .admin-tools .admin-content .effects-page .list > footer { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #app .admin-tools .admin-content .effects-page .list > footer > span { grid-column: 1/-1; grid-row: 1; }
+}
+@container effect-meta (max-width:409px) {
+  #app .admin-tools .admin-content .effects-page .metadata-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 10px;
+  }
+  #app .admin-tools .admin-content .effects-page .metadata-grid > label:is(:first-child, :nth-child(4), .effect-text-field) {
+    grid-column: 1/-1;
+    grid-row: auto;
+  }
+  #app .admin-tools .admin-content .effects-page .metadata-grid select { padding-inline: 7px; }
+}
+@container effect-meta (max-width:265px) {
+  #app .admin-tools .admin-content .effects-page .metadata-grid { grid-template-columns: minmax(0,1fr); }
+}
+
+/* Keep the narrow two-column card list and its pager in view while editing. */
+@media (min-width:1001px) and (max-width:1379px) and (min-height:560px) {
+  #app .admin-tools .admin-content .effects-page .layout:not(.expanded) > .list.panel {
+    position: sticky;
+    top: 12px;
+    align-self: start;
+  }
+  #app .admin-tools .admin-content .effects-page .layout:not(.expanded) > .list.panel .effect-scroll {
+    max-height: min(70vh,calc(100dvh - 326px));
+  }
+}
+
+/* Account for the site navigation and the admin sidebar together. */
+@container (max-width:1020px) {
+  #app .admin-tools .site-content-admin .compose-row { grid-template-columns: 54px minmax(0, 1fr); }
+  #app .admin-tools .site-content-admin .compose-media { grid-column: 2; }
+}
+@container (max-width:760px) {
+  #app .admin-tools .alternate-admin .grant-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #app .admin-tools .alternate-admin .grant-filters > :is(label:first-child, button) { grid-column: 1 / -1; }
+  #app .admin-tools .alternate-admin .grant-filters :is(label, input, select) { min-width: 0; width: 100%; }
+  #app .admin-tools .site-content-admin .compose-row { grid-template-columns: minmax(0, 1fr); }
+  #app .admin-tools .site-content-admin .compose-order { flex-direction: row; }
+  #app .admin-tools .site-content-admin .compose-media { grid-column: auto; }
+}
+@container (max-width:460px) {
+  #app .admin-tools .alternate-admin .grant-filters { grid-template-columns: minmax(0, 1fr); }
+}

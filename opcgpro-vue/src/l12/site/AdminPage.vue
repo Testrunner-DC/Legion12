@@ -63,7 +63,10 @@ onMounted(() => { void refreshCurrentAccount() })
 </script>
 
 <template>
-  <div class="admin-page" :class="{ 'admin-support': ['overview', 'accounts', 'username-requests', 'bugs'].includes(currentSection) }">
+  <div class="admin-page" :class="{
+    'admin-support': ['overview', 'accounts', 'username-requests', 'bugs'].includes(currentSection),
+    'admin-tools': ['content', 'rules', 'effects', 'alternate-arts', 'matches', 'match-governance'].includes(currentSection),
+  }">
     <header>
       <h1>管理后台</h1>
       <AdminSampleSwitch v-if="usesSharedGallery && canAccessAdmin && hasPermission('admin.analytics.read')" :key="platformState.account?.id + '/' + platformState.account?.permissionVersion"/>
@@ -174,3 +177,5 @@ body:has(.admin-page)::before{display:none}
 
 <style src="./adminWorkspace.css"></style>
 <style src="./adminWorkspace.mobile.css"></style>
+<style src="./adminTools.css"></style>
+<style src="./adminTools.mobile.css"></style>

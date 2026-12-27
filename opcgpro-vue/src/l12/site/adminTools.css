@@ -1,0 +1,258 @@
+#app .admin-tools .admin-content {
+  --admin-panel: linear-gradient(123deg,#122d42ed,#0c1d2eef 65%,#0f2434ee),var(--l12-vault-sky) 75% 30%/920px auto no-repeat,#132e42;
+  --admin-frame: #9dada552;
+  --admin-rule: #799bab55;
+  --admin-muted: #b5cdd8;
+  --admin-tab: linear-gradient(120deg,#214e5c,#182f41);
+}
+#app .admin-tools .admin-content > :is(.site-content-admin, .effects-page, .match-admin) {
+  background: transparent;
+  box-shadow: none;
+}
+#app .admin-tools .admin-content :is(.ruling-admin, .alternate-admin, .content-panel, .effects-page .panel, .coverage article, .module-header, .filter-panel, .metric-strip, .panel-shell, .governance-panel) {
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-frame);
+  border-top-color: #c5ae79b0;
+  box-shadow: 0 8px 22px #040d1726;
+  border-radius: 0;
+  min-width: 0;
+}
+#app .admin-tools .admin-content :is(h2, h3, h4) { color: #fff0d1; letter-spacing: .018em; }
+#app .admin-tools .admin-content :is(h2, .ruling-admin > header h3, .alternate-admin > header h3) { font-size: 21px; }
+#app .admin-tools .admin-content :is(p:not(:where([role=alert], [role=status], [data-read-state], .error, .notice, .warning, .danger, .success, .stale, .failure, .invalid, .conflict, .status)), .empty, .summary small, .match-row small, .media-grid small, .gallery-list small, .records time, .coverage small, .match-context small, .card-row small, .atomic-source .l12-effect-body) {
+  color: var(--admin-muted);
+}
+#app .admin-tools .admin-content :is(.ruling-admin, .alternate-admin, .content-panel) > header {
+  background: linear-gradient(110deg,#17364a,#0d1f30c4);
+  border-bottom-color: var(--admin-rule);
+}
+#app .admin-tools .admin-content :is(.review-summary, .workspace-panel, .gallery-filters, .gallery-list, .effect-maintenance, .workbench-section, .participant-card, .match-context, .replay-launch, .records .summary, .fact-timeline, .compose-row, .workflow-rail) {
+  background: #0a1c2bc9;
+  border-color: var(--admin-rule);
+  border-radius: 0;
+}
+#app .admin-tools .admin-content :is(.workspace-panel > header, .task-strip, .module-header, .detail-header) small {
+  color: var(--l12-vault-teal);
+  font-size: 12px;
+  letter-spacing: .08em;
+}
+#app .admin-tools .admin-content :is(.review-summary, .task-strip) {
+  background: linear-gradient(105deg,#4b422b59,#203a4a77);
+  border-color: #bbaa795e;
+  border-left: 2px solid #d6b87f;
+}
+#app .admin-tools .admin-content :is(.task-strip h4, .gallery-list h4, .item-group h4, .content-panel h3, .match-list h3, .fact-timeline h3):before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  vertical-align: 2px;
+  transform: rotate(45deg);
+  background: var(--l12-vault-chamfer);
+}
+#app .admin-tools .admin-content :is(select, textarea, input:not([type=checkbox], [type=radio], [type=file], [type=range])) {
+  background: #091c2c;
+  color: #eef2ed;
+  border: 1px solid #7797ac87;
+  border-radius: 0;
+  min-height: 40px;
+  min-width: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  color-scheme: dark;
+}
+#app .admin-tools .admin-content :is(input, textarea)::placeholder { color: #a8bfcd; }
+#app .admin-tools .admin-content button:not(:where(.danger, .publish, .primary, .card-row, .gallery-card-open, .match-row, .admin-grid, .reject, .approve, .archive, .withdraw)) {
+  border-radius: 0;
+  border: 1px solid #7ca0b377;
+  color: #e2eef3;
+  background: var(--l12-vault-control);
+  min-height: 40px;
+  box-sizing: border-box;
+}
+#app .admin-tools .admin-content :is(.view-tabs, .workspace-tabs, .document-type, .content-parts, .design-nav, .site-content-nav, .rights-tabs, .center-collection-tabs, .governance-panel nav) {
+  background: transparent;
+  border-color: #819daa66;
+}
+#app .admin-tools .admin-content :is(.view-tabs, .workspace-tabs, .document-type, .content-parts, .design-nav, .site-content-nav, .topic-selector, .rights-tabs, .center-collection-tabs, .governance-panel nav) button:is(.active, .selected, [aria-current]:not([aria-current=false]), [aria-pressed=true]),
+#app .admin-tools .admin-content .card-row[aria-current=true],
+#app .admin-tools .admin-content .match-row.selected {
+  background: var(--admin-tab);
+  color: #99e9df;
+  border-color: #81d1cf88;
+  box-shadow: inset 0 -2px #83d5ce;
+}
+#app .admin-tools .admin-content :is(.view-tabs, .workspace-tabs, .document-type, .content-parts, .design-nav, .site-content-nav, .topic-selector, .rights-tabs, .center-collection-tabs, .governance-panel nav) button[aria-pressed=false]:not(.active, .selected) {
+  background: var(--l12-vault-control);
+  color: #d8e6ee;
+  box-shadow: none;
+}
+#app .admin-tools .admin-content :is(.site-content-head, .effects-page > header, .module-header, .governance-panel > header, .gallery-filters .filter-actions, .media-search, .alternate-admin > header, .governance-panel .filters, .replay-launch) > button:last-child:not(:where(.danger, .publish)),
+#app .admin-tools .admin-content .task-actions button.primary,
+#app .admin-tools .admin-content .filter-panel button.query {
+  background: var(--l12-vault-chamfer);
+  color: #322411;
+  box-shadow: var(--l12-vault-in);
+  border: 1px solid #c3a56b;
+  font-weight: 700;
+  min-width: 78px;
+  min-height: var(--admin-action-height, 40px);
+  border-radius: 0;
+}
+#app .admin-tools .admin-content button:disabled { opacity: .53; }
+#app .admin-tools .admin-content :is(.media-grid article, .gallery-list article, .admin-item-card, .effect-scroll, .card-row, .match-row, .records .admin-grid) {
+  background-color: #11283bba;
+  border-color: var(--admin-rule);
+  color: #eaf1ee;
+  min-width: 0;
+}
+#app .admin-tools .admin-content :is(.media-grid article, .gallery-list article, .admin-item-card, .card-row, .match-row, .records .admin-grid):hover {
+  background-color: #1b3a50;
+}
+#app .admin-tools .admin-content :is(.media-grid article button:not(.danger), .gallery-list article button:not(.gallery-card-open), .records article > button) {
+  border-color: #85cccc61;
+  color: #a2e8e6;
+  background: #1c4351ab;
+}
+#app .admin-tools .admin-content .media-grid article img {
+  object-fit: contain;
+  background: #081829;
+  aspect-ratio: 12/5;
+  max-width: 100%;
+  height: auto;
+}
+#app .admin-tools .admin-content :is(.media-grid article b, .gallery-list article b, .match-seat b, .card-row b, .records article > b) {
+  color: #fff2d8;
+}
+#app .admin-tools .admin-content :is(.coverage b, .card-row em, .records .verdict, .match-context code) {
+  color: var(--l12-vault-gold);
+}
+#app .admin-tools .admin-content .filters button:only-of-type { grid-column: 1/-1; }
+#app .admin-tools .admin-content .admin-grid.headings {
+  color: #f6dca6;
+  background: #142c3d;
+  border-block: 1px solid #bba16f63;
+}
+#app .admin-tools .admin-content .records .admin-grid { padding-inline: 9px; box-sizing: border-box; }
+#app .admin-tools .admin-content dialog {
+  background: var(--l12-vault-panel);
+  border-left-color: #d6bb85;
+  scroll-padding-top: 86px;
+}
+#app .admin-tools .admin-content dialog::backdrop { background: #000c1ac9; }
+#app .admin-tools .admin-content dialog > section { background: #10263abf; }
+#app .admin-tools .admin-content dialog > section > header {
+  color: var(--l12-vault-gold);
+  background: #122a3b;
+  border-color: #c7ae7966;
+}
+#app .admin-tools .admin-content .match-context a { border-color: #85cccc61; color: #a2e8e6; background: #1c4351ab; }
+#app .admin-tools .admin-content :is(.admin-item-card, .review-summary, .summary, .task-strip, .match-context, .atomic-source, .workspace-panel, .metadata, .content-panel, .filters, .column, .workbench-section, .coverage, .workbench-actions) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+#app .admin-tools .admin-content .workspace-tabs button { min-width: 0; }
+#app .admin-tools .admin-content .governance-panel .filters button:only-of-type { grid-column: auto; }
+#app .admin-tools .admin-content .card-row { border-inline-start: 2px solid transparent; }
+#app .admin-tools .admin-content .effect-scroll .card-row[aria-current=true] { box-shadow: inset 3px 0 #8ddbd4; }
+#app .admin-tools .admin-content .gallery-list > .empty { padding: 16px; }
+#app .admin-tools .admin-content :is(.alternate-admin, .ruling-admin) > header {
+  max-width: none;
+  width: auto;
+  margin-inline: -22px;
+}
+#app .admin-tools .admin-content .governance-panel .records .summary {
+  padding: 12px 14px;
+  border: 1px solid var(--admin-rule);
+}
+#app .admin-tools .admin-content .governance-panel .records .summary > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+#app .admin-tools .admin-content .match-context a {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+#app .admin-tools .admin-content .archive-drawer .detail-header code { color: #bdd8dd; }
+#app .admin-tools .admin-content .effect-maintenance .workbench-section p:not([role=alert], [role=status], .error, .notice, .warning),
+#app .admin-tools .admin-content .filter-panel label {
+  color: #bcd1de;
+}
+#app .admin-tools .admin-content .coverage article { border-inline-start: 2px solid #83cbc6; }
+#app .admin-tools .admin-content .coverage article:last-child { border-inline-start-color: #e7c483; }
+#app .admin-tools .admin-content .admin-item-card summary { color: #fbefd6; }
+#app .admin-tools .admin-content .media-search button { height: 44px; }
+#app .admin-tools .admin-content :is(.media-search, .gallery-filters, .filter-panel, .governance-panel .filters) :is(input, select) {
+  min-height: 44px;
+}
+#app .admin-tools .admin-content :is(.gallery-filters .filter-actions, .filter-panel, .governance-panel .filters) button:not(.gallery-card-open) {
+  min-height: 44px;
+}
+#app .admin-tools .admin-content .effects-page .workbench-section :is(label, input, textarea, select) {
+  font-size: 14px;
+}
+#app .admin-tools .admin-content .ruling-admin .admin-item-card > summary em {
+  flex: none;
+  white-space: nowrap;
+  color: #a6e0dd;
+  font-size: 13px;
+}
+#app .admin-tools .admin-content .ruling-admin .admin-item-card > summary span { min-width: 0; }
+#app .admin-tools .admin-content .ruling-admin .admin-item-card > summary span small { overflow-wrap: anywhere; }
+#app .admin-tools .admin-content .effects-page .workflow-rail {
+  container: effect-steps / inline-size;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+/* Let the actual width of each workbench pane set the form grid. */
+#app .admin-tools .admin-content .effects-page .list.panel { container: effect-list / inline-size; }
+#app .admin-tools .admin-content .effects-page .metadata-editor { container: effect-meta / inline-size; }
+#app .admin-tools .admin-content .effects-page .list > footer {
+  display: grid;
+  grid-template-columns: max-content minmax(0,1fr) max-content;
+  gap: 8px;
+  align-items: center;
+}
+#app .admin-tools .admin-content .effects-page .list > footer > button {
+  white-space: nowrap;
+  min-width: 68px;
+  padding-inline: 9px;
+  min-height: 40px;
+}
+#app .admin-tools .admin-content .effects-page .list > footer > span {
+  min-width: 0;
+  text-align: center;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+#app .admin-tools .admin-content .effects-page :is(.metadata-grid, .filters) select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  max-width: 100%;
+}
+#app .admin-tools .admin-content .effects-page .metadata-grid > label { min-width: 0; }
+
+/* The version list lives in a drawer even on wide displays. */
+#app .admin-tools .workbench-history article {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+#app .admin-tools .workbench-history article > p { grid-column: 1 / -1; margin: 0; }
+#app .admin-tools .workbench-history article > button {
+  grid-row: 1;
+  grid-column: 2;
+  white-space: nowrap;
+  min-height: 44px;
+}
+#app .admin-tools .grant-filters > button { min-height: 44px; min-width: 72px; }
+#app .admin-tools .admin-content .governance-panel .filters { --admin-action-height: 44px; }
