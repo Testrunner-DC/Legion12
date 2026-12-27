@@ -1,5 +1,34 @@
 # Legion12 本地存储治理
 
+## 2026-12-28 STORE-02H　第三方非 Windows 原生副本
+
+用户在逐文件提案审阅后批准执行并长期沿用。仅退役能从保留 NuGet 母本精确恢复的非 Windows RID 原生依赖副本；固定 24 小时，不随 D 盘达到 10 GiB 改回七天。每轮冻结索引最多 10,000 文件、20 GiB 逻辑量。Windows RID、输出根原生文件、第一方 DLL/PDB、所有 obj、源码、数据和验收/失败资料不处理。P0—P4 不变；不是部署或构建验收。
+
+使用独立入口；`Invoke-L12LocalRetention.ps1 -Scope All` 没有加入 NativeCopies。两入口共用 local-retirement/run.lock 串行执行。先做既有整 bin 预览/收尾；已整 bin 退休的索引排除。原生副本退出后，旧整 bin 内容指纹不再相等，既有整 bin 规则会保守保留，不把这类目录冒作新的完整构建或重复计量。
+
+```powershell
+# 默认 Preview。显式三个完整提交允许离线预览。
+./scripts/Invoke-L12NativeCopies.ps1 -Mode Preview `
+  -ProductionCommit $production -TestCommit $test -RollbackCommit $rollback -PendingCommits $pending
+# 使用预览返回的原始字节索引及 SHA，Apply 另核对现场版本。
+./scripts/Invoke-L12NativeCopies.ps1 -Mode Apply -IndexPath $index -ExpectedSha256 $sha `
+  -ProductionCommit $production -TestCommit $test -RollbackCommit $rollback -PendingCommits $pending
+# 恢复可以只选一个旧宿主，不要求恢复整份索引。
+./scripts/Invoke-L12NativeCopies.ps1 -Mode Restore -IndexPath $index -ExpectedSha256 $sha -OnlyBins $bin
+```
+
+- Apply 要求主责验收后独立安装 `D:/GPT/Legion12/artifacts/local-retirement/native-copies/active-policy.json`，结构为 `schema:1, rule:"STORE-02H", enabled:true, minimumAgeHours:24, maxRoundBytes:21474836480, includeWindows:false`。工具和测试不生成真实授权。关闭 enabled 停止新退役；显式 Restore 不要求重新启用删除，恢复义务继续存在。
+- 默认发现仅消费 `artifacts/build-retirement/test-*.json`，可含复用构建。无效/失败/不完整回执保护。保留最近两个不同的成功构建、两服、回退及基线、待发、未结会话与全部工作树 HEAD。每组重算保护、核对 DLL 完整提交及来源进程；未知归属、活动/租约、未知布局、Linux 专用输出或链接均保护。所有 bin 条目须满 24 小时。进程判断保守：有 .NET 构建/测试时暂不退役。
+- 补充发现仅来自状态目录受管 `legacy-candidates.json`，不遍历历史缓存。格式 `schema:1,candidates:[{bin,sourceOwner,receipt,receiptSha256}]` 可绑定真实成功回执。缺旧成功回执时，可登记 `{bin,sourceOwner,nativeIndex,nativeIndexSha256,reviewedNoKnownFailures:true,failureEvidencePaths:[]}`，绑定原冻结原生副本索引、完整提交及失败资料复核。failureEvidencePaths 是整合人完成归属复核后登记的结构化回执列表；失败、缺失或未知即保护，空列表仅表示复核后无已知失败资料，不表示测试通过。该分支不参与最近两组成功构建排序；与无效旧索引冲突的条目仍保留。
+- 旧复核布尔和固定回执列表不能替代当前失败检查。每次保护计算均只从已知 owner 根、owner/test-evidence 及已登记 receipt/failureEvidencePaths 的证据父目录，枚举一层 test-*/receipt.json；不扫全 cache、不读数据库或 TRX 正文。单 owner 最多 32 根、每根 512 组、每次最多读取 4096 个 64 KiB 以内回执；超界、链接或不可读时保护所属 owner。新增失败/未完成回执按 independentBuild 绑定 bin，失败优先于旧成功；无法绑定时保护该证据所属 owner，能绑定到另一已知 owner 时只保护对应对象。没有成功回执的 native legacy 仍检查 owner 根 test-evidence。
+- legacy sourceOwner 必须是 cache 内 bin 的实际祖先；失败发现及进程保护还统一观察 cache/primary 第一层 owner 根，不能用 build 子目录漏掉根下的新证据或 Python/pythonw 启动器。无法确认至少两个有效构建时整轮保护，不以空登记表放行 legacy。
+- 逐文件仅允许 `runtimes/{linux*,osx*,android*,maccatalyst*}/native` 下的明确第三方名称；路径含 obj、数据、证据或缓存旁路均拒绝。只读四个受管 NuGet 包族，完整 SHA 相等才入计划。没有常驻扫描或新调度。
+- Preview 生成 `indexes/native-*.json`。Apply 先保留原字节 SHA 命名索引及 `.masters.json` 恢复义务，再生成每组 120 秒 guard。worker 锁定目标、母本和日志祖先，核对卷/文件身份、创建时间、长度、修改时间、单链接和完整 SHA，全部通过后才首次删除。句柄创建时间统一 stat/fstat 差异；用原句柄删除。每文件 intent/removed 均持久化。母本不共享写入/删除。中断留下本组 `.l12-native-retirement.lock`，据意向、完成记录和实物核对，不盲重放。
+- `.masters.json` 与原索引是共享母本的持久保护义务。其他缓存治理在存在未释放义务时不得移除、换版或覆盖这些母本；这里不增加母本淘汰器。被阻断 Apply 的已登记义务也保守保留，释放须显式核验。
+- Restore 兼容本轮 schema 1 files/masters 原索引，不要求缺失目标提供旧身份。原生大小必须为非负整数，不能用 bool/负数或小报长度绕过预算，须与目标/母本句柄长度闭环。只选缺失文件，CreateNew 竞争时也不覆盖；复制后核原长度/SHA并持久化 restore-intent/restored。先核对产品完整提交，再按选中缺失量核验容量，保留 256 MiB 余量，每组再次核验。母本改变即停止。部分恢复可重选缺失目标；已有文件不覆盖，也不据此称恢复验证通过。仅同 index/bin 的中断 lease 可在无活动进程时恢复，外来 lease 保留。恢复后母本、索引、日志仍保留。旧 bin 使用前须恢复或重建，原成功回执不等于缺依赖目录可直接运行。
+- 原 F025 顶层 bytes 为 Measure-Object 输出的 `16355793600.0`。仅总量兼容有限、精确整数且在 0..20 GiB 内的 float 表示，并严格等于各行整数长度之和；行、母本及身份长度仍要求 int，非整数、NaN/Inf、bool 和超额总量拒绝，不改原索引字节或 SHA。
+- 验证入口 `scripts/test-l12-native-copies.ps1` 先加载 StorageGuard/构建环境，只在 D 盘隔离小夹具操作，证据落 artifacts。覆盖真实 Win32 删除/恢复、拒覆盖、变更、硬链接、占用、Windows RID、obj/路径逃逸、新近文件、过期 guard、中断/外来租约，以及回执、最近两组/工作树、容量与子集选择。`verify-l12-change.ps1` 对精准 NativeCopies 路径自动选择该入口；非 Windows 仅执行 PowerShell/Python AST 和便携策略检查，明确不算真实 NTFS 行为通过。没有安装真实授权、运行产品构建或执行真实清理。
+
 ## 2026-12-27 STORE-02G　共享卡图的历史程序包冷迁
 
 独立于 STORE-02 的直接退役。整合人按需在本地空闲窗口依次执行三步。每次均带上相同的待发布提交。可用 -OnlyCommits 进一步收窄到预览中的完整提交，无需提交或部署服务器。

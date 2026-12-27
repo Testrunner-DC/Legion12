@@ -1,5 +1,13 @@
 # 十二军团简短交接
 
+## 2026-12-28 STORE-02H　本地依赖副本退役与恢复
+
+- 用户已批准长期沿用；本轮合计退役约 14.60 GiB 逻辑量，D 可用约 13.3 GiB，3 组协作者占用项保留。仅非 Windows 副本，源码、obj、Windows依赖、数据与失败证据保持。
+- 固定策略位于 D:/GPT/Legion12/artifacts/local-retirement/native-copies/active-policy.json，24 小时/20 GiB，All 原范围不变；使用 scripts/Invoke-L12NativeCopies.ps1 的 Preview/Apply/Restore。原 F025 索引及 .masters.json 已登记，母本仍有恢复义务；未核实 legacy 不自动准入。细节及唯一证据见 TASK-LEDGER 同号条目。
+- 本轮没有部署或改维护。660bbcea 性能候选仍在原 perf-x136 干净工作树，测试服部署申请尚未获批，勿把本轮本地清理授权解释为部署授权。
+
+
+
 ## 2026-12-27 PERF-X131　本地治理与验收边界
 
 - 线上版本与上条相同。未授权新部署，未改测试服压缩开关。新配置校验兼容可选键 L12_TEST_COMPRESS_CLOSED_METRICS，默认关闭。若以后获批启用，先核对备份、归档读者、旧发布脚本和数据预算，不能单独重启清库。

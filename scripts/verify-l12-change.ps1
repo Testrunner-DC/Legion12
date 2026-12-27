@@ -202,6 +202,7 @@ try {
     $frontendChanged = Test-AnyPath @('^opcgpro-vue/', '^scripts/(ws-smoke|ws-ui-peer)')
     $cardEffectChanged = $runtimeEvidenceChanged -or $publicActiveChanged -or $publicTriggerChanged -or $publicResponseChanged -or $publicHandPlayChanged -or (Test-AnyPath @('^TwelveLegions\.Tests/'))
     $testStorageChanged = Test-AnyPath @('^scripts/(lib/l12-test-storage|test-l12-test-storage|invoke-l12-tests)\.ps1$', '^scripts/lib/TestStorageIsolationTests\.cs$', '^ops/windows/Initialize-L12BuildEnvironment\.ps1$')
+    $nativeCopiesChanged = Test-AnyPath @('^scripts/(Invoke-L12NativeCopies|test-l12-native-copies)\.ps1$', '^scripts/(lib/l12-native-copies|test-l12-native-copies|test-l12-native-policy)\.py$', '^scripts/lib/l12-native-copies\.ps1$', '^scripts/lib/l12_native_policy\.py$')
     $workflowChanged = $testStorageChanged -or (Test-AnyPath @('^\.github/workflows/verify-release\.yml$', '^ops/ci/', '^scripts/(check-l12-architecture-lock\.mjs|verify-l12-github-workflow\.ps1|test-ci-release-entry\.mjs)$'))
     if ($testStorageChanged) { $backendChanged=$true; $platformChanged=$true }
     $storageChanged = Test-AnyPath @('^scripts/(audit-l12-storage|clean-l12-generated|test-l12-cleanup|test-l12-storage-audit)\.ps1$', '^ops/windows/(watch-l12-network|finalize-l12-codex-session-move)\.ps1$', '^docs/STORAGE-(GOVERNANCE|MAINTENANCE)\.md$')
@@ -287,6 +288,11 @@ try {
 
     if ($testStorageChanged) {
         Invoke-CheckedPowerShellScript 'Test temporary lifecycle and shared dependency regression' (Join-Path $repoRoot 'scripts/test-l12-test-storage.ps1')
+    }
+    if ($nativeCopiesChanged) {
+        $nativeArgs=@{}
+        if ([IO.Path]::DirectorySeparatorChar -ne '\') { $nativeArgs.Portable=$true }
+        Invoke-CheckedPowerShellScript 'STORE-02H native copy policy and host-specific regression' (Join-Path $repoRoot 'scripts/test-l12-native-copies.ps1') $nativeArgs
     }
     if ($workflowChanged) {
         Invoke-CheckedPowerShellScript "GitHub verification/release workflow contract" `
