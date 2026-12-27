@@ -131,10 +131,20 @@ async function verifySharedInspector(page,label) {
   ]) {
     await page.goto(url+'?canvas=1&field=full&hand=6&'+query,{waitUntil:'domcontentloaded'})
     await page.locator('.formation-slot').first().waitFor()
-    if (kind==='draft' || kind==='grave') await page.evaluate(kind=>{
+    await page.evaluate(kind=>{
       const g=window.__l12State.game
+      const me=g.players[g.you]
+      // Short effects now fit beside the thumbnail. Use real overflowing content
+      // for each inspector source, without changing rail height or hit targets.
+      const longEffect='触发时，选择一张军团牌，然后执行效果。\n'.repeat(45)+'说明末行'
       if (kind==='draft') g.phase='DisasterPreparation'
-      else g.players[g.you].graveyard=g.players[g.you].hand.slice(0,3)
+      if (kind==='master') me.master.effectText=longEffect
+      if (kind==='grave') me.graveyard=me.hand.slice(0,3).map(card=>({...card,instanceId:'grave-'+card.instanceId,effectText:longEffect}))
+      if (kind==='split') me.hand.forEach(card=>{card.effectText=longEffect})
+      if (kind==='pick') {
+        const data=g.prompts[0].data
+        for (const key of Object.keys(data)) if (key.endsWith(':effect')) data[key]=longEffect
+      }
       g.revision++
     },kind)
     await page.waitForTimeout(310)
@@ -159,6 +169,8 @@ async function verifySharedInspector(page,label) {
           return c.width && c.height && c.right>b.left && c.left<b.right && c.top<b.bottom && c.bottom>b.top
         })
       }),kind+' overlaps a decision')
+      const metrics=await rail.evaluate(el=>[el.clientHeight,el.scrollHeight,el.innerText.includes('说明末行')])
+      assert(metrics[2] && metrics[1]>metrics[0]+5,kind+' long effect missing or not overflowing '+JSON.stringify(metrics))
       const b=await rail.boundingBox()
       await page.mouse.move(b.x+b.width/2,b.y+b.height/2)
       await page.mouse.wheel(0,760)

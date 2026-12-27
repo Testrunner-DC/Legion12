@@ -4,6 +4,7 @@ import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import { deckLibraryApi, type PublicDeckSummary, type PublicDeckSummaryQuery } from '@/l12/platform'
 import DeckCover from '@/l12/DeckCover.vue'
 import { landscapeTeleportTarget } from '@/l12/mobileViewport'
+import { handleDialogKeydown } from './bugFeedbackEntry'
 import { articlePublicDeckReference } from './articleBlocks'
 import { createSummaryRequestGate, validateSummaryPage } from './publicDeckSummary'
 
@@ -11,17 +12,16 @@ const props = withDefaults(defineProps<{ title?: string; selectedReference?: str
   title: '选择公共牌库', selectedReference: '',
 })
 const emit = defineEmits<{ select: [reference: string, deck: PublicDeckSummary]; close: [] }>()
-// Local Escape handling: this SFC is compiled by the article embed contract harness,
-// which allowlists the picker's imports and supplies its own binding context.
+const pickerRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented) return
-  event.preventDefault()
-  close()
+  if (event.defaultPrevented || event.isComposing) return
+  handleDialogKeydown(event, pickerRoot.value, close)
 }
 let dialogOpener: HTMLElement | null = null
 onMounted(() => {
   if (typeof document === 'undefined') return
   dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  pickerRoot.value?.querySelector('input')?.focus()
   document.addEventListener('keydown', onDialogKeydown)
 })
 onBeforeUnmount(() => {
@@ -95,7 +95,7 @@ onBeforeUnmount(() => { disposed = true; requestGate.dispose() })
 <template>
   <Teleport :to="landscapeTeleportTarget()">
     <div class="public-deck-picker-mask" @click.self="close">
-      <section class="public-deck-picker" role="dialog" aria-modal="true" :aria-label="title">
+      <section class="public-deck-picker" ref="pickerRoot" role="dialog" aria-modal="true" :aria-label="title">
         <header><div><small>公共牌库</small><h2>{{ title }}</h2></div><button type="button" aria-label="关闭" @click="close">×</button></header>
         <form class="public-deck-picker-tools" role="search" @submit.prevent="applySearch">
           <input v-model="searchDraft" type="search" aria-label="搜索公共牌库" placeholder="搜索牌库名称、作者或主宰" autofocus>

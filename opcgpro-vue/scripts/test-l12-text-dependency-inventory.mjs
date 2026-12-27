@@ -87,6 +87,7 @@ check(rankedClock.includes('if (!PlayerConnected(room, index)) continue;'), '服
 check(deadline.includes('本次准备决策仍在计时'), '准备阶段掉线的提示必须说明"准备决策仍在计时"')
 check(deadline.includes('你的行动计时已暂停'), '正常阶段掉线的提示必须说明"行动计时已暂停"')
 check(deadline.includes('重连时间已用尽，本局将判负'), '重连用尽的提示必须说明判负后果')
+check(deadline.includes("compact: '重连超时，将判负'") && deadline.includes("compact: '行动超时，将代为处理'"), '横屏下须区分重连判负与单次操作超时')
 check(!deadline.includes('本次行动仍在计时'), '禁止恢复"连接中断仍在计时"这类与服务端相反的措辞')
 check(!deadline.includes('服务器代为处理'), '禁止把判负说成"服务器代为处理"')
 inventory.push('行动超时提示 ← L12RankedClock 的分阶段计时与判负语义')

@@ -39,7 +39,7 @@ export function useAdminRiskAction(invalidatePreview?: () => void) {
   const owner = getCurrentInstance()?.proxy
   let stop: (() => void) | undefined
   const release = () => { stop?.(); stop = undefined }
-  watch(riskAction, release, { flush: 'sync' })
+  watch(riskAction, () => { release(); riskBusy.value = false }, { flush: 'sync' })
   if (getCurrentScope()) onScopeDispose(() => { release(); riskAction.value = null })
 
   // Invalidate pending confirmations and earlier server previews on the very first identity change.
@@ -83,7 +83,7 @@ export function useAdminRiskAction(invalidatePreview?: () => void) {
     } catch (error) {
       if (riskAction.value === action) riskError.value = riskFailure(error)
     } finally {
-      riskBusy.value = false
+      if (riskAction.value === action) riskBusy.value = false
     }
   }
 

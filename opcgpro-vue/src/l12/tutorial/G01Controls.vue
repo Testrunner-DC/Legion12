@@ -53,7 +53,7 @@ watchEffect(cleanup => {
 
 <template>
   <div v-if="running" class="shield" aria-hidden="true" />
-  <aside class="runner" aria-label="标准样局控制">
+  <aside class="runner" data-l12-tool aria-label="标准样局控制">
     <button class="toggle" :aria-expanded="expanded" @click="expanded = !expanded">
       G01 · {{ point.split(' · ')[0] || '进行中' }} {{ expanded ? '▴' : '▾' }}
     </button>

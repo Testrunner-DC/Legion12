@@ -347,7 +347,7 @@ export function deckSnapshotTemplateContract(sources) {
     && hasInterpolation(node, 'entry.quantity', '×'))
   const details = browserHost && unique(renderedChildren(browserHost), node => componentTag(node, 'CatalogCardDetails', 'catalog-card-details')
     && exactVisibility(node, 'if', 'selected && !externalDetails')
-    && exactComponentNode(node, { card: 'selected', 'show-catalog-only': 'false' }, { close: "selectedId = ''" }))
+    && exactComponentNode(node, { card: 'selected', 'within-picker': 'withinSnapshot', 'show-catalog-only': 'false' }, { close: "selectedId = ''" }))
 
   const copyCode = action('复制牌库码', 'copyCode')
   const exportImage = action('导出牌库图', 'exportImage')
@@ -375,7 +375,7 @@ export function deckSnapshotTemplateContract(sources) {
       }, { close: 'popularDeck = null', notice: "emit('notice', $event)" })),
     viewerBrowserComposition: Boolean(construction
       && hasDefaultImport(viewer.script, 'DeckConstructionBrowser', './DeckConstructionBrowser.vue')
-      && exactComponentNode(construction, { entries: 'entries', catalog: 'catalog', title: 'title' }, {})),
+      && exactComponentNode(construction, { 'within-snapshot': 'true', entries: 'entries', catalog: 'catalog', title: 'title' }, {})),
     viewerCopyCodeAction: Boolean(copyCode && declaresAsyncCallable(viewer.script, 'copyCode')),
     viewerExportImageAction: Boolean(exportImage && declaresAsyncCallable(viewer.script, 'exportImage')),
     viewerCopyToLibraryAction: Boolean(copyToLibrary && declaresAsyncCallable(viewer.script, 'copyToLibrary')),

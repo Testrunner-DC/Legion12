@@ -60,7 +60,7 @@ const percent = (n: number) => (n * 100).toFixed(2) + '%'
 </script>
 
 <template>
-  <section class="deck-lab" aria-label="构筑概率实验室">
+  <section class="deck-lab" data-l12-tool aria-label="构筑概率实验室">
     <h3>构筑概率实验室</h3>
     <p v-if="total < 6">当前有 {{ total }} 张可抽主牌，满 6 张即可计算起手概率。</p>
     <template v-else>

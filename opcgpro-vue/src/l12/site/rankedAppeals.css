@@ -1,0 +1,44 @@
+#l12-notification-rail .ranked-appeal-form button {
+  cursor:pointer; line-height:1.4; box-sizing:border-box; font-size:14px; font-weight:700;
+  margin:0; min-height:42px; min-width:78px; flex:none; padding:8px 14px; border:1px solid #83a7bc85;
+  border-radius:0; background:var(--l12-surface-dim); color:#e9f1f4;
+}
+#l12-notification-rail .ranked-appeal-form button:hover:enabled {
+  border-color:#96e0d9; filter:brightness(1.12);
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form {
+  gap:10px; box-sizing:border-box; width:100%; min-width:0; margin:6px 0 0; padding:12px 0 0;
+  border-top:1px solid #b6b39066; color:#f1d59f; scroll-margin-top:60px;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form label {
+  font-size:15px; font-weight:700;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form textarea {
+  box-sizing:border-box; font-size:15px; line-height:1.55; font-weight:400; min-width:0; border-radius:0;
+  background:#071a2be0; border:1px solid #7a9bb1; min-height:114px; padding:10px 12px; color:#e9f0f5;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form textarea::placeholder {
+  color:#a1b5c2; opacity:1;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form small {
+  font-size:13px; font-weight:400; color:#beccd4; line-height:1.55;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form button {
+  min-width:124px; background:var(--l12-surface-main); box-shadow:var(--l12-surface-emb); color:#322511;
+  border:1px solid #fbe1a8;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) .ranked-appeal-form button:disabled {
+  opacity:1; color:#a0b3c1; background:#132534; border-color:#798a9d80; box-shadow:none; cursor:default;
+}
+:is(#app .penalty-history,#l12-notification-rail .integrity-notice) :is(button,summary,textarea):focus-visible {
+  outline:2px solid #9de5e2; outline-offset:-3px;
+}
+#l12-notification-rail .integrity-notice:has(form) footer {
+  border-top:1px solid #719bad6e; padding-top:11px; margin-top:12px;
+}
+#l12-notification-rail .integrity-notice .ranked-appeal-form { margin-top:12px; }
+#l12-notification-rail .integrity-notice .ranked-appeal-form button { width:100%; }
+#l12-landscape-teleports #l12-notification-rail .integrity-notice:has(.ranked-appeal-form) footer button:last-child {
+  color:#e0ebee; background:var(--l12-surface-dim); border:1px solid #84a5b563; box-shadow:none;
+  font-weight:700;
+}

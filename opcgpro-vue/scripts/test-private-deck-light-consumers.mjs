@@ -922,6 +922,13 @@ await check('Profile preserves must-change gates and form drafts without any pri
   assert.equal(renameView.state.usernameChange.username, '保留的新名字')
   assert.equal(renameView.state.usernameChange.currentPassword, 'keep-secret')
   assert.match(renameView.state.usernameChangeNotice, /403/); assert.equal(requests.length, 0)
+  // A failed submission keeps the current user's draft. Changing sessions must discard it.
+  platformState.token = 'token-A-replaced'
+  assert.equal(renameView.state.usernameChange.username, '')
+  assert.equal(renameView.state.usernameChange.currentPassword, '')
+  assert.equal(renameView.state.usernameChangeNotice, '')
+  await flush()
+  assert.equal(requests.length, 0)
   renameView.unmount()
 })
 

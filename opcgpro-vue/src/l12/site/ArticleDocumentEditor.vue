@@ -5,6 +5,7 @@ import { loadDeckCatalog } from '@/l12/decks'
 import SingleCardPicker from '@/l12/SingleCardPicker.vue'
 import { articleCardPickerItems, type ArticleCardPickerItem } from './articleCardArt'
 import ArticleContentRenderer from './ArticleContentRenderer.vue'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
 import MediaUploadField from './MediaUploadField.vue'
 import SiteMediaPicker from './SiteMediaPicker.vue'
 import PublicDeckPicker from './PublicDeckPicker.vue'
@@ -241,7 +242,36 @@ function insertBlockAfterCursor(html: string) {
 }
 function insertDivider() { insertBlockAfterCursor(`<hr data-block-id="${articleBlockId()}">`) }
 function pastePlainText(event: ClipboardEvent) { event.preventDefault(); command('insertText', event.clipboardData?.getData('text/plain') || '') }
+const editorDialog = ref<HTMLElement | null>(null)
+let opener: HTMLElement | null = null
+function closeEditorDialog() {
+  if (linkPanel.value) linkPanel.value = false
+  else if (imagePanel.value) imagePanel.value = false
+  else if (cardCaptionPanel.value) closeCardCaption()
+}
+function dialogKeyboard(event: KeyboardEvent) {
+  if (!editorDialog.value || cardPicker.value || event.defaultPrevented || event.isComposing) return
+  handleDialogKeydown(event, editorDialog.value, closeEditorDialog)
+}
+function outsideKeyboard(event: KeyboardEvent) {
+  if (event.target === document.body && !document.querySelector('.site-media-picker-overlay')) dialogKeyboard(event)
+}
+watch(editorDialog, (dialog, previous, onCleanup) => {
+  if (!dialog) {
+    if (previous && !editorDisposed) void restoreDialogOpener(opener)
+    opener = null
+    return
+  }
+  const current = captureDialogOpener()
+  opener = current && current !== document.body && !dialog.contains(current) ? current : canvas.value
+  dialog.querySelector<HTMLElement>('input[autofocus], textarea, .media-choice-trigger, input:not([type="hidden"])')?.focus()
+  if (!dialog.contains(document.activeElement)) dialog.querySelector('button')?.focus()
+  document.addEventListener('keydown', outsideKeyboard)
+  onCleanup(() => document.removeEventListener('keydown', outsideKeyboard))
+}, { flush: 'post' })
+
 function handleKeyboard(event: KeyboardEvent) {
+  if (editorDialog.value || cardPicker.value || deckPanel.value || seasonPanel.value || event.isComposing) return
   if (!(event.ctrlKey || event.metaKey)) return
   const key = event.key.toLowerCase()
   if (key === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo() }
@@ -446,9 +476,9 @@ onBeforeUnmount(clearTimer)
     <p v-if="pickerLoading" role="status">正在读取卡牌与公开异画…</p>
     <ArticleContentRenderer v-if="preview" class="editor-preview" :body="currentBody()" :media="articleMedia"/>
     <div v-else class="canvas-wrap"><div ref="canvas" class="editor-canvas" :class="{ 'no-season-read': !canReadSeason }" contenteditable="true" spellcheck="true" data-placeholder="从这里开始撰写文章……" @input="scheduleHistory" @paste="pastePlainText" @mouseup="saveSelection" @keyup="saveSelection" @click="canvasClick" @blur="flushHistory"/><footer><span>{{ characterCount }} 字 · {{ imageCount }} 张图 · {{ embedCount }} 个嵌入内容</span><span>点击图片可再次编辑；预览文章可查看完整嵌入内容</span></footer></div>
-    <div v-if="linkPanel" class="dialog-mask" @mousedown.self="linkPanel = false"><section class="editor-dialog"><header><b>添加文字链接</b><button aria-label="关闭" @click="linkPanel = false">×</button></header><label>链接地址<input v-model="linkHref" autofocus placeholder="/news/文章ID 或 https://example.com" @input="linkError = ''" @keydown.enter.prevent="applyLink"></label><small>仅允许站内路径或 http(s) 地址。</small><p v-if="linkError">{{ linkError }}</p><footer><button class="primary" @click="applyLink">应用链接</button><button @click="removeLink">移除链接</button><button @click="linkPanel = false">取消</button></footer></section></div>
-    <div v-if="imagePanel" class="dialog-mask" @mousedown.self="imagePanel = false"><section class="editor-dialog image-dialog"><header><b>{{ editingFigure ? '编辑正文图片' : '插入正文图片' }}</b><button aria-label="关闭" @click="imagePanel = false">×</button></header><label>已上传图片<SiteMediaPicker v-model="imageAssetId" kind="article" :selected-media="mediaFor(imageAssetId)" @selected="uploaded"/></label><img v-if="mediaFor(imageAssetId)" :src="mediaFor(imageAssetId)?.thumbnailUrl" :alt="imageAlt || mediaFor(imageAssetId)?.altText"><label>替代文字<input v-model="imageAlt" maxlength="180" placeholder="描述图片中的关键信息"></label><label>图片说明（可空）<input v-model="imageCaption" maxlength="500" placeholder="显示在图片下方"></label><details><summary>上传新图片</summary><MediaUploadField kind="article" :initial-alt="imageAlt" @uploaded="uploaded" @notice="emit('notice', $event)"/></details><footer><button class="primary" @click="saveImage">{{ editingFigure ? '保存图片' : '插入到光标处' }}</button><button v-if="editingFigure" class="danger" @click="removeImage">删除图片</button><button @click="imagePanel = false">取消</button></footer></section></div>
-    <div v-if="cardCaptionPanel" class="dialog-mask" @mousedown.self="closeCardCaption"><section class="editor-dialog"><header><b>{{ editingEmbed ? '编辑资讯单卡' : '插入资讯单卡' }}</b><button aria-label="关闭单卡编辑" @click="closeCardCaption">×</button></header><p class="card-caption-selection">{{ pendingCard?.nameZh || pendingCard?.name || pendingCard?.cardId }}{{ pendingCard?.alternateArtId ? ` · 异画 ${pendingCard.alternateArtId}` : '' }}</p><label>单卡备注（可空）<textarea v-model="cardCaption" maxlength="500" rows="3" placeholder="显示在卡图下方；留空则不占位置"/></label><small>备注会在卡图下方居中显示。</small><footer><button class="primary" @click="saveCardEmbed">{{ editingEmbed ? '保存单卡' : '插入单卡' }}</button><button :disabled="pickerLoading" @click="showCardPicker">更换单卡 / 异画</button><button v-if="editingEmbed" class="danger" @click="removeEmbed">删除单卡</button><button @click="closeCardCaption">取消</button></footer></section></div>
+    <div v-if="linkPanel" class="dialog-mask" @mousedown.self="linkPanel = false"><section class="editor-dialog" ref="editorDialog" role="dialog" aria-modal="true" aria-label="添加文字链接" @keydown.stop="dialogKeyboard"><header><b>添加文字链接</b><button aria-label="关闭" @click="linkPanel = false">×</button></header><label>链接地址<input v-model="linkHref" autofocus placeholder="/news/文章ID 或 https://example.com" @input="linkError = ''" @keydown.enter.prevent="applyLink"></label><small>仅允许站内路径或 http(s) 地址。</small><p v-if="linkError">{{ linkError }}</p><footer><button class="primary" @click="applyLink">应用链接</button><button @click="removeLink">移除链接</button><button @click="linkPanel = false">取消</button></footer></section></div>
+    <div v-if="imagePanel" class="dialog-mask" @mousedown.self="imagePanel = false"><section class="editor-dialog image-dialog" ref="editorDialog" role="dialog" aria-modal="true" :aria-label="editingFigure ? '编辑正文图片' : '插入正文图片'" @keydown.stop="dialogKeyboard"><header><b>{{ editingFigure ? '编辑正文图片' : '插入正文图片' }}</b><button aria-label="关闭" @click="imagePanel = false">×</button></header><label>已上传图片<SiteMediaPicker v-model="imageAssetId" kind="article" :selected-media="mediaFor(imageAssetId)" @selected="uploaded"/></label><img v-if="mediaFor(imageAssetId)" :src="mediaFor(imageAssetId)?.thumbnailUrl" :alt="imageAlt || mediaFor(imageAssetId)?.altText"><label>替代文字<input v-model="imageAlt" maxlength="180" placeholder="描述图片中的关键信息"></label><label>图片说明（可空）<input v-model="imageCaption" maxlength="500" placeholder="显示在图片下方"></label><details><summary>上传新图片</summary><MediaUploadField kind="article" :initial-alt="imageAlt" @uploaded="uploaded" @notice="emit('notice', $event)"/></details><footer><button class="primary" @click="saveImage">{{ editingFigure ? '保存图片' : '插入到光标处' }}</button><button v-if="editingFigure" class="danger" @click="removeImage">删除图片</button><button @click="imagePanel = false">取消</button></footer></section></div>
+    <div v-if="cardCaptionPanel" class="dialog-mask" @mousedown.self="closeCardCaption"><section class="editor-dialog" ref="editorDialog" role="dialog" aria-modal="true" :aria-label="editingEmbed ? '编辑资讯单卡' : '插入资讯单卡'" @keydown.stop="dialogKeyboard"><header><b>{{ editingEmbed ? '编辑资讯单卡' : '插入资讯单卡' }}</b><button aria-label="关闭单卡编辑" @click="closeCardCaption">×</button></header><p class="card-caption-selection">{{ pendingCard?.nameZh || pendingCard?.name || pendingCard?.cardId }}{{ pendingCard?.alternateArtId ? ` · 异画 ${pendingCard.alternateArtId}` : '' }}</p><label>单卡备注（可空）<textarea v-model="cardCaption" maxlength="500" rows="3" placeholder="显示在卡图下方；留空则不占位置"/></label><small>备注会在卡图下方居中显示。</small><footer><button class="primary" @click="saveCardEmbed">{{ editingEmbed ? '保存单卡' : '插入单卡' }}</button><button :disabled="pickerLoading" @click="showCardPicker">更换单卡 / 异画</button><button v-if="editingEmbed" class="danger" @click="removeEmbed">删除单卡</button><button @click="closeCardCaption">取消</button></footer></section></div>
     <PublicDeckPicker v-if="deckPanel" :title="editingEmbed ? '更换公共牌库' : '插入公共牌库'" :selected-reference="editingDeckReference" @select="selectDeck" @close="closeDeckPanel"/>
     <SingleCardPicker v-if="cardPicker" :title="pickerArtsUnavailable ? '插入资讯单卡（异画未载入）' : '插入资讯单卡 / 异画'" :items="pickerItems" @select="selectCard" @close="closeCardPicker"/>
   </section>

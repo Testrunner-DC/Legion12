@@ -160,6 +160,10 @@ const fakeViewerNode = changed('adminMatches', '    <DeckSnapshotViewer v-if="de
   '    <!-- <DeckSnapshotViewer v-if="deckViewer"')
 reject('comment cannot supply archive viewer', 'archiveViewerConsumer', changed('adminMatches', '/>\n  </section>\n</template>', '/> -->\n  </section>\n</template>', fakeViewerNode))
 
+reject('snapshot must open details above its dialog', 'viewerBrowserComposition', changed('deckSnapshotViewer',
+  ':within-snapshot="true"', ':within-snapshot="false"'))
+reject('browser must forward nested detail mode', 'browserSelectedComputed', changed('deckConstructionBrowser',
+  ':within-picker="withinSnapshot"', ':within-picker="false"'))
 reject('viewer wrong Teleport host', 'viewerBrowserComposition', changed('deckSnapshotViewer',
   '<Teleport to="body">', '<Teleport to="#app">'))
 reject('viewer hidden overlay ancestor', 'viewerBrowserComposition', changed('deckSnapshotViewer',

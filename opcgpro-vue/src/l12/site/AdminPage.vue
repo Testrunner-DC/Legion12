@@ -185,3 +185,5 @@ body:has(.admin-page)::before{display:none}
 <style src="./adminInsights.mobile.css"></style>
 <style src="./adminSystem.css"></style>
 <style src="./adminSystem.mobile.css"></style>
+<style src="./adminPublishing.css"></style>
+<style src="./adminPublishing.mobile.css"></style>

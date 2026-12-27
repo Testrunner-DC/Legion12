@@ -34,22 +34,31 @@ const notice = computed(() => {
     // 准备阶段的行动计时掉线后仍走；正常阶段掉线即冻结。真正在跳的只有重连倒计时。
     // 重连用尽的后果是**判负**（L12RankedClock.cs:305），不是“服务器代为处理”。
     if (reconnect === null || reconnect <= 0)
-      return { tone: 'danger', text: '重连时间已用尽，本局将判负' }
+      return { tone: 'danger', text: '重连时间已用尽，本局将判负', compact: '重连超时，将判负' }
     return preparation && timedPreparation
-      ? { tone: 'warn', text: `连接中断，本次准备决策仍在计时（重连剩余 ${formatClock(reconnect)}）` }
-      : { tone: 'warn', text: `连接中断，你的行动计时已暂停（重连剩余 ${formatClock(reconnect)}）` }
+      ? { tone: 'warn', compact: `准备计时 重连 ${formatClock(reconnect)}`, text: `连接中断，本次准备决策仍在计时（重连剩余 ${formatClock(reconnect)}）` }
+      : { tone: 'warn', compact: `已暂停 重连 ${formatClock(reconnect)}`, text: `连接中断，你的行动计时已暂停（重连剩余 ${formatClock(reconnect)}）` }
   }
-  if (operation <= 0) return { tone: 'danger', text: '本次行动已超时，服务器将代为处理' }
+  if (operation <= 0) return { tone: 'danger', text: '本次行动已超时，服务器将代为处理', compact: '行动超时，将代为处理' }
   return null
 })
 </script>
 
 <template>
   <p v-if="notice" class="operation-deadline-notice" :class="`tone-${notice.tone}`"
-    data-ui-contract="operation-deadline-notice" role="status">{{ notice.text }}</p>
+    data-ui-contract="operation-deadline-notice" role="status" :title="notice.text" :aria-label="notice.text">
+    <span class="deadline-full">{{ notice.text }}</span><span class="deadline-short">{{ notice.compact }}</span>
+  </p>
 </template>
 
 <style scoped>
 .operation-deadline-notice{box-sizing:border-box;margin:0 0 6px;padding:6px 10px;border:1px solid #8a6b25;border-radius:6px;background:rgba(48,34,10,.94);color:#f1d77e;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.02em;text-align:center}
 .operation-deadline-notice.tone-danger{border-color:#9b3e49;background:rgba(38,10,14,.95);color:#f1959e}
+.deadline-short{display:none}
+/* Leave two rows available for minimized windows and retain the full status for AT. */
+:global(html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .operation-deadline-notice) {
+  padding:3px 1px; margin:0 0 3px; font-size:11px; line-height:1.2; letter-spacing:0;
+}
+:global(html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .deadline-full){display:none}
+:global(html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .deadline-short){display:inline}
 </style>

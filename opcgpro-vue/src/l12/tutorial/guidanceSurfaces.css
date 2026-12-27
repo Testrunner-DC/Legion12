@@ -1,0 +1,123 @@
+/* Team-neutral guidance uses the existing battle palette. */
+#l12-landscape-teleports :is(.trial-cue,.trial-conclusion,.tutorial-guidance,.command-goal,.solo-result,.trial-restore) {
+  box-sizing:border-box; background:var(--battle-panel); color:var(--battle-ink);
+  border:1px solid #a39370ab; border-radius:0;
+  box-shadow:0 10px 24px #0006,inset 0 2px var(--battle-line);
+  font-family:var(--l12-font-family,"Microsoft YaHei",sans-serif);
+}
+#l12-landscape-teleports :is(.trial-cue,.trial-conclusion,.tutorial-guidance,.command-goal,.solo-result) :is(button,select) {
+  box-sizing:border-box; cursor:pointer; border:1px solid #89a6bb87; border-radius:0;
+  background:var(--battle-control); color:#e1edf1; font-family:inherit; font-weight:700; line-height:1.4;
+  text-wrap:balance;
+}
+#l12-landscape-teleports :is(.trial-cue,.trial-conclusion,.tutorial-guidance,.command-goal,.solo-result) button:enabled:hover {
+  border-color:#f1d699; filter:brightness(1.1);
+}
+#l12-landscape-teleports :is(.trial-cue,.trial-conclusion,.tutorial-guidance,.command-goal,.solo-result) :is(button,select,summary):focus-visible {
+  outline:2px solid #97dcd8; outline-offset:-3px;
+}
+#l12-landscape-teleports :is(.trial-conclusion .primary,.solo-result .again,.tutorial-guidance button.tutorial-primary) {
+  background:var(--battle-primary); border:1px solid #eccc94; color:#332510;
+  box-shadow:inset 0 0 0 2px #3e2e15,inset 0 0 0 3px #ffebc2;
+}
+#l12-landscape-teleports :is(.trial-cue,.trial-conclusion) .trial-fold,#l12-landscape-teleports .tutorial-guidance header button[aria-label] {
+  display:grid; place-items:center; padding:0; width:40px; height:40px; min-width:40px; min-height:40px;
+  font-size:20px; color:#a5dad9; font-weight:500; line-height:1;
+}
+#l12-landscape-teleports .trial-cue {
+  top:7px; line-height:1.43; width:min(356px,calc(var(--l12-viewport-width,100vw) - 230px));
+  padding:7px 54px 7px 14px; min-height:54px;
+}
+#l12-landscape-teleports .trial-cue small { color:#90dedd; letter-spacing:.1em; font-size:13px; }
+#l12-landscape-teleports .trial-cue strong { color:#ffdfa5; font-size:15px; }
+#l12-landscape-teleports .trial-cue span { font-size:14px; color:#e6eff4; }
+#l12-landscape-teleports .trial-cue:has(button:not(.trial-fold)) {
+  padding-right:116px; display:flex; align-items:center;
+}
+#l12-landscape-teleports .trial-cue button:not(.trial-fold) { height:40px; min-height:40px; padding:4px 8px; }
+#l12-landscape-teleports .trial-cue .trial-fold,#l12-landscape-teleports .trial-cue button:not(.trial-fold) {
+  top:50%; transform:translateY(-50%);
+}
+#l12-landscape-teleports .trial-conclusion,#l12-landscape-teleports .solo-result {
+  width:min(490px,calc(var(--l12-viewport-width,100vw) - 28px));
+  max-height:calc(var(--l12-viewport-height,100dvh) - 24px); padding:clamp(14px,2vw,22px);
+  line-height:1.55; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#74909e #12273a;
+}
+#l12-landscape-teleports .trial-conclusion small { color:#9bded9; font-size:13px; letter-spacing:.08em; }
+#l12-landscape-teleports :is(.trial-conclusion,.solo-result) h2 {
+  font-size:22px; line-height:1.4; color:#f8dfa6; margin:9px 0 5px;
+}
+#l12-landscape-teleports :is(.trial-conclusion,.solo-result) h2::before {
+  content:""; display:inline-block; width:8px; height:8px; margin:0 11px 4px 2px;
+  transform:rotate(45deg); background:var(--battle-primary);
+}
+#l12-landscape-teleports .trial-conclusion p { font-size:15px; line-height:1.65; margin:8px 0; color:#d9e8ef; }
+#l12-landscape-teleports .trial-conclusion .response-recap {
+  border-block:1px solid #9aafbd57; padding:12px 0; gap:8px 14px;
+}
+#l12-landscape-teleports .trial-conclusion .response-recap dt { font-weight:700; color:#97dedc; }
+#l12-landscape-teleports .trial-conclusion .response-recap dd { font-weight:400; line-height:1.6; color:#e2edf0; }
+#l12-landscape-teleports .trial-conclusion > div,#l12-landscape-teleports .solo-result footer {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px;
+}
+#l12-landscape-teleports .trial-conclusion > div button,#l12-landscape-teleports .solo-result footer button {
+  min-width:0; padding:7px 5px; font-size:14px; min-height:44px;
+}
+#l12-landscape-teleports .trial-conclusion > div .primary:first-child:nth-last-child(3) { grid-column:1/-1; }
+#l12-landscape-teleports .command-goal {
+  min-height:42px; border-top-color:#deb979; box-shadow:0 4px 12px #050d1c77; gap:12px; line-height:1.4;
+  padding-left:13px; font-size:14px; font-weight:600;
+}
+#l12-landscape-teleports .command-goal button {
+  min-height:40px; align-self:stretch; border-width:0 0 0 1px; border-left-color:#dbbe81a1;
+  color:#f2d696; min-width:62px; padding-inline:7px;
+}
+#l12-landscape-teleports .tutorial-guidance-shell .tutorial-guidance {
+  border:1px solid #7197ad85; box-shadow:inset 0 2px #88d7d3,0 8px 24px #06101b60;
+}
+#l12-landscape-teleports .tutorial-guidance-shell:not(.coach) .tutorial-guidance { padding:13px 15px 8px; }
+#l12-landscape-teleports .tutorial-guidance h2 { color:#ffedc7; font-size:17px; line-height:1.3; }
+#l12-landscape-teleports .tutorial-guidance small { color:#96ddda; font-size:12px; }
+#l12-landscape-teleports .tutorial-guidance .tutorial-step-copy {
+  color:#e3edf1; font-weight:500; font-size:14px; line-height:1.55;
+}
+#l12-landscape-teleports .tutorial-guidance .tutorial-secondary-actions {
+  border-color:#89a7b555; margin-top:8px; padding-top:0;
+}
+#l12-landscape-teleports .tutorial-guidance .tutorial-secondary-actions summary {
+  color:#b6d7da; min-height:36px; line-height:36px; min-width:96px; font-size:14px; font-weight:600;
+}
+#l12-landscape-teleports .tutorial-guidance .tutorial-secondary-actions>div {
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 3px;
+}
+#l12-landscape-teleports .tutorial-guidance .tutorial-secondary-actions button {
+  min-height:40px; padding:5px 4px; font-size:14px;
+}
+#l12-landscape-teleports .tutorial-guidance .coach-actions button {
+  border-width:0 0 0 1px; min-width:52px; font-size:14px;
+}
+#l12-landscape-teleports .tutorial-guidance .coach-actions .coach-locate {
+  background:linear-gradient(120deg,#493a23,#2d281e); color:#fbe0a6;
+}
+#l12-landscape-teleports .tutorial-guidance .coach-actions { padding-left:12px; align-items:stretch; }
+#l12-landscape-teleports .tutorial-guidance:has(.coach-actions) { box-shadow:inset 2px 0 #ddbc7d; }
+#l12-landscape-teleports .tutorial-guidance #response-explanation { padding:11px 14px 6px; font-size:14px; }
+#l12-landscape-teleports .tutorial-guidance .coach-key { color:#e7ce9c; }
+#l12-landscape-teleports .tutorial-guidance-shell.coach .tutorial-secondary-actions { padding:0 14px 4px; }
+#l12-landscape-teleports .tutorial-guidance select { color-scheme:dark; }
+html:not([data-l12-mobile=true]) #l12-landscape-teleports .tutorial-guidance-shell:not(.coach):is([data-tutorial-scene=deploy],[data-tutorial-scene=move]) {
+  top:clamp(114px,17vh,210px); right:18px; left:auto;
+  max-height:calc(var(--l12-viewport-height,100dvh) - 228px);
+}
+#l12-landscape-teleports .solo-result header { color:#9ee4dd; padding-bottom:8px; border-color:#c29f696b; }
+#l12-landscape-teleports .solo-result header span { color:#bfd1dd; }
+#l12-landscape-teleports .solo-result h3 { font-size:16px; color:#faf0d9; }
+#l12-landscape-teleports .solo-result p { line-height:1.6; font-weight:400; }
+#l12-landscape-teleports .solo-result .note { color:#bacdda; }
+#l12-landscape-teleports .solo-result .related {
+  border:1px solid #80aeaf6e; background:#16434d88; color:#a3e7de; padding:7px 11px; font-size:14px;
+}
+html:not([data-l12-mobile=true]) .game-page>.tutorial-guidance-restore {
+  position:fixed; top:12px; left:50%; transform:translateX(-50%); color:#f4dda6; border-color:#b79864;
+  background:#142d3e;
+}

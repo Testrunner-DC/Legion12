@@ -115,7 +115,7 @@ function mark() {
 </script>
 
 <template>
-  <section class="versions" role="dialog" aria-modal="true" aria-label="版本对比" @keydown.esc.stop="emit('close')">
+  <section class="versions" data-l12-tool role="dialog" aria-modal="true" aria-label="版本对比" @keydown.esc.stop="emit('close')">
     <header><h2>版本对比</h2><button data-initial-focus @click="emit('close')">关闭</button></header>
     <p>标记仅保留在本次编辑中。切换牌库或离开页面后清除。</p>
     <div class="actions">

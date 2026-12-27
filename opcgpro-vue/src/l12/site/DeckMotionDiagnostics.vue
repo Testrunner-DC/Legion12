@@ -52,7 +52,7 @@ onBeforeUnmount(() => { generation++ })
 </script>
 
 <template>
-  <aside class="deck-motion-diagnostics" aria-label="牌库动效只读诊断">
+  <aside class="deck-motion-diagnostics" data-l12-tool aria-label="牌库动效只读诊断">
     <header><b>牌库动效诊断</b><span>仅本页显示，不上传数据</span></header>
     <p>请复制结果发给我。不含账号、牌库内容或凭据。</p>
     <div><button :disabled="pending" @click="capture">{{ pending ? '读取中…' : '重新读取' }}</button><button :disabled="pending" @click="copyReport">复制诊断结果</button></div>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import './pickerSurfaces.css'
+import './pickerSurfaces.mobile.css'
 import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
 import { platformState } from '@/l12/platform'
 import { encodeDeckCode, downloadDeckImage } from './deckShare'
@@ -16,9 +18,18 @@ const props = withDefaults(defineProps<{
 }>(), { masterId: '', deckName: '', eyebrow: '赛后不可变快照' })
 const emit = defineEmits<{ close: []; notice: [message: string] }>()
 const dialogRoot = ref<HTMLElement | null>(null)
-function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
+const construction = ref<InstanceType<typeof DeckConstructionBrowser> | null>(null)
+function onDialogKeydown(event: KeyboardEvent) {
+  if (construction.value?.overlayOpen || event.defaultPrevented) return
+  handleDialogKeydown(event, dialogRoot.value, () => emit('close'))
+}
 let opener: HTMLElement | null = null
-onMounted(() => { opener = captureDialogOpener(); document.addEventListener('keydown', onDialogKeydown) })
+onMounted(() => {
+  opener = captureDialogOpener()
+  document.addEventListener('keydown', onDialogKeydown)
+  // Avoid summoning a phone keyboard or scrolling to the last row on entry.
+  void nextTick(() => dialogRoot.value?.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }))
+})
 onBeforeUnmount(() => { document.removeEventListener('keydown', onDialogKeydown); void restoreDialogOpener(opener); opener = null })
 const copyBusy = ref(false)
 let snapshotAlive = true
@@ -67,11 +78,11 @@ async function copyToLibrary() {
 <template>
   <Teleport to="body">
     <div class="deck-snapshot-viewer" data-ui-contract="shared-deck-snapshot-viewer" ref="dialogRoot" @click.self="emit('close')">
-      <section class="deck-viewer-modal ui-state-scope" role="dialog" aria-modal="true" :aria-label="title">
+      <section class="deck-viewer-modal ui-state-scope" tabindex="-1" role="dialog" aria-modal="true" :aria-label="title">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
              and the close control joins the action row at the bottom. -->
         <h2 class="visually-hidden">{{ title }}</h2>
-        <DeckConstructionBrowser :entries="entries" :catalog="catalog" :title="title"/>
+        <DeckConstructionBrowser ref="construction" :within-snapshot="true" :entries="entries" :catalog="catalog" :title="title"/>
         <slot />
         <footer class="deck-viewer-actions"><button type="button" aria-label="关闭构筑" @click="emit('close')">关闭</button><button :disabled="!deck" @click="copyCode">复制牌库码</button><button :disabled="!deck" @click="exportImage">导出牌库图</button><button class="primary" :disabled="!deck || copyBusy" @click="copyToLibrary">复制到我的牌库</button><small v-if="!deck">快照缺少主宰，无法生成可复用牌库。</small></footer>
       </section>

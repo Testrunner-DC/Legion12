@@ -23,9 +23,15 @@ function openFrom(event: Event) {
   trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   emit('update:modelValue', true)
 }
-function close() { emit('update:modelValue', false) }
+function close(event?: Event) {
+  if (event?.type === 'keydown') event.stopPropagation()
+  emit('update:modelValue', false)
+}
 const dialogRoot = ref<HTMLElement | null>(null)
-function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, close) }
+function onDialogKeydown(event: KeyboardEvent) {
+  if (!props.modelValue || !dialogRoot.value || event.defaultPrevented) return
+  handleDialogKeydown(event, dialogRoot.value, close)
+}
 onMounted(() => document.addEventListener('keydown', onDialogKeydown))
 onBeforeUnmount(() => document.removeEventListener('keydown', onDialogKeydown))
 function reset() { emit('reset') }

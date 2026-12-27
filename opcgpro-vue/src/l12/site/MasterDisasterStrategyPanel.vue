@@ -51,7 +51,7 @@ async function read() { if (opponent.value) await load() }
 </script>
 
 <template>
-  <section class="disaster-strategy" aria-label="主宰天灾对阵策略">
+  <section class="disaster-strategy" data-l12-tool aria-label="主宰天灾对阵策略">
     <header><div><h3>天灾禁选 · 对阵策略</h3><p>我方 <AnalyticsCard :id="String(scope.masterId || '')" :name="name(scope.masterId)"/>：面对谁，先手或后手，如何准备？历史观察不是必胜推荐。</p></div><button :disabled="pending || !opponent" @click="read">{{ pending ? '读取中…' : report ? '刷新策略观察' : '分析此对阵' }}</button></header>
     <div class="strategy-controls">
       <CardChoiceField v-model="opponent" label="面对的主宰" hint="策略对方主宰" placeholder="请选择对方主宰" :cards="masters" @change="read()"/>

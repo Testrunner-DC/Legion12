@@ -1,5 +1,18 @@
 # Legion12 Bug 修复记录
 
+## UI-01–112　全量交互与身份隔离复查
+
+- 01、18、99、100、102、103。弹窗可见时，底层仍能响应 Tab、Enter 或 Esc。排位与派系、称号、构筑快照、编辑器和选卡沿用弹窗焦点管理。大厅规则内再次打开卡牌时沿用选卡器详情层级，逐层退出、回焦到原卡。检查冷加载、点击空白、反向 Tab、长内容滚动和关闭后第一键。回归见 test-picker-detail-overlay.mjs、test-article-content-embeds.mjs、test-a3-deck-snapshot-template-contract.mjs 和 expert-interaction-1228/0104/hub-final.json。
+- 05、42–46。已打开大图的牌变暗或离区后可能继续显示旧卡。检查当前接收者可见的所有实体区域，找不到或已不可见时撤下旧卡面，保留合成摘要。test-battlefield-target-presentation.mjs 与 expert-broadcast-1228 的真实组件切换覆盖。宽屏缩略图让短文可以完整显示，verify-mulligan-scroll.mjs 使用对应区域的长文与独立墓地实例，先验证末行存在及真实溢出，再验证滚动。保留原调度、全屏排序及决策按钮命中检查。横屏多个最小化窗口和排位计时警示争用高度，改为记录与恢复共用三列，缩短横屏文案并保留完整辅助说明。检查超时、断线、重连耗尽下未自动滚动时的九点命中、恢复与主操作。
+- 23、81、82、101–105。身份、令牌、认证状态、稿件或请求代次变化时清空旧表单、详情与预览，撤销旧确认。旧请求不得覆盖新数据、注销新账号或释放后续操作锁。通过 test-ranked-integrity-ui.mjs 乱序申诉、双账号操作锁及 expert-controls-1228 真实组件的身份往返、同账号换令牌、旧读写延迟及降权检查。仅使用离线合成数据，无真实管理操作。
+- 87。入场动画期间首帧透明的目标未被继续观察，第二幕会提示手牌不可见。首次无可见目标时保留候选观察，动画完成重新定位。复核普通及减少动画、冷启动和横竖屏切换，见 expert-controls-1228/recheck2/85-timing.json 与后续复测。
+- 上述证据目录在 D:/GPT/Legion12/artifacts/。不变更服务端可见规则、权限、时钟处理或胜负判定。前端变更可随对应提交回退。
+
+## UI-100　只读构筑快照点牌看不到详情
+
+- DeckSnapshotViewer 层级 5000，DeckConstructionBrowser 原来在其后打开默认 4500 的 CatalogCardDetails，点卡后关闭键被底层遮住。在原样的 15 种窗口复现。沿用已有 withinPicker 模式的层级、滚动区、Tab、Esc 与回焦，限定于快照。核对全部 DeckConstructionBrowser 调用，公开牌库仍用 externalDetails，选卡器和异画管理保留原路径，普通详情不整体提层。
+- 以真实组件点最后一张卡，检查关闭按钮多个命中位置、短屏滚动、点击或 Esc 关闭后返回原卡及快照操作。证据见 UI-81–112 的 snapshot-check.json。
+
 ## UI-76–80｜后台审计详情重复、列表密度与操作状态辨识
 
 - AdminAuditPage.vue 未映射动作的标题回退到原始分类与动作名，固定副行重复显示同一内容。共用 rawAction，仅两者完全相同时省略副行。check-admin-lists-drawers.mjs 覆盖已映射的授予完全导播及未映射动作，确认原始编号仍可查。保持 900 高度首屏至少 10 条的既有门槛。

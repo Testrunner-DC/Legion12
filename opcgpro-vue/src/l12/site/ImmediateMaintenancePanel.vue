@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { adminApi, getEffectiveOperationsPolicy, hasPermission, type OperationsConfigView } from '@/l12/platform'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { authState, platformState, adminApi, getEffectiveOperationsPolicy, hasPermission, type OperationsConfigView } from '@/l12/platform'
 import { l12State } from '@/l12/net'
 import AdminRiskActionDialog from './AdminRiskActionDialog.vue'
 import { useAdminRiskAction } from './useAdminRiskAction'
@@ -34,23 +34,31 @@ const validHours = computed(() => Number.isInteger(hours.value) && hours.value >
 const canWrite = computed(() => hasPermission('admin.operations.write'))
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction()
 
+let session = 0
 async function refresh() {
   if (busy.value) return
+  const owner = session
   busy.value = true
   gate.value = undefined
   notice.value = ''
   try {
-    current.value = await adminApi.operationsConfig()
+    const config = await adminApi.operationsConfig()
+    if (session !== owner) return
+    current.value = config
     if (current.value.immediateMaintenance) hours.value = current.value.immediateMaintenance.expectedDurationHours
-    acceptPolicy(await getEffectiveOperationsPolicy())
+    const policy = await getEffectiveOperationsPolicy()
+    if (session !== owner) return
+    acceptPolicy(policy)
     failed.value = false
   } catch (error) {
+    if (session !== owner) return
     failed.value = true
     notice.value = error instanceof Error ? error.message : '维护状态读取失败，请重试'
-  } finally { busy.value = false }
+  } finally { if (session === owner) busy.value = false }
 }
 async function performMaintenanceChange(begin: boolean) {
   if (busy.value || !current.value || !supported.value || !canWrite.value || (begin && !validHours.value)) return
+  const owner = session
   busy.value = true
   notice.value = ''
   failed.value = false
@@ -58,6 +66,7 @@ async function performMaintenanceChange(begin: boolean) {
     const result = begin
       ? await adminApi.beginImmediateMaintenance(hours.value, '管理员开启即时维护，允许进行中对局完成', current.value.version)
       : await adminApi.endImmediateMaintenance('管理员结束即时维护', current.value.version)
+    if (session !== owner) return
     current.value = result.current
     gate.value = undefined
     notice.value = begin
@@ -66,16 +75,18 @@ async function performMaintenanceChange(begin: boolean) {
     // Failed read-back must not misreport a successfully applied command.
     try {
       const policy = await getEffectiveOperationsPolicy()
+      if (session !== owner) return
       acceptPolicy(policy)
       if (policy.version >= (l12State.operationsPolicy?.version ?? 0)) l12State.operationsPolicy = policy
       if (!begin && policy.maintenance.entryBlocked) notice.value += '预约维护仍在生效，新对局暂未开放。'
       else if (!begin) notice.value += '新对局已恢复开放。'
-    } catch { notice.value += '实时策略读取暂不可用，请刷新确认入口状态。' }
+    } catch { if (session === owner) notice.value += '实时策略读取暂不可用，请刷新确认入口状态。' }
   } catch (error) {
+    if (session !== owner) return
     failed.value = true
     notice.value = `${error instanceof Error ? error.message : '维护操作失败'}；请刷新状态后再操作。`
     throw error
-  } finally { busy.value = false }
+  } finally { if (session === owner) busy.value = false }
 }
 function changeMaintenance(begin: boolean) {
   if (busy.value || !current.value || !supported.value || !canWrite.value || (begin && !validHours.value)) return
@@ -88,6 +99,21 @@ function changeMaintenance(begin: boolean) {
     run: () => performMaintenanceChange(begin),
   })
 }
+watch([() => authState.verified, () => platformState.account?.id, () => platformState.token,
+  () => platformState.account?.permissionVersion, () => platformState.account?.role,
+  () => platformState.account?.permissions?.join()], () => {
+  const owner = ++session
+  current.value = null
+  gate.value = undefined
+  busy.value = failed.value = false
+  notice.value = checkedAt.value = ''
+  hours.value = 2
+  // Wait for synchronous credential and permission changes to settle.
+  queueMicrotask(() => {
+    if (owner === session && authState.verified && hasPermission('admin.operations.read')) void refresh()
+  })
+}, { flush: 'sync' })
+onBeforeUnmount(() => { session++ })
 onMounted(refresh)
 </script>
 

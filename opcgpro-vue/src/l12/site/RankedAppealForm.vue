@@ -37,3 +37,4 @@ async function submit() {
 <style scoped>
 .ranked-appeal-form{display:grid;gap:10px;margin-top:12px;color:#dce4e4}.ranked-appeal-form label{display:grid;gap:8px}.ranked-appeal-form textarea{box-sizing:border-box;width:100%;resize:vertical;max-height:240px;min-height:90px;padding:10px;border:1px solid #526571;background:#0b141c;color:#edf2ef;font:inherit}.ranked-appeal-form small{color:#a2b2bd;line-height:1.5}.ranked-appeal-form p{white-space:pre-wrap;overflow-wrap:anywhere}.ranked-appeal-form button{justify-self:end;min-height:40px;padding:8px 18px;border:1px solid #d8bd6a;background:#332b16;color:#f4e8b9;font:inherit}.ranked-appeal-form button:disabled{opacity:.55}
 </style>
+<style src="./rankedAppeals.css"></style>

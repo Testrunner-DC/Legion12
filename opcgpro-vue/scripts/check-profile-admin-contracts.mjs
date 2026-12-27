@@ -73,7 +73,10 @@ const checks = [
   [sectionScroll.includes("querySelector<HTMLElement>('.site-content')") && sectionScroll.includes('onBeforeRouteUpdate(save)') && sectionScroll.includes('ResizeObserver') && sectionScroll.includes('onBeforeRouteLeave(save)'), '分区回退必须恢复真正站点滚动容器并等待延迟内容'],
   [adminAccounts.includes('<AdminRiskActionDialog') && adminAccounts.includes('useAdminRiskAction()') && adminAccounts.includes('adminApi.revokeSessions(account.id)') && adminReleases.includes('<AdminRiskActionDialog') && riskAction.includes('if (!action || riskBusy.value) return') && riskAction.includes('riskError.value = riskFailure(error)') && riskDialog.includes('showModal()') && riskDialog.includes('trapFocus') && riskDialog.includes('trigger.focus()') && riskDialog.includes('@cancel="cancel"'), '后台风险操作必须共用确认框、锁定重复提交并支持焦点/Esc/失败复核'],
 
-  [profile.includes("watch(() => platformState.account?.id, () => { resetProfileAccountData(); void loadAccountData() }")
+  [profile.includes("watch([() => platformState.account?.id, () => platformState.token, () => authState.verified], () => {")
+    && /resetProfileAccountData\(\)\s+if \(authState\.verified && platformState\.account\) void loadAccountData\(\)\s+\}, \{ immediate: true, flush: 'sync' \}\)/.test(profile)
+    && profile.includes("Object.assign(renameForm, { username: '', currentPassword: '', reason: '' })")
+    && profile.includes('accountFormKey.value = ++accountGeneration') && profile.includes(':key="accountFormKey"')
     && profile.includes('await loadRenameStatus()') && profile.includes('renameStatus.value = null'),
   '改名状态必须随登录账号切换刷新，并在退出时清空'],
   [platform.includes("statistics: (range: PlayerStatisticsRange = 'season')")

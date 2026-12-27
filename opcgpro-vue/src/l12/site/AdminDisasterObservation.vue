@@ -47,7 +47,7 @@ const result = (row: Row) => row.selections >= threshold.value && typeof row.sel
 </script>
 
 <template>
-  <section class="observation" aria-label="天灾候选机会">
+  <section class="observation" data-l12-tool aria-label="天灾候选机会">
     <h3>天灾候选与选择</h3>
     <p v-if="!data || (data.selectedMasterId || '') !== masterId" role="status">当前范围没有返回匹配的天灾记录，无法判断候选机会。</p>
     <template v-else>

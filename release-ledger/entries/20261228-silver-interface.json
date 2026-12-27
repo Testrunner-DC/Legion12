@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "id": "20261228-silver-interface",
+  "date": "2026-12-28",
+  "audience": "players",
+  "title": "对战、牌库与教学界面优化",
+  "changes": [
+    {
+      "category": "tournaments",
+      "text": "赛事转播统一了双方席位、手牌展示、单卡特写和赛果的配色。导播台区分了预览、播出和应急操作。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/DirectorConsole.css",
+        "opcgpro-vue/src/l12/game/DirectorRoundReport.vue",
+        "opcgpro-vue/src/l12/game/DirectorStage.vue",
+        "opcgpro-vue/src/l12/game/DirectorStudioSurfaces.css",
+        "opcgpro-vue/src/l12/game/DirectorSurfaces.css"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "教学指引可收起后再展开，挑战结束时能看清成绩和重试入口。退出教学会保留已完成进度，并暂停本机大厅的继续提醒，主动继续后恢复。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/BattleResumeActions.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue",
+        "opcgpro-vue/src/l12/tutorial/guidanceSurfaces.css",
+        "opcgpro-vue/src/l12/tutorial/guidanceSurfaces.mobile.css",
+        "opcgpro-vue/src/l12/tutorial/tutorialProgress.ts"
+      ]
+    },
+    {
+      "category": "ranking",
+      "text": "在个人页可以对照排位处理记录填写申诉、查看进度和回复。读取失败时会提示重试，不会把失败显示成没有记录。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/RankedAppealForm.vue",
+        "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
+        "opcgpro-vue/src/l12/site/RankedPenaltyHistory.vue",
+        "opcgpro-vue/src/l12/site/rankedAppeals.css",
+        "opcgpro-vue/src/l12/site/rankedHistory.css",
+        "opcgpro-vue/src/l12/site/rankedHistory.mobile.css"
+      ]
+    },
+    {
+      "category": "decks",
+      "text": "牌库封面能显示更长的名称，宽屏每行随空间显示更多牌库。优化了起手试算、版本对比和公开攻略编辑。在构筑快照中点牌可查看详情，关闭后返回原卡。",
+      "paths": [
+        "opcgpro-vue/src/l12/CatalogCardDetails.vue",
+        "opcgpro-vue/src/l12/DeckLab.vue",
+        "opcgpro-vue/src/l12/DeckVersionCompare.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue",
+        "opcgpro-vue/src/l12/collection.css",
+        "opcgpro-vue/src/l12/site/DeckConstructionBrowser.vue",
+        "opcgpro-vue/src/l12/site/DeckDeleteDialog.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/site/DeckSnapshotViewer.vue",
+        "opcgpro-vue/src/l12/site/MobileFilterSheet.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckContentEditor.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckDetailPage.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckDisasterStatistics.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckPicker.vue",
+        "opcgpro-vue/src/l12/site/pickerSurfaces.css",
+        "opcgpro-vue/src/l12/site/pickerSurfaces.mobile.css",
+        "opcgpro-vue/src/l12/site/toolSurfaces.css",
+        "opcgpro-vue/src/l12/site/toolSurfaces.mobile.css"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "沙盒中长牌库名和多人席位的操作区更易区分，矮屏可滚动查看控制项。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GmPanel.vue",
+        "opcgpro-vue/src/l12/game/gmSurfaces.css",
+        "opcgpro-vue/src/l12/game/gmSurfaces.mobile.css",
+        "opcgpro-vue/src/l12/site/SandboxPage.mobile.css",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "opcgpro-vue/src/l12/site/sandboxSurfaces.css"
+      ]
+    },
+    {
+      "category": "replays",
+      "text": "优化了回放书签和复盘信息的层次，窄屏下更容易查看操作与数据。",
+      "paths": [
+        "opcgpro-vue/src/l12/replayEntry.css",
+        "opcgpro-vue/src/l12/replayEntry.mobile.css"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "宽屏卡牌详情优先展示效果，点缩略图可查看大图。安格斯的两张试炼可以分别点选，调度时可滚动查看详情。主宰落位后再显示场上卡图。多人对局与短屏下优化了操作按钮、称号和士气叠放。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ActiveAbilityPanel.vue",
+        "opcgpro-vue/src/l12/game/BattleSessionDialog.vue",
+        "opcgpro-vue/src/l12/game/BattleUtilityDock.vue",
+        "opcgpro-vue/src/l12/game/BattleWindowActions.vue",
+        "opcgpro-vue/src/l12/game/CardStateTransitionLayer.vue",
+        "opcgpro-vue/src/l12/game/CombatMotionPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/GameBoard.hand.css",
+        "opcgpro-vue/src/l12/game/GraveyardOverlay.vue",
+        "opcgpro-vue/src/l12/game/InspectorArtDialog.vue",
+        "opcgpro-vue/src/l12/game/LibraryOrder.vue",
+        "opcgpro-vue/src/l12/game/LibrarySearch.vue",
+        "opcgpro-vue/src/l12/game/MasterOverlay.vue",
+        "opcgpro-vue/src/l12/game/NoTargetDock.vue",
+        "opcgpro-vue/src/l12/game/OpeningFaceoff.vue",
+        "opcgpro-vue/src/l12/game/OperationDeadlineNotice.vue",
+        "opcgpro-vue/src/l12/game/VariantBoardBar.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/game/authoritativeCardVisualSnapshot.ts",
+        "opcgpro-vue/src/l12/game/battleSurfaces.css",
+        "opcgpro-vue/src/l12/game/battlefieldTargetPresentation.ts",
+        "opcgpro-vue/src/l12/game/mobileBattleDock.ts",
+        "opcgpro-vue/src/l12/game/useMobileBattleReturn.ts"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "切换账号时会清空账号表单。排位规则窗口内可用键盘切换按钮或退出。统一了大厅、阅读页、通知与公共弹窗的底纹和文字颜色，调整了小屏下按钮的排列与间距。",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/site/AccountRecoveryPage.vue",
+        "opcgpro-vue/src/l12/site/NewsPage.vue",
+        "opcgpro-vue/src/l12/site/RankedMasterTitleRulesModal.vue",
+        "opcgpro-vue/src/l12/site/RulesCardSummary.vue",
+        "opcgpro-vue/src/l12/site/SiteFeedback.vue",
+        "opcgpro-vue/src/l12/site/SiteShell.vue",
+        "opcgpro-vue/src/l12/site/SocialPopover.vue",
+        "opcgpro-vue/src/l12/site/readingSurface.css",
+        "opcgpro-vue/src/l12/site/recoverySurfaces.css",
+        "opcgpro-vue/src/l12/site/recoverySurfaces.mobile.css",
+        "opcgpro-vue/src/l12/site/sharedSurfaces.css",
+        "opcgpro-vue/src/l12/site/sharedSurfaces.mobile.css",
+        "opcgpro-vue/src/l12/site/siteNotifications.css",
+        "opcgpro-vue/src/l12/site/toolSurface.css",
+        "opcgpro-vue/src/l12/site/vaultSurfaces.css",
+        "opcgpro-vue/src/main.ts",
+        "opcgpro-vue/src/style.css"
+      ]
+    }
+  ]
+}

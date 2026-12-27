@@ -163,7 +163,7 @@ onBeforeUnmount(()=>{ ticket++;pending?.abort() })
 </script>
 
 <template>
-  <section class="research">
+  <section class="research" data-l12-tool>
     <p v-if="error" role="alert">{{ error }} <button @click="load(retryPage)">重试观察</button></p>
     <p v-if="busy" role="status">正在读取服务器摘要…</p>
     <template v-if="study && tempo">

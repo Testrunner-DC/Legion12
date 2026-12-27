@@ -1,0 +1,17 @@
+@container (max-width:830px) {
+  #app .penalty-history-shell .penalty-history .history-scroll {
+    grid-template-columns:minmax(0,1fr); max-height:none; overflow:visible; overscroll-behavior:auto;
+  }
+  #app .penalty-history article>button { min-width:120px; }
+}
+@container (max-width:525px) {
+  #app .penalty-history header button { min-width:63px; padding:8px; }
+  #app .penalty-history article { padding:12px; gap:7px; }
+  #app .penalty-history article h3 small { width:100%; }
+  #app .penalty-history article>button,#app .penalty-history .ranked-appeal-form button,#app .penalty-history>button {
+    width:100%;
+  }
+}
+@media (max-height:660px) {
+  #app .penalty-history-shell .penalty-history .history-scroll { max-height:none; overflow:visible; }
+}

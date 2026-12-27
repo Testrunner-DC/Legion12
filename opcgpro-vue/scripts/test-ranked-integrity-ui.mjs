@@ -9,12 +9,19 @@ const out = process.env.L12_WORKBENCH_EVIDENCE || process.env.L12_QA_OUT
 assert.ok(out && process.env.L12_VITE_CACHE_DIR, 'Use governed QA and Vite directories')
 fs.mkdirSync(out, { recursive: true })
 const entry = `
-import {createApp,h} from 'vue';import {createRouter,createMemoryHistory} from 'vue-router';
+import {createApp,h,effectScope} from 'vue';window.testScope=effectScope;import {createRouter,createMemoryHistory} from 'vue-router';
 import Admin from '/src/l12/site/AdminRankedIntegrityPanel.vue';import Notice from '/src/l12/site/RankedIntegrityNotice.vue';import History from '/src/l12/site/RankedPenaltyHistory.vue';
 import {platformState,authState} from '/src/l12/platform.ts';import {l12State} from '/src/l12/net.ts';import '/src/style.css';
 platformState.account={id:'qa-owner',username:'对方测试长昵称十二军团',role:'admin',permissions:['admin.audit.read','admin.match-governance.write']};platformState.token='fixture-only';authState.verified=true;
 l12State.endpoint=location.origin.replace('http','ws')+'/ws';window.qaAccount=(id)=>platformState.account={id,username:id,role:'player',permissions:[]};
 const mode=new URLSearchParams(location.search).get('mode');const router=createRouter({history:createMemoryHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});
+if (mode === 'historyCases') {
+  const { integrityApi } = await import('/src/l12/rankedIntegrity.ts')
+  const reads = window.historyReads = []
+  for (const method of ['notifications', 'appeals']) {
+    integrityApi[method] = () => new Promise((resolve, reject) => reads.push({ method, resolve, reject }))
+  }
+}
 if (mode === 'readCases') {
   const { integrityApi } = await import('/src/l12/rankedIntegrity.ts')
   const reads = []
@@ -43,7 +50,7 @@ if (mode === 'readCases') {
     reconnect() { start(); this.sync() },
   }
 }
-createApp({render:()=>h(mode==='admin'?Admin:mode==='history'?History:Notice)}).use(router).mount('#app');`
+createApp({render:()=>h(mode==='admin'?Admin:['history', 'historyCases'].includes(mode)?History:Notice)}).use(router).mount('#app');`
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'integrity-test-fixture', resolveId(id) { if (id === '/__integrity__.js') return id }, load(id) { if (id === '/__integrity__.js') return entry }, configureServer(s) { s.middlewares.use((req, res, next) => { if (req.url?.startsWith('/__integrity__?')) { res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/__integrity__.js"></script>'); return } next() }) } }] })
 const effect = { accountId: 'qa-owner', username: '对方测试长昵称十二军团', scoreDelta: -240, restrictionUntil: '2026-09-24T02:00:00+08:00', rewardOutcome: '撤销已确认违规对局的收益' }
 const decision = { decisionId: 'decision-fixture', disposition: 'confirmed', effectiveDisposition: 'confirmed', matchIds: ['match-fixture'], reason: '经核查存在反复极短投降并向固定账号输送收益。', evidence: '合成测试证据，不是真实玩家', actorName: '测试管理员', createdAt: '2026-09-10T02:00:00+08:00', accountEffects: [effect] }
@@ -141,5 +148,86 @@ try {
   await page.getByRole('button', { name: '我知道了' }).click(); await page.locator('.integrity-notice').waitFor({ state: 'detached' })
   await page.goto(base + 'history'); await page.getByText('已进入复核，正在核对记录。', { exact: false }).waitFor(); assert.equal(await page.locator('.penalty-history .history-scroll').first().locator('article').count(), 1, 'ack must retain history')
   await page.screenshot({ path: path.join(out, 'history-390.png'), fullPage: true })
+  // Both reads support retry. Stale callbacks cannot finish the next account's pending read.
+  await page.goto(base + 'historyCases')
+  const history = page.locator('.penalty-history')
+  const retry = history.getByRole('button', { name: '刷新' })
+  async function answer(index, method, items = null) {
+    await page.waitForFunction(i => window.historyReads?.length > i, index)
+    const requested = await page.evaluate(async ({ index, items }) => {
+      const read = window.historyReads[index]
+      if (items) read.resolve({ items })
+      else read.reject(new Error('读取失败'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      return read.method
+    }, { index, items })
+    assert.equal(requested, method)
+  }
+  await answer(0, 'notifications')
+  await history.getByRole('alert').waitFor()
+  assert.doesNotMatch(await history.innerText(), /暂无|我的申诉/)
+  await retry.click()
+  await answer(1, 'notifications', [notification])
+  await answer(2, 'appeals')
+  await history.getByRole('alert').waitFor()
+  assert.equal(await history.locator('article').count(), 1)
+  assert.doesNotMatch(await history.innerText(), /暂无|我的申诉/)
+  await retry.click()
+  await page.waitForFunction(() => window.historyReads.length === 4)
+  await page.evaluate(() => window.qaAccount('qa-next'))
+  await page.waitForFunction(() => window.historyReads.length === 5)
+  await answer(3, 'notifications', [notification])
+  assert.equal(await retry.isDisabled(), true)
+  assert.equal(await history.locator('article').count(), 0)
+  await answer(4, 'notifications', [])
+  await answer(5, 'appeals', [])
+  assert.match(await history.innerText(), /暂无处置记录/)
+  assert.match(await history.innerText(), /暂无申诉/)
+  assert.equal(await retry.isEnabled(), true)
+  assert.equal(await history.getByRole('alert').count(), 0)
+  await retry.click()
+  await answer(6, 'notifications', [notification])
+  await answer(7, 'appeals')
+  assert.doesNotMatch(await history.innerText(), /暂无|我的申诉/)
+  assert.equal(await history.locator('article').count(), 1)
+  await retry.click()
+  await answer(8, 'notifications', [notification])
+  await page.waitForFunction(() => window.historyReads.length === 10)
+  await page.evaluate(() => window.dispatchEvent(new Event('l12-integrity-changed')))
+  await answer(10, 'notifications', [notification])
+  await answer(11, 'appeals', [{id:'latest', status:'open', createdAt:notification.decidedAt, statement:'更新后申诉'}])
+  await answer(9, 'appeals', [])
+  assert.match(await history.innerText(), /更新后申诉/)
+  assert.doesNotMatch(await history.innerText(), /暂无申诉/)
+  // A delayed command must neither hold the next user's lock nor unlock their newer command.
+  const lockStates = await page.evaluate(async () => {
+    const { useAdminRiskAction } = await import('/src/l12/site/useAdminRiskAction.ts')
+    const scope = window.testScope()
+    const controls = scope.run(() => useAdminRiskAction())
+    const pending = []
+    const confirm = () => {
+      controls.requestRiskAction({
+        title: '测试', impact: '仅测试', review: { id: 'fixture' }, allowed: () => true,
+        inputs: () => [], run: () => new Promise(resolve => pending.push(resolve)),
+      })
+      return controls.confirmRiskAction()
+    }
+    try {
+      const first = confirm()
+      const states = [controls.riskBusy.value]
+      window.qaAccount('second')
+      states.push(controls.riskBusy.value)
+      const second = confirm()
+      states.push(controls.riskBusy.value)
+      pending[0]()
+      await first
+      states.push(controls.riskBusy.value)
+      pending[1]()
+      await second
+      states.push(controls.riskBusy.value)
+      return states
+    } finally { scope.stop() }
+  })
+  assert.deepEqual(lockStates, [true, false, true, true, false])
   assert.deepEqual(errors, []); console.log('Ranked integrity UI passed: admin 14-day preview/confirm, long-name containment, notice retry/ack, private history and appeal submission/reply.')
 } finally { await browser?.close(); await server.close() }

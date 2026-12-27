@@ -479,7 +479,8 @@ function updateGeometry() {
   const visible = roots.filter(element => visibleElement(element, viewport))
   const targets = anchor.multiple ? visible : visible.slice(0, 1)
   if (!targets.length) {
-    observeGeometry([])
+    // Hand cards can be mounted at opacity zero until their deal animation ends.
+    observeGeometry(roots)
     anchorUnavailable.value = anchor.unavailable
     return
   }
@@ -522,7 +523,7 @@ function queueRefresh() {
 // recommendation after that motion, including a parent sheet's transform.
 function onAnchorSettled(event: Event) {
   const target = event.target
-  if (coaching.value && target instanceof Element && observedElements.some(element => target.contains(element))) queueRefresh()
+  if (target instanceof Element && observedElements.some(element => target.contains(element))) queueRefresh()
 }
 
 function onMutation(records: MutationRecord[]) {
@@ -833,3 +834,5 @@ onBeforeUnmount(() => {
   pointer-events:auto
 }
 </style>
+<style src="./guidanceSurfaces.css"></style>
+<style src="./guidanceSurfaces.mobile.css"></style>

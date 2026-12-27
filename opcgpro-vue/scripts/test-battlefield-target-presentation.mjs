@@ -13,6 +13,27 @@ const targetPresentation = await import(`data:text/javascript;base64,${Buffer.fr
 const hidden = { instanceId: 'covered-counter', cardId: 'S01-test', name: '不应泄露的反击战术', hidden: true }
 const firstGuard = { instanceId: 'guard-front', cardId: 'guard', name: '陵墓守卫', hidden: false }
 const secondGuard = { instanceId: 'guard-back', cardId: 'guard', name: '陵墓守卫', hidden: false }
+for (const zone of ['trials', 'hand', 'relic', 'extraRelics', 'graveyard', 'resolving', 'libraryTop', 'attachedCards', 'godPower', 'canopicProgress', 'canopicTrack']) {
+  const inspect = targetPresentation.createInspectorResolver()
+  const source = { ...firstGuard, instanceId: 'inspection-' + zone }
+  const owner = card => {
+    const player = { field: [[]] }
+    if (zone === 'attachedCards') player.field[0].push({ ...secondGuard, attachedCards: [card] })
+    else if (['trials', 'godPower', 'canopicProgress', 'canopicTrack'].includes(zone)) player.specialZones = { [zone]: [null, card] }
+    else player[zone] = ['libraryTop', 'relic'].includes(zone) ? card : [card]
+    return player
+  }
+  const players = card => [{ field: [[]] }, owner(card)]
+  assert.equal(inspect(players(source), source), source)
+  for (const conceal of [{ hidden: true, identityKnown: false }, { cardId: 'hidden-trial' }, { cardId: 'hidden-card' }]) {
+    assert.equal(inspect(players({ ...source, ...conceal }), source), null, zone + ' concealed')
+  }
+  assert.equal(inspect(players(null), source), null, zone + ' removed')
+  const visible = { ...source, hidden: true, identityKnown: true }
+  assert.equal(inspect(players(visible), source), visible)
+  assert.equal(inspect([], firstGuard), firstGuard, 'standalone public summary')
+}
+
 const game = {
   players: [
     { playerIndex: 0, field: [[null, firstGuard, null], [null, null, secondGuard]] },

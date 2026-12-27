@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './DirectorSurfaces.css'
 import { directorPulse } from './directorPulse'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GameState } from '../types'

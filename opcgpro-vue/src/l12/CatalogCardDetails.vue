@@ -16,7 +16,15 @@ function tabWithinPicker(event: KeyboardEvent) {
   else closeButton.value?.focus({ preventScroll: true })
 }
 let returnFocus: HTMLElement | null = null
-function keydown(event: KeyboardEvent) { if (event.key === 'Escape') { event.stopPropagation(); emit('close') } }
+function keydown(event: KeyboardEvent) {
+  // Clicking a non-focusable part of the dialog can return focus to body.
+  if (event.key === 'Tab' && props.withinPicker && !event.defaultPrevented) tabWithinPicker(event)
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    emit('close')
+  }
+}
 onMounted(() => {
   if (props.withinPicker) {
     returnFocus = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)

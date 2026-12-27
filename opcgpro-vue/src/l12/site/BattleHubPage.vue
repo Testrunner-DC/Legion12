@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import BattleResumeActions from './BattleResumeActions.vue'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { computed, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
+import { handleDialogKeydown } from './bugFeedbackEntry'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { cancelMatchmaking, connect, createRoom, joinMatchmaking, joinRoom, l12State, leaveRoom, moveVariantSeat, selectCustomDeck, setReady, spectateRoom, updateRoomOptions, type RoomOptions } from '@/l12/net'
 import { deckCountSummary, ensureOfficialPrebuiltDecks, L12_DECK_SELECTION_SCOPES, loadDeckCatalog, loadPrivateDeckBody,
@@ -10,6 +11,8 @@ import { deckCountSummary, ensureOfficialPrebuiltDecks, L12_DECK_SELECTION_SCOPE
 import DeckCover from '@/l12/DeckCover.vue'
 import SavedDeckSelector from '@/l12/SavedDeckSelector.vue'
 import RulesCardSummary from './RulesCardSummary.vue'
+import './pickerSurfaces.css'
+import './pickerSurfaces.mobile.css'
 import { getEffectiveOperationsPolicy, normalizeRankedConfig, platformState, rankedApi, type EffectiveOperationsPolicy, type RankedBroadcast, type RankedOverview } from '@/l12/platform'
 import RankedBroadcastTicker from './RankedBroadcastTicker.vue'
 import { rankedBroadcastPlayback } from './rankedBroadcastPlayback'
@@ -144,13 +147,28 @@ const rankedRulesOpen = ref(false)
 
 const changingFaction = ref(false)
 const pendingFaction = ref<'order' | 'chaos' | 'fate' | null>(null)
+function rankedDialogKey(event: KeyboardEvent) {
+  // Card details are teleported out of this dialog and handle their own keys.
+  if (event.defaultPrevented || event.isComposing) return
+  handleDialogKeydown(event, event.currentTarget as HTMLElement, () => {
+    if (pendingFaction.value) {
+      if (!factionSaving.value) pendingFaction.value = null
+    } else rankedRulesOpen.value = false
+  })
+}
+const rulesDialog = ref<HTMLElement | null>(null)
+const factionDialog = ref<HTMLElement | null>(null)
 // Focus returns to whatever opened the dialog once it closes.
 let dialogOpener: HTMLElement | null = null
 watch([rankedRulesOpen, () => Boolean(pendingFaction.value)], (open, wasOpen) => {
   if (typeof document === 'undefined') return
   const anyOpen = Array.isArray(open) ? open.some(Boolean) : Boolean(open)
   const anyWas = Array.isArray(wasOpen) ? wasOpen.some(Boolean) : Boolean(wasOpen)
-  if (anyOpen && !anyWas) { dialogOpener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null); return }
+  if (anyOpen) {
+    if (!anyWas) dialogOpener = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null
+    void nextTick(() => (factionDialog.value ?? rulesDialog.value)?.querySelector('button')?.focus({ preventScroll: true }))
+    return
+  }
   if (!anyOpen && anyWas && dialogOpener) {
     const opener = dialogOpener
     dialogOpener = null
@@ -1021,14 +1039,14 @@ async function copyRoomCode() {
       :action-error="deckSelectorError" @cancel="cancelDeckSelection" @confirm="confirmDeckSelection"/>
     <Teleport :to="props.overlayTarget || 'body'">
       <div v-if="pendingFaction" class="ranked-rules-backdrop" @click.self="!factionSaving && (pendingFaction = null)">
-        <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-labelledby="faction-confirm-title" @keydown.esc="!factionSaving && (pendingFaction = null)">
+        <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-labelledby="faction-confirm-title" ref="factionDialog" tabindex="-1" @keydown="rankedDialogKey">
           <header><h2 id="faction-confirm-title">确认改为{{ pendingFactionName }}？</h2></header>
           <div class="ranked-rules-scroll"><p class="faction-reset-warning">七曜值将清零，定级进度和本赛季战绩将重新开始。此操作不会因返回页面而撤销。</p><p>取消将保留当前派系及全部现有进度。</p></div>
           <footer><button autofocus :disabled="factionSaving" @click="pendingFaction = null">取消，保留当前派系</button><button :disabled="factionSaving" @click="submitFaction(pendingFaction!)">{{ factionSaving ? '正在更改…' : '确认清零并更改' }}</button></footer>
         </section>
       </div>
       <div v-if="rankedRulesOpen" class="ranked-rules-backdrop" @click.self="rankedRulesOpen = false">
-        <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-label="排位规则">
+        <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-label="排位规则" ref="rulesDialog" tabindex="-1" @keydown="rankedDialogKey">
           <header><div><small>RANKED RULES</small><h2>排位规则</h2><p>{{ operationsPolicy?.season.name || '当前赛季' }}</p></div><button type="button" aria-label="关闭" @click="rankedRulesOpen = false">×</button></header>
           <div class="ranked-rules-scroll">
             <article><h3>七曜值</h3><p>完成 {{ ranked?.config.placementMatches || 5 }} 场定级赛后进入段位。胜负结算只显示自己的七曜值与段位变化；连胜、对手强度、段位保护与分差修正均由服务器权威计算。</p></article>
@@ -1036,7 +1054,7 @@ async function copyRoomCode() {
             <article v-if="ranked"><h3>排位用时</h3><p>每位玩家总操作时间 {{ formatRankedDuration(ranked.config.timeControl.totalTimeSeconds) }}，单次操作 {{ formatRankedDuration(ranked.config.timeControl.operationTimeSeconds) }}，断线重连宽限 {{ formatRankedDuration(ranked.config.timeControl.reconnectGraceSeconds) }}。天灾禁选／选择每一步 {{ formatRankedDuration(ranked.config.timeControl.disasterDecisionSeconds) }}，超时由服务器从合法候选中自动选择；手牌调度 {{ formatRankedDuration(ranked.config.timeControl.mulliganDecisionSeconds) }}，超时保留原手牌。</p></article>
             <article><h3>段位与派系称号</h3><div v-for="faction in ranked?.config.factions || []" :key="faction.id" class="rules-faction"><b>{{ faction.name }}</b><span>{{ faction.tiers.map(tier => `${tier.name}（${tier.minimum.toLocaleString()}）`).join(' → ') }}</span><small>仅最高段位可获得：第1名「{{ faction.firstTitle }}」；第2至5名「{{ faction.topFiveTitle }}」。</small></div></article>
             <article><h3>最强主宰规则</h3><p>每位主宰在赛季结算时按排位成绩确定最强玩家并授予对应专属称号；当前赛季成绩不会提前进入历史荣誉。</p></article>
-            <article v-if="operationsPolicy"><p>排位使用当前赛季天灾池与禁限规则；好友房仅在启用对应规则时使用开房时的规则快照。</p><RulesCardSummary :cards="catalog" :disaster-card-ids="operationsPolicy.disasterCardIds" :card-restrictions="operationsPolicy.cardRestrictions" disaster-mode="season" disaster-title="本赛季天灾" restriction-title="本赛季禁限卡"/></article>
+            <article v-if="operationsPolicy"><p>排位使用当前赛季天灾池与禁限规则；好友房仅在启用对应规则时使用开房时的规则快照。</p><RulesCardSummary within-dialog :cards="catalog" :disaster-card-ids="operationsPolicy.disasterCardIds" :card-restrictions="operationsPolicy.cardRestrictions" disaster-mode="season" disaster-title="本赛季天灾" restriction-title="本赛季禁限卡"/></article>
           </div>
           <footer><button type="button" @click="rankedRulesOpen = false">我知道了</button></footer>
         </section>

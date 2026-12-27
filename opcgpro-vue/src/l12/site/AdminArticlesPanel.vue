@@ -35,6 +35,7 @@ const bodyMediaLoading = ref(false)
 const bodyMediaError = ref('')
 let bodyMediaGeneration = 0
 let generation = 0
+let session = 0
 let revisionRead = 0
 const extra = ref<'import'|'schedule'|'history'|''>('')
 const historyLoading = ref(false)
@@ -78,7 +79,7 @@ function closeTools() {
   extra.value = ''
   revisions.value = []
 }
-onBeforeUnmount(() => { generation++; revisionRead++; bodyMediaGeneration++; decide(false) })
+onBeforeUnmount(() => { session++; previewGeneration++; generation++; revisionRead++; bodyMediaGeneration++; decide(false) })
 const selected = ref<EditableArticle | null>(null)
 watch(dirty, value => emit('dirty', value), { flush: 'sync' })
 const revisions = ref<ArticleRevision[]>([])
@@ -97,7 +98,7 @@ const modianReimportIds = ref<string[]>([])
 const modianOverwriteIds = ref<string[]>([])
 let previewGeneration = 0
 const { riskAction, riskBusy, riskError, requestRiskAction, cancelRiskAction, confirmRiskAction } = useAdminRiskAction(() => {
-  previewGeneration++; modianPreview.value = null; modianSelectedIds.value = []
+  previewGeneration++; modianBusy.value = false; modianPreview.value = null; modianSelectedIds.value = []
   modianReimportIds.value = []; modianOverwriteIds.value = []
 })
 
@@ -185,6 +186,7 @@ async function load() {
 async function save() {
   if (!selected.value || busy.value || !hasPermission('admin.content.draft')) return
   const before = selected.value
+  const owner = session
   const categoryRow = categories.value.find(item => item.id === selected.value?.categoryId)
   if (!categoryRow) { showNotice('请选择后台分类管理中存在的分类'); return }
   busy.value = true; notice.value = ''
@@ -195,28 +197,33 @@ async function save() {
       body: props.kind === 'video' ? '' : selected.value.body,
       coverUrl: '', publishAt: selected.value.publishAt ? new Date(selected.value.publishAt).toISOString() : undefined,
     })
-    if (selected.value !== before) return
+    if (session !== owner || selected.value !== before) return
     selectArticle(saved)
     showNotice(`${copy.value.singular}草稿已保存，线上内容未改变`)
     await load()
-  } catch (error) { showNotice(error instanceof Error ? error.message : '稿件保存失败') }
-  finally { busy.value = false }
+  } catch (error) {
+    if (owner !== session || selected.value !== before) return
+    showNotice(error instanceof Error ? error.message : '稿件保存失败')
+  } finally { if (session === owner) busy.value = false }
 }
 async function performMutation(action: 'publish' | 'withdraw' | 'archive' | 'restore') {
   if (!selected.value?.id) { showNotice('请先保存稿件'); return }
+  const owner = session, before = selected.value
   busy.value = true; notice.value = ''
   try {
     const id = selected.value.id
     const updated = action === 'publish' ? await adminApi.publishArticle(id)
       : action === 'withdraw' ? await adminApi.withdrawArticle(id)
         : action === 'archive' ? await adminApi.archiveArticle(id) : await adminApi.restoreArticle(id)
-    if (selected.value?.id !== id) return
+    if (session !== owner || selected.value !== before || selected.value?.id !== id) return
     selectArticle(updated)
     showNotice(action === 'publish' ? (updated.status === 'scheduled' ? '已安排定时发布' : '已正式发布')
       : action === 'withdraw' ? '内容已停用' : action === 'archive' ? '稿件已归档' : '稿件已恢复为草稿')
     await load()
-  } catch (error) { showNotice(error instanceof Error ? error.message : '稿件状态更新失败'); throw error }
-  finally { busy.value = false }
+  } catch (error) {
+    if (owner !== session || selected.value !== before) return
+    showNotice(error instanceof Error ? error.message : '稿件状态更新失败'); throw error
+  } finally { if (session === owner) busy.value = false }
 }
 function mutate(action: 'publish' | 'withdraw' | 'archive' | 'restore') {
   if (dirty.value || busy.value) { showNotice('请先保存当前修改再操作'); return }
@@ -250,15 +257,18 @@ async function loadRevisions(id: string) {
 }
 async function performRestoreRevision(revision: number) {
   if (!selected.value?.id) return
+  const owner = session, before = selected.value
   busy.value = true
   try {
     const restored = await adminApi.restoreArticleRevision(selected.value.id, revision)
-    if (selected.value?.id !== restored.id) return
+    if (session !== owner || selected.value !== before || selected.value?.id !== restored.id) return
     selectArticle(restored)
     showNotice(`版本 ${revision} 已恢复为草稿，尚未影响线上内容`)
     await load()
-  } catch (error) { showNotice(error instanceof Error ? error.message : '历史版本恢复失败'); throw error }
-  finally { busy.value = false }
+  } catch (error) {
+    if (owner !== session || selected.value !== before) return
+    showNotice(error instanceof Error ? error.message : '历史版本恢复失败'); throw error
+  } finally { if (session === owner) busy.value = false }
 }
 function restoreRevision(revision: number) {
   if (dirty.value || !hasPermission('admin.content.draft') || !selected.value?.id || !revisions.value.some(row => row.revision === revision)) return
@@ -285,8 +295,8 @@ async function previewModianUpdates(preserveResult = false) {
     modianReimportIds.value = []
     modianOverwriteIds.value = []
     if (!preserveResult) showNotice(`已检查 ${result.total} 条固定项目更新；默认仅选择尚未导入的条目`)
-  } catch (error) { showNotice(error instanceof Error ? error.message : '项目更新检查失败') }
-  finally { modianBusy.value = false }
+  } catch (error) { if (generation === previewGeneration) showNotice(error instanceof Error ? error.message : '项目更新检查失败') }
+  finally { if (generation === previewGeneration) modianBusy.value = false }
 }
 
 function selectAllNewModianUpdates() {
@@ -296,6 +306,7 @@ function selectAllNewModianUpdates() {
 }
 
 async function performImportModianUpdates(reimport: string[], overwrite: string[]) {
+  const operation = ++previewGeneration
   modianBusy.value = true; modianResult.value = null
   try {
     const key = globalThis.crypto?.randomUUID?.() ?? `modian-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -303,12 +314,15 @@ async function performImportModianUpdates(reimport: string[], overwrite: string[
       updateIds: modianSelectedIds.value, categoryId: modianCategoryId.value,
       reimportUpdateIds: reimport, overwriteLocalChangesIds: overwrite,
     }, key)
+    if (operation !== previewGeneration) return
     modianResult.value = result
     showNotice(`草稿同步完成：新建 ${result.created}，更新 ${result.updated}，未变化 ${result.unchanged}，需显式重导 ${result.needsReimport}，冲突 ${result.conflicted}，失败 ${result.failed}；没有自动发布`)
     await load()
-    await previewModianUpdates(true)
-  } catch (error) { showNotice(error instanceof Error ? error.message : '项目更新同步失败'); throw error }
-  finally { modianBusy.value = false }
+    if (operation === previewGeneration) await previewModianUpdates(true)
+  } catch (error) {
+    if (operation !== previewGeneration) return
+    showNotice(error instanceof Error ? error.message : '项目更新同步失败'); throw error
+  } finally { if (operation === previewGeneration) modianBusy.value = false }
 }
 function importModianUpdates() {
   if (!hasPermission('admin.content.draft')) return
@@ -323,7 +337,11 @@ function importModianUpdates() {
 }
 
 watch([() => props.kind, () => platformState.account?.id, () => platformState.account?.permissionVersion,
+  () => platformState.account?.role, () => platformState.account?.permissions?.join(),
   () => platformState.token, () => authState.verified], () => {
+  session++
+  busy.value = modianBusy.value = false
+  notice.value = loadError.value = historyError.value = ''
   generation++
   previewGeneration++
   resetSelection()

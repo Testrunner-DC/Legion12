@@ -115,7 +115,9 @@ test('nested mount focuses close; Escape closes once; unmount returns exact orig
   let stopped = 0
   f.listeners.get('keydown')({ key: 'Enter', stopPropagation: () => stopped++ })
   assert.equal(f.closes.length, 0)
-  f.listeners.get('keydown')({ key: 'Escape', stopPropagation: () => stopped++ })
+  let prevented = 0
+  f.listeners.get('keydown')({ key: 'Escape', preventDefault: () => prevented++, stopPropagation: () => stopped++ })
+  assert.equal(prevented, 1, 'an enclosing dialog must see that Escape was already handled')
   assert.equal(stopped, 1); assert.equal(f.closes.length, 1)
   f.unmount()
   assert.equal(f.document.activeElement, f.origin); assert.equal(f.origin.focusCalls, 1)

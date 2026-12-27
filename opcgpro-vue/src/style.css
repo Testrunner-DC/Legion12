@@ -1,6 +1,8 @@
 @import './l12/reportTheme.css';
 @import './l12/site/rankedSeason.css';
 @import './l12/site/vaultSurfaces.css';
+@import './l12/site/toolSurfaces.css';
+@import './l12/site/toolSurfaces.mobile.css';
 
 :root {
   --l12-card-detail-sidebar-width: 274px;

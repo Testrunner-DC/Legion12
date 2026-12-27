@@ -1,26 +1,31 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { nextTick, ref, watch } from 'vue'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
-function closeOnEscape(event: KeyboardEvent) { if (props.modelValue && event.key === 'Escape') emit('update:modelValue', false) }
-let opener: HTMLElement | null = null
-onMounted(() => {
-  opener = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
-  window.addEventListener('keydown', closeOnEscape)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', closeOnEscape)
-  const target = opener
-  opener = null
-  const visible = typeof target?.getClientRects === 'function' && target.getClientRects().length > 0
-  if (target?.isConnected && visible) target.focus()
-})
+const dialog = ref<HTMLElement | null>(null)
+function onKeydown(event: KeyboardEvent) {
+  if (!event.defaultPrevented && !event.isComposing) {
+    handleDialogKeydown(event, dialog.value, () => emit('update:modelValue', false))
+  }
+}
+// Both ranking pages keep this component mounted while the reader is closed.
+watch(() => props.modelValue, (open, _, onCleanup) => {
+  if (!open) return
+  const opener = captureDialogOpener()
+  window.addEventListener('keydown', onKeydown)
+  onCleanup(() => {
+    window.removeEventListener('keydown', onKeydown)
+    void restoreDialogOpener(opener)
+  })
+  void nextTick(() => dialog.value?.querySelector('button')?.focus({ preventScroll: true }))
+}, { immediate: true })
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="modelValue" class="master-title-rules-backdrop" @click.self="emit('update:modelValue', false)">
-      <section class="master-title-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-labelledby="master-title-rules-heading">
+      <section class="master-title-rules-modal ui-state-scope" ref="dialog" role="dialog" aria-modal="true" aria-labelledby="master-title-rules-heading">
         <header>
           <div><small>STRONGEST MASTER TITLE</small><h2 id="master-title-rules-heading">“最强”称号规则</h2></div>
           <button type="button" aria-label="关闭最强主宰称号规则" @click="emit('update:modelValue', false)">×</button>

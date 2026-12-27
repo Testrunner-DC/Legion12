@@ -6,6 +6,7 @@ import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import type { OperationsCardRestriction } from '@/l12/platform'
 
 const props = withDefaults(defineProps<{
+  withinDialog?: boolean
   cards?: readonly DeckCard[]
   disasterCardIds?: readonly string[]
   cardRestrictions?: readonly OperationsCardRestriction[]
@@ -121,7 +122,7 @@ onBeforeUnmount(() => { disposed = true })
         </div>
       </section>
     </section>
-    <CatalogCardDetails v-if="detailCard" :card="detailCard" :show-catalog-only="false" @close="detailCard = null"/>
+    <CatalogCardDetails v-if="detailCard" :card="detailCard" :within-picker="withinDialog" :show-catalog-only="false" @close="detailCard = null"/>
   </div>
 </template>
 

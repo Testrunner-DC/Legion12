@@ -34,7 +34,7 @@ const timer=directorPulse(()=>{page.value=(page.value+1)%pages.value},7000)
 onBeforeUnmount(()=>timer?.())
 </script>
 <template>
-  <section v-if="round && event" class="report">
+  <section v-if="round && event" class="report director-report">
     <header><img :src="siteBrandIconUrl" alt="">{{ event.name }}<span v-if="champion" class="champion">冠军　{{ champion }}</span><span v-else>第 {{ round.number }} 轮　·　{{ bracket?'淘汰赛':'轮次战报' }}</span></header>
     <main :class="{bracket}">
       <article v-if="!bracket">

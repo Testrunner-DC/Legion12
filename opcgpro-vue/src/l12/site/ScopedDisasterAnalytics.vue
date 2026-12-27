@@ -27,7 +27,7 @@ const percent = (rate?: number | null) => typeof rate === 'number' ? `${(rate * 
 const step = (index: number) => ({ 0: '先手第1禁', 1: '后手禁用', 2: '先手第2禁', 4: '先手选择', 5: '后手选择' } as Record<number, string>)[index] || '未知步骤'
 </script>
 <template>
-  <section class="scoped-disasters" aria-label="构筑天灾禁选分析">
+  <section class="scoped-disasters" data-l12-tool aria-label="构筑天灾禁选分析">
     <header><h3>{{ title || '携带该卡的天灾禁选分析' }}</h3><button :disabled="pending" @click="load">{{ pending ? '读取中…' : report ? '刷新禁选分析' : '查看禁选分析' }}</button></header>
     <div class="filters"><label>天灾模式<select v-model="mode"><option value="">全部</option><option value="all">全部天灾</option><option value="season">赛季天灾</option><option value="random">随机天灾</option><option value="none">无天灾</option></select></label><label>决定来源<select v-model="origin"><option value="">全部</option><option value="player">玩家选择</option><option value="server-setup-timeout">超时代选</option></select></label><label>卡池快照<select v-model="pool"><option value="">全部</option><option v-for="item in report?.pools || []" :key="item.id" :value="item.id">{{ item.id.slice(0, 8) }} · {{ item.cardIds.length }}张</option><option v-if="pool && !report" :value="pool">已选卡池</option></select></label></div>
     <p v-if="error" role="alert">{{ error }}</p>

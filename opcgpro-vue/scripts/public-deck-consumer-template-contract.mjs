@@ -263,7 +263,7 @@ export function publicDeckConsumerTemplateContract(sources) {
     && visiblePath(detail, node, detail.template))
   const internalDetails = browserRoot && unique(browserChildren, node => componentTag(node,
     'CatalogCardDetails', 'catalog-card-details') && exactComponentNode(node,
-    { card: 'selected', 'show-catalog-only': 'false' }, {}, [], { close: "selectedId = ''" },
+    { card: 'selected', 'within-picker': 'withinSnapshot', 'show-catalog-only': 'false' }, {}, [], { close: "selectedId = ''" },
     { name: 'if', expected: 'selected && !externalDetails' }))
 
   const rowDefinitions = [

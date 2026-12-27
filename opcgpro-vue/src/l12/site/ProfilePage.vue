@@ -134,6 +134,7 @@ function rememberProfileSection(key: keyof typeof profileSections, event: Event)
   sessionStorage.setItem(`l12-profile-${key === 'masterRecords' ? 'master-records' : 'sessions'}`, profileSections[key] ? 'open' : 'closed')
 }
 
+const accountFormKey = ref(0)
 let accountGeneration = 0
 let sectionGeneration = 0
 let pendingSection = Promise.resolve()
@@ -190,26 +191,39 @@ async function loadAccountData() {
   await pendingSection
 }
 function resetProfileAccountData() {
+  authBusy.value = false
+  Object.assign(auth, { username: '', password: '', currentPassword: '', newPassword: '' })
+  Object.assign(usernameChange, { username: '', currentPassword: '' })
+  Object.assign(renameForm, { username: '', currentPassword: '', reason: '' })
+  notice.value = ''; authNotice.value = ''; renameNotice.value = ''; usernameChangeNotice.value = ''
+  selectedMasterTitle.value = ''; masterTitleRulesOpen.value = false
   deckSearch.value = ''
   deckRankedOnly.value = false
-  accountGeneration++; sectionGeneration++; loadedResources.clear(); statisticsCache.clear(); visitedPerformance.value = false
+  accountFormKey.value = ++accountGeneration
+  sectionGeneration++; loadedResources.clear(); statisticsCache.clear(); visitedPerformance.value = false
   sessions.value = []; renameStatus.value = null; playerStatistics.value = null; ranked.value = null
   ownedAlternateArts.value = []; mfa.value = null; sectionError.value = ''; sectionLoading.value = false
 }
 
 async function saveRankedTitle() {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
   try {
     const profile = await rankedApi.selectTitle(selectedMasterTitle.value || undefined)
+    if (generation !== accountGeneration) return
     if (ranked.value) ranked.value = { ...ranked.value, profile }
     selectedMasterTitle.value = profile.selectedMasterTitle || ''
     notice.value = '对战称号已更新'
-  } catch (error) { notice.value = error instanceof Error ? error.message : '称号更新失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; notice.value = error instanceof Error ? error.message : '称号更新失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 onMounted(() => { updateProfileViewport(); window.addEventListener('resize', updateProfileViewport) })
 onBeforeUnmount(() => { accountGeneration++; sectionGeneration++; window.removeEventListener('resize', updateProfileViewport) })
-watch(() => platformState.account?.id, () => { resetProfileAccountData(); void loadAccountData() }, { immediate: true })
+watch([() => platformState.account?.id, () => platformState.token, () => authState.verified], () => {
+  resetProfileAccountData()
+  if (authState.verified && platformState.account) void loadAccountData()
+}, { immediate: true, flush: 'sync' })
 watch([section, statisticsRange], ([, range], [, previousRange]) => {
   if (range !== previousRange) playerStatistics.value = statisticsCache.get(range) ?? null
   void loadAccountData()
@@ -242,6 +256,8 @@ async function submitAuth() {
     if (authMode.value === 'login') await login(auth.username, auth.password)
     else await register(auth.username, auth.password)
     authenticationCompleted = Boolean(platformState.account)
+    // Keep only the authenticated name for the mandatory rename/password flow.
+    auth.username = platformState.account?.username ?? ''
     if (platformState.account?.mustChangeUsername) {
       notice.value = '当前用户名不符合规则，必须先修改用户名'
       auth.password = ''
@@ -259,7 +275,9 @@ async function submitAuth() {
       await router.replace(redirect)
       return
     }
+    const generation = accountGeneration
     await loadAccountData()
+    if (generation !== accountGeneration) return
     notice.value = authMode.value === 'login' ? '登录成功' : '账号建立成功，六阵营预组会自动加入牌库'
     auth.password = ''
   } catch (error) {
@@ -271,88 +289,114 @@ async function submitAuth() {
 }
 async function submitUsernameChange() {
   if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; usernameChangeNotice.value = ''
   try {
     const result = await changeUsername(usernameChange.currentPassword, usernameChange.username)
+    if (generation !== accountGeneration) return
     usernameChange.currentPassword = ''; usernameChange.username = ''
     notice.value = result.message
     if (!platformState.account?.mustChangePassword) {
       await loadAccountData()
+      if (generation !== accountGeneration) return
       const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
         && !route.query.redirect.startsWith('//') ? route.query.redirect : ''
       if (redirect) await router.replace(redirect)
     }
-  } catch (error) { usernameChangeNotice.value = error instanceof Error ? error.message : '用户名修改失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; usernameChangeNotice.value = error instanceof Error ? error.message : '用户名修改失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function useFreeRename() {
   if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; renameNotice.value = ''
   try {
     const result = await usernameChangeApi.useFreeRename(renameForm.currentPassword, renameForm.username)
+    if (generation !== accountGeneration) return
     renameForm.username = ''; renameForm.currentPassword = ''
-    await refreshCurrentAccount({ force: true }); await loadRenameStatus()
+    await refreshCurrentAccount({ force: true })
+    if (generation !== accountGeneration) return
+    await loadRenameStatus()
+    if (generation !== accountGeneration) return
     notice.value = result.message
-  } catch (error) { renameNotice.value = error instanceof Error ? error.message : '改名失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; renameNotice.value = error instanceof Error ? error.message : '改名失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function submitRenameRequest() {
   if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; renameNotice.value = ''
   try {
     const request = await usernameChangeApi.request(renameForm.username, renameForm.reason)
+    if (generation !== accountGeneration) return
     renameForm.username = ''; renameForm.reason = ''
     renameStatus.value = { ...(renameStatus.value ?? { freeRenameAvailable: false, freeRenameUsed: 1 }), latestRequest: request }
     notice.value = '改名申请已提交，等待管理员审核'
-  } catch (error) { renameNotice.value = error instanceof Error ? error.message : '提交改名申请失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; renameNotice.value = error instanceof Error ? error.message : '提交改名申请失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function submitPassword() {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
-  try { const result = await changePassword(auth.currentPassword, auth.newPassword); notice.value = result.message; auth.currentPassword = ''; auth.newPassword = ''; await loadAccountData() }
-  catch (error) { notice.value = error instanceof Error ? error.message : '修改失败' }
-  finally { authBusy.value = false }
+  try {
+    const result = await changePassword(auth.currentPassword, auth.newPassword)
+    if (generation !== accountGeneration) return
+    notice.value = result.message; auth.currentPassword = ''; auth.newPassword = ''
+    await loadAccountData()
+  } catch (error) { if (generation !== accountGeneration) return; notice.value = error instanceof Error ? error.message : '修改失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function signOut() {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
-  try { await logout(); notice.value = '当前设备已退出，服务器会话已撤销' }
-  catch (error) { notice.value = error instanceof BrowserLoginStorageError ? error.message
+  try { await logout(); if (!platformState.account && !platformState.token) notice.value = '当前设备已退出，服务器会话已撤销' }
+  catch (error) { if (generation === accountGeneration || (!platformState.account && !platformState.token)) notice.value = error instanceof BrowserLoginStorageError ? error.message
     : `本机已退出；服务器会话撤销失败：${error instanceof Error ? error.message : '未知错误'}` }
-  finally { sessions.value = []; renameStatus.value = null; playerStatistics.value = null; ranked.value = null; ownedAlternateArts.value = []; authBusy.value = false }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function revokeSession(session: PlatformSession) {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
   try {
     await sessionApi.revoke(session.id)
+    if (generation !== accountGeneration) return
     if (session.current) {
       await logout({ revokeServer: false })
-      sessions.value = []
-      notice.value = '当前设备已退出，服务器会话已撤销'
+      if (!platformState.account && !platformState.token) notice.value = '当前设备已退出，服务器会话已撤销'
       return
     }
     sessions.value = sessions.value.filter(item => item.id !== session.id)
     notice.value = '指定设备会话已撤销'
-  } catch (error) { notice.value = error instanceof Error ? error.message : '撤销失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; notice.value = error instanceof Error ? error.message : '撤销失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function revokeOtherSessions() {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
   try {
     await sessionApi.revokeOthers()
+    if (generation !== accountGeneration) return
     sessions.value = sessions.value.filter(item => item.current)
     notice.value = '其他设备会话已全部撤销'
-  } catch (error) { notice.value = error instanceof Error ? error.message : '撤销失败' }
-  finally { authBusy.value = false }
+  } catch (error) { if (generation !== accountGeneration) return; notice.value = error instanceof Error ? error.message : '撤销失败' }
+  finally { if (generation === accountGeneration) authBusy.value = false }
 }
 async function revokeAllSessions() {
+  if (authBusy.value) return
+  const generation = accountGeneration
   authBusy.value = true; notice.value = ''
-  try { await sessionApi.revokeAll(); notice.value = '全部设备会话已撤销' }
-  catch (error) { notice.value = error instanceof Error ? error.message : '撤销失败' }
-  finally {
-    try { await logout({ revokeServer: false }) }
-    catch (error) { notice.value = error instanceof Error ? error.message : '无法清除浏览器登录记录' }
-    finally { sessions.value = []; authBusy.value = false }
-  }
+  let message = '全部设备会话已撤销'
+  try { await sessionApi.revokeAll() }
+  catch (error) { message = error instanceof Error ? error.message : '撤销失败' }
+  if (generation !== accountGeneration) return
+  try { await logout({ revokeServer: false }) }
+  catch (error) { message = error instanceof Error ? error.message : '无法清除浏览器登录记录' }
+  if (!platformState.account && !platformState.token) notice.value = message
+  if (generation === accountGeneration) { sessions.value = []; authBusy.value = false }
 }
 const wins = computed(() => playerStatistics.value?.overall.wins ?? 0)
 const losses = computed(() => playerStatistics.value?.overall.losses ?? 0)
@@ -542,7 +586,13 @@ const rankedWinRate = computed(() => {
       </details>
     </details>
     <div v-if="platformState.account && section === 'collection'" class="profile-grid"><section class="panel public-settings"><header><div><small>PRIVACY</small><h2>公开设置</h2></div><span>账号偏好</span></header><div class="switch-row"><div><b>公开我的战绩</b><span>{{ publicHistory ? '好友可查看你的战绩和最近对局。' : '好友无法查看你的战绩和最近对局。' }}</span></div><button role="switch" aria-label="向好友公开战绩" :aria-checked="publicHistory" :class="{ on: publicHistory }" :disabled="historySaving" @click="saveHistoryPreference">{{ historySaving ? '保存中…' : publicHistory ? '已公开' : '不公开' }}</button></div><p v-if="historyNotice" role="status">{{ historyNotice }}</p></section><section class="panel alternate-art-collection"><header><div><small>COLLECTION</small><h2>我的异画</h2></div><span>{{ ownedAlternateArts.length }} 项使用权</span></header><div v-if="ownedAlternateArts.length" class="alternate-art-grid"><article v-for="art in ownedAlternateArts" :key="art.id"><CardImage v-if="art.builtIn" :card-id="art.cardImageId" :alt="art.displayName" intent="thumb"/><img loading="lazy" decoding="async" v-else :src="art.thumbnailUrl || art.imageUrl" :alt="art.displayName"><div><b>{{ art.displayName }} · {{ art.artCode }}</b><span>对应原画：{{ art.baseCardName || art.baseCardId }}</span><small>获得时间：{{ art.grantedAt ? new Date(art.grantedAt).toLocaleString() : '历史权益' }}</small></div></article></div><p v-else class="alternate-art-empty">{{ platformState.account ? '尚未获得异画使用权。' : '登录后查看已获得的异画使用权。' }}</p></section></div>
-    <details v-if="platformState.account && section === 'overview'" class="penalty-history-shell" @toggle="showPenaltyHistory"><summary>判罚历史与申诉 · 展开查看</summary><RankedPenaltyHistory v-if="visitedPerformance" /></details>
+    <details v-if="platformState.account && section === 'overview'" :key="accountFormKey" class="penalty-history-shell" @toggle="showPenaltyHistory">
+      <summary>
+        <span class="penalty-expand">判罚历史与申诉 · 展开查看</span>
+        <span class="penalty-collapse">收起判罚历史与申诉</span>
+      </summary>
+      <RankedPenaltyHistory v-if="visitedPerformance" />
+    </details>
     <RankedMasterTitleRulesModal v-model="masterTitleRulesOpen"/>
     <div v-if="platformState.account?.mustChangeUsername" class="username-change-gate" role="dialog" aria-modal="true" aria-labelledby="username-change-title">
       <form class="username-change-card" @submit.prevent="submitUsernameChange">
@@ -662,3 +712,5 @@ const rankedWinRate = computed(() => {
 <style scoped src="./profileRecords.css"></style>
 <style scoped src="./accountEntry.css"></style>
 <style scoped src="./accountSecurity.css"></style>
+<style src="./rankedHistory.css"></style>
+<style src="./rankedHistory.mobile.css"></style>

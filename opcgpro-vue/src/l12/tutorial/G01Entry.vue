@@ -10,7 +10,7 @@ const target = ref('response-defend')
 </script>
 
 <template>
-  <section v-if="canRun()" class="sample" aria-label="标准样局">
+  <section v-if="canRun()" class="sample" data-l12-tool aria-label="标准样局">
     <div><strong>标准样局 · G01</strong>　暗度陈仓与聂隐娘</div>
     <small>使用固定牌组，不需要选牌库。跳转会从开局逐步执行，到达后交给你操作。</small>
     <fieldset :disabled="busy || l12State.pendingAction || l12State.status !== 'online' || !l12State.tutorialAvailable">

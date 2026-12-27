@@ -201,7 +201,7 @@ watch(() => [props.publicationId, platformState.account?.id, platformState.token
 </script>
 
 <template>
-  <section ref="contentRoot" class="public-content-editor grand-panel" data-editor-workspace="public-content">
+  <section ref="contentRoot" class="public-content-editor grand-panel" data-l12-tool data-editor-workspace="public-content">
     <header>
       <div><p class="kicker">公开内容</p><h2>公开牌库内容</h2><p>编辑公开详情中的指南和对局建议；构筑版本仍由“更新公开牌库”保存。</p></div>
       <div class="content-status"><b>修订 {{ revision }}</b><small>{{ formatTime(updatedAt) }}</small></div>

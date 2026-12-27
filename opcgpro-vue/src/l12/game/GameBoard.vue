@@ -67,7 +67,7 @@ import OperationDeadlineNotice from './OperationDeadlineNotice.vue'
 import BattlePlayerIdentity from './BattlePlayerIdentity.vue'
 import PhasePlayback from './PhasePlayback.vue'
 import PromptOverlay from './PromptOverlay.vue'
-import { battlefieldSlotLabel, battlefieldTargetLabel, canShowCardFace, findBattlefieldTarget } from './battlefieldTargetPresentation'
+import { battlefieldSlotLabel, battlefieldTargetLabel, canShowCardFace, createInspectorResolver, findBattlefieldTarget } from './battlefieldTargetPresentation'
 import { battleActionActorPresentation, battleActionDirectSubmitStatus, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
 import type { SingleCardPickerItem } from '../SingleCardPicker.vue'
 // Only replacing a custom disaster needs the full catalog.
@@ -197,11 +197,9 @@ const focusCard = ref<Card | null>(null)
 const promptAutoFocusCard = ref<Card | null>(null)
 // A hovered card can outlive the snapshot that authorized it, even when
 // the instance stays in the same slot. Recheck before resolving any artwork.
+const resolveInspector = createInspectorResolver()
 function inspectableFace(card: Card | null) {
-  if (!card || !canShowCardFace(card)) return null
-  const current = findBattlefieldTarget(props.game, props.game.you, card.instanceId)?.card
-  if (current && !canShowCardFace(current)) return null
-  return current ?? card
+  return resolveInspector(props.game.players, card)
 }
 const explicitFace = computed(() => inspectableFace(focusCard.value))
 const inspectorFocusCard = computed(() => focusCard.value ?? promptAutoFocusCard.value ?? targetSource.value)

@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
   title?: string
   masterFaction?: string
   externalDetails?: boolean
+  withinSnapshot?: boolean
   filterTarget?: string
   hideHeader?: boolean
 }>(), { title: '构筑快照', filterTarget: '', hideHeader: false })
@@ -50,6 +51,8 @@ const visible = computed(() => {
   })
 })
 const selected = computed(() => byId.value.get(selectedId.value))
+// Both nested dialogs teleport out of the snapshot's DOM subtree.
+defineExpose({ overlayOpen: computed(() => filtersOpen.value || (!!selected.value && !props.externalDetails)) })
 const totalCards = computed(() => normalized.value.reduce((sum, entry) => sum + entry.quantity, 0))
 const activeFilterCount = computed(() => Number(!!query.value.trim()) + Number(type.value !== 'all') + Number(section.value !== 'all'))
 const sectionLabels: Record<string, string> = {
@@ -104,7 +107,7 @@ onMounted(() => { filterTargetReady.value = Boolean(props.filterTarget) })
         </button>
         <p v-if="!visible.length">没有符合筛选条件的卡牌</p>
     </div>
-    <CatalogCardDetails v-if="selected && !externalDetails" :card="selected" :show-catalog-only="false" @close="selectedId = ''"/>
+    <CatalogCardDetails v-if="selected && !externalDetails" :card="selected" :within-picker="withinSnapshot" :show-catalog-only="false" @close="selectedId = ''"/>
   </section>
 </template>
 
