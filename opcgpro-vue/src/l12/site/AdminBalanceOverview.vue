@@ -105,7 +105,12 @@ watch([tab,filter,report,cardOrder,cardMaster],()=>void loadCards(),{flush:'post
 let generation = 0
 const showingWeek = ref(false)
 let disposed = false
+const selected = ref('')
+const nearbyIds = ref<string[]>([])
+const openedNearby = ref(false)
 function clear() {
+  selected.value = ''
+  nearbyIds.value = []
   stopPending()
   settings.value?.close()
   generation++
@@ -139,6 +144,9 @@ function load() {
   return readOverview(false,true)
 }
 function apply(data:BalanceReport,query:BalanceScope) {
+  // A refresh can change the coordinates without changing any master IDs.
+  nearbyIds.value = []
+  openedNearby.value = false
   const actual=appliedBalance(data,query)
   scope.value.from=actual.from
   scope.value.to=actual.to
@@ -246,8 +254,61 @@ const bubbles = computed(()=>{
   return all.filter(m=>m.wr!=null).map(m=>({...m,
     x:7+86*m.share/max,y:92-84*m.wr!,size:Math.min(42,19+Math.sqrt(m.n)/2)}))
 })
-const selected = ref('')
-const hover = computed(()=>bubbles.value.find(m=>m.id===selected.value) ?? bubbles.value[0])
+// Keep exact coordinates. Rounded display percentages can coincide for different data.
+const points = computed(() => {
+  const groups = new Map<string, typeof bubbles.value>()
+  for (const b of bubbles.value) {
+    const key = b.x + '/' + b.y
+    const group = groups.get(key)
+    if (group) group.push(b)
+    else groups.set(key, [b])
+  }
+  return Array.from(groups, ([key, members]) => {
+    const first = members[0]
+    const label = members.length === 1 ? first.title + ' ' + first.metric
+      : '同一坐标，' + members.length + ' 位主宰，' + first.metric + '，选择要查看的主宰'
+    return { key, members, first, label, size: members.length === 1 ? first.size : 42 }
+  })
+})
+const hasSharedPoints = computed(() => points.value.length < bubbles.value.length)
+type PlotPoint = typeof points.value[number]
+const activePoint = computed(() => points.value.find(p => p.members.some(m => m.id === selected.value)) ?? points.value[0])
+const hover = computed(() => activePoint.value?.members.find(m => m.id === selected.value) ?? activePoint.value?.first)
+const choices = ref<HTMLElement>()
+const choiceMembers = computed(() => nearbyIds.value.length
+  ? bubbles.value.filter(b => nearbyIds.value.includes(b.id))
+  : activePoint.value?.members ?? [])
+
+function previewPoint(point: PlotPoint) {
+  if (activePoint.value !== point) {
+    nearbyIds.value = []
+    selected.value = point.first.id
+  }
+}
+function hoverPoint(point: PlotPoint) {
+  // Moving across the plot must not remove a focused choice on the way to the list.
+  if (!choices.value?.contains(document.activeElement)) previewPoint(point)
+}
+function openPoint(point: PlotPoint, event: MouseEvent) {
+  previewPoint(point)
+  // A different point can be hidden under this button on narrow screens.
+  // Use the rendered plot size only for hit testing. Never round or merge the statistics.
+  const plot = (event.currentTarget as HTMLButtonElement).parentElement!
+  const width = plot.clientWidth, height = plot.clientHeight
+  const covered = bubbles.value.filter(b => Math.hypot(
+    (b.x - point.first.x) * width / 100, (b.y - point.first.y) * height / 100,
+  ) <= point.size / 2 + 0.5)
+  nearbyIds.value = covered.length > point.members.length ? covered.map(b => b.id) : []
+  // Keep the same height until a new report arrives, including focus changes
+  // between pointer down and click when leaving the choice list.
+  if (nearbyIds.value.length) openedNearby.value = true
+  if (choiceMembers.value.length === 1) inspect('master', point.first.id)
+  else void nextTick(() => choices.value?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus())
+}
+function inspectMember(id: string) {
+  selected.value = id
+  inspect('master', id)
+}
 onMounted(()=>{
   setPeriod('30',true)
   void loadDeckCatalog().then(items=>{ if (!disposed) catalog.value=new Map(items.map(c=>[c.id,c])) }).catch(()=>{})
@@ -402,15 +463,27 @@ onBeforeUnmount(()=>{disposed=true;clear()})
         <section class="box">
           <header><h3>使用率与非镜像胜率</h3><button @click="inspect('master')">构筑与主宰 ↗</button></header>
           <p>横轴为使用率，气泡大小表示非镜像份数。仅展示达标主宰。</p>
-          <div v-if="bubbles.length" class="plot">
+          <div v-if="bubbles.length" class="plot" :class="{ 'shared-plot': hasSharedPoints || openedNearby }">
             <span class="axis">50%</span><span class="xaxis">使用率 →</span>
-            <button v-for="b in bubbles" :key="b.id" :class="{picked:hover?.id===b.id,high:(b.wr??0)>=.55,cool:(b.wr??1)<=.45}"
-              :style="{left:b.x+'%',top:b.y+'%',width:b.size+'px',height:b.size+'px'}"
-              :aria-label="b.title+' '+b.metric" :title="b.title+' '+b.metric"
-              @focus="selected=b.id" @mouseenter="selected=b.id" @click="inspect('master',b.id)">{{ b.title.slice(0,1) }}</button>
+            <button v-for="point in points" :key="point.key" type="button"
+              :class="{ picked: activePoint === point, grouped: point.members.length > 1, high:point.members.length === 1 && (point.first.wr ?? 0) >= .55, cool:point.members.length === 1 && (point.first.wr ?? 1) <= .45 }"
+              :style="{ left:point.first.x+'%', top:point.first.y+'%', width:point.size+'px', height:point.size+'px' }"
+              :aria-label="point.label" :title="point.label"
+              @focus="previewPoint(point)" @mouseenter="hoverPoint(point)"
+              @click="openPoint(point, $event)">{{ point.members.length > 1 ? point.members.length : point.first.title.slice(0,1) }}</button>
           </div>
           <p v-if="hover">{{ hover.title }}　{{ hover.metric }}　{{ hover.n }} 份</p>
           <p v-else>非镜像样本不足 {{ report.minimum }} 份，暂不绘制。</p>
+          <div v-if="choiceMembers.length > 1" ref="choices" class="point-choices" role="group"
+            :aria-label="nearbyIds.length ? '位置相近的主宰' : '同一坐标的主宰'">
+            <div><strong>{{ nearbyIds.length ? '位置相近' : '同一坐标' }} · {{ choiceMembers.length }} 位主宰</strong><small>选择要查看的主宰</small></div>
+            <button v-for="member in choiceMembers" :key="member.id" type="button"
+              :aria-pressed="hover?.id === member.id" @click="inspectMember(member.id)">
+              <AnalyticsCard :id="member.id" :name="member.title" :url="catalog.get(member.id)?.imageUrl"/>
+              <small v-if="nearbyIds.length">{{ member.metric }}</small>
+              <span v-if="hover?.id === member.id" aria-hidden="true">✓</span>
+            </button>
+          </div>
         </section>
         <section class="box">
           <header><h3>主宰强度</h3><button v-if="tab!=='主宰分析'" @click="tab='主宰分析'">全部主宰</button></header>
@@ -472,6 +545,57 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid
 .axis,.xaxis{position:absolute;color:#91abb6;font-size:12px}.axis{top:50%;border-top:1px dashed #516873;width:100%}.xaxis{bottom:0;right:0}
 .plot button{position:absolute;transform:translate(-50%,-50%);border:1px solid currentColor;border-radius:50%;padding:0;background:#19313a;font-size:12px}
 .plot button.picked{z-index:2;box-shadow:0 0 0 3px #f3d99766}
+/* The choice list must not resize the plot between pointer enter and click. */
+.plot.shared-plot { flex: 0 0 clamp(210px, 26dvh, 280px); }
+.plot button.grouped {
+  z-index: 4;
+  background: var(--l12-vault-chamfer);
+  color: #31230f;
+  border: 2px solid #f9dba0;
+  box-shadow: 0 0 0 3px #08131c, 0 0 16px #edbf6e66;
+  font-size: 18px;
+  font-weight: 800;
+  box-sizing: border-box;
+}
+.point-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
+  gap: 7px;
+  border-top: 1px solid #78989d66;
+  padding-top: 12px;
+}
+.point-choices > div {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  color: #ffdfa5;
+}
+.point-choices button {
+  display: flex;
+  gap: 4px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px;
+  min-width: 0;
+  min-height: 56px;
+  color: #e6eef4;
+  background: var(--l12-vault-control);
+  border: 1px solid #80a3bb77;
+  font-size: 14px;
+  scroll-margin-block: 76px 16px;
+}
+.point-choices button:has(> small) { flex-wrap: wrap; }
+.point-choices button > small { order: 1; width: 100%; text-align: left; line-height: 1.4; }
+.point-choices button[aria-pressed=true] {
+  border-color: #8ce2d6;
+  background: linear-gradient(120deg,#204958,#153040);
+  color: #9cf4e6;
+  box-shadow: inset 3px 0 #8cdccf;
+}
+.plot button:focus-visible, .point-choices button:focus-visible { outline: 2px solid #ffe5ae; outline-offset: 2px; }
 @media(max-width:1050px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.columns{grid-template-columns:1fr}.row{grid-template-columns:1fr 1.6fr}.row>:nth-child(3){grid-column:1/-1;text-align:left}}
 @media(max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats>div:last-child{grid-column:1/-1}.row,.mini{grid-template-columns:1fr}.box,.stats>div{padding:10px}.tools button{padding:7px 8px}.balance{gap:8px}.stats{gap:5px}.stats>div{padding:6px 9px}.stats strong{font-size:18px}.stats>div:last-child{display:flex;align-items:center;justify-content:space-between}.head h2{font-size:21px}.row small{line-height:1.55}}
 @media(max-width:620px){

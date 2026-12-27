@@ -1,0 +1,91 @@
+@media (max-width: 1100px) {
+  .admin-insights .admin-content .operations-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-insights .admin-content .operations-nav button { padding: 9px 10px; min-width: 0; }
+  .admin-insights .admin-content .operations-nav small { display: block; white-space: normal; }
+  .admin-insights .admin-content .card-table-scroll { scroll-padding-inline-start: 146px; }
+  .admin-insights .admin-content .card-table thead th:first-child { width: 140px; }
+  .admin-insights .admin-content .card-table thead th:nth-child(n+2) { width: auto; }
+  .admin-insights .admin-content .card-table { table-layout: fixed; }
+}
+@media (max-width: 620px) {
+  .admin-insights .admin-content .analytics-summary .analysis-views { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-insights .admin-content .analysis-views .open-history { grid-column: 1/-1; margin: 0; }
+  .admin-insights .admin-content :is(.metric-grid, .balance .stats) {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 7px;
+  }
+  .admin-insights .admin-content :is(.metric-grid article, .balance .stats > div) { padding: 10px; }
+  .admin-insights .admin-content .metric-grid article strong,
+  .admin-insights .admin-content .metric-grid article b { font-size: clamp(14px,4vw,18px); line-height: 1.35; }
+  .admin-insights .admin-content .balance .stats > div:last-child { grid-column: 1/-1; }
+  .admin-insights .admin-content :is(.balance .tools, .analysis-views, .review-tabs, .metric-switch, .operation-tabs) button { min-height: 42px; padding-inline: 8px; }
+  .admin-insights .admin-content .balance .tools.views { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-insights .admin-content .balance .tools.views button { padding: 7px 4px; }
+  .admin-insights .admin-content .registry article dl { gap: 9px 14px; }
+  .admin-insights .admin-content .eligibility-panel li { grid-template-columns: 1fr 1fr; }
+  .admin-insights .admin-content .eligibility-panel li span { grid-column: 1/-1; }
+  .admin-insights .admin-content .tournament-page :is(.operation-tabs, .tabs) button { padding-inline: 6px; }
+  .admin-insights .admin-content :is(.registry article, .analytics-summary, .integrity-panel, .operations-header, .page-head) { padding: 12px; }
+  .admin-insights .admin-content .config-panel > header { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .admin-insights .admin-content .analytics-summary .metric-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 1300px) {
+  #app .admin-insights .admin-content .tournament-page .participants > div { min-width: 0; }
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+    gap: 8px;
+  }
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div > * { grid-column: auto; min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 660px) {
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div > :is(em, input, code) { grid-column: 1/-1; }
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div > b { font-size: 14px; }
+  #app .admin-insights .admin-content .tournament-page .detail .participants > div > span { text-align: right; }
+  #app .admin-insights .admin-content .tournament-page .detail .participants button { padding-inline: 5px; font-size: 14px; }
+  #app .admin-insights .admin-content .tournament-page .detail .execution-pane > h3 { margin-inline: 11px; }
+  #app .admin-insights .admin-content .eligibility-panel > button { grid-row: auto; grid-column: 1/-1; width: 100%; }
+  #app .admin-insights .admin-content .integrity-panel .buttons {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  #app .admin-insights .admin-content .integrity-panel .buttons button { font-size: 14px; padding: 5px 1px; }
+  #app .admin-insights .admin-content .balance .tools.views button { font-size: 14px; }
+}
+@media (max-width: 380px) {
+  #app .admin-insights .admin-content .integrity-panel .buttons { grid-template-columns: 1fr; }
+  #app .admin-insights .admin-content .review-tabs button:first-child { flex-basis: 100%; }
+}
+@container (max-width: 940px) {
+  #app .admin-insights .admin-content .tournament-page .registry > article {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 12px;
+    padding: 12px;
+  }
+  #app .admin-insights .admin-content .tournament-page .registry .actions { grid-row: 1; grid-column: 2; }
+  #app .admin-insights .admin-content .tournament-page .registry dl {
+    grid-column: 1/-1;
+    padding-top: 9px;
+    border-top: 1px solid var(--insight-line);
+  }
+}
+@container (max-width: 490px) {
+  #app .admin-insights .admin-content .tournament-page .registry > article { grid-template-columns: minmax(0,1fr); }
+  #app .admin-insights .admin-content .tournament-page .registry .actions {
+    grid-row: auto;
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  #app .admin-insights .admin-content .tournament-page .registry dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 550px) {
+  #app .admin-insights .admin-content .season-editor .pool-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    max-height: min(520px,67dvh);
+  }
+}

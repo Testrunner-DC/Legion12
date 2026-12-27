@@ -232,6 +232,11 @@ try{
   assert.equal(await storage(),initial)
   const routes=await page.evaluate(()=>window.paths)
   assert.equal(new Set(routes).size,20)
+  const insights = new Set([
+    '/admin/operations/global', '/admin/operations/cards', '/admin/matches/integrity',
+    '/admin/operations/config', '/admin/matches/tournaments',
+  ])
+  assert.deepEqual(routes.filter(path => insights.has(path)).sort(), [...insights].sort())
   const tools = new Set([
     '/admin/content/site', '/admin/content/rules', '/admin/content/effects',
     '/admin/content/alternate-arts', '/admin/matches/archive', '/admin/matches/governance',
@@ -253,6 +258,7 @@ try{
           alerts:[...main.querySelectorAll('[role=alert]')].filter(el=>el.getClientRects().length).map(el=>el.innerText.slice(0,70))}
       })
       // Check both entry and exit so the next section can't inherit the tools theme.
+      assert.equal(await page.locator('.admin-page.admin-insights').count(), Number(insights.has(route)), route)
       assert.equal(await page.locator('.admin-page.admin-tools').count(), Number(tools.has(route)), route)
       checks.push({route,width,...result})
       if(result.extra>1||result.alerts.length)console.log('review',route,width,result)

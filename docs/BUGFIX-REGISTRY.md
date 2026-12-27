@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## UI-71–75｜同坐标主宰、表单状态和赛事操作遮挡
+
+- 主宰图原本按数据逐项绝对定位。六位同坐标时只有一位能直接命中。AdminBalanceOverview.vue 按真实坐标显示数量，重叠的相邻点也可逐一进入原主宰详情。选人列表原本会挤动图表，混合样本移入后点位上移 52.5 像素。固定展开时的绘图高度，刷新清除旧近邻。verify-balance-overview.mjs 增加原坐标点击、同点与邻近区分、六个不同主宰身份和焦点返回断言。见 before-move.json、after-move.json、states.json、adjacent.json。
+- 检查五页选中、禁用、警示与错误状态。adminInsights.css 及移动样式限定五个入口，check-admin-workbench.mjs 逐路由校验范围。恢复风险归组、裁判选择、环比警示和维护错误色，矩阵和卡表各自滚动。修复赛季天灾池行高不足裁卡及 1101 宽溢出。以九张选中、固定末位及滚动前中后核对图像。
+- AdminTournamentWorkbench.vue 原来的固定重连提示在 390 宽覆盖赛事人员移出操作，横屏下也会挡住赛事列表。后台列表和详情分别为通知留出独立位置，保留关闭按钮、原权限和二次确认，公共赛事页面沿用原通知。见 before-toast.jpg、notice-390.jpg 及 compiled.json。
+
 ## UI-65–70｜编辑区越界、回退操作与选中状态
 
 - 补查操作高度，发现 850 至 1024 宽画廊刷新跟随说明拉高、1001 和 1440 宽卡效发布操作换行。前者禁止拉伸，后者按容器为变更原因和四项命令分行。check-admin-workbench.mjs 追加五档刷新按钮单行及高度断言，整站 78 组操作尺寸复核见 after-heights.json。

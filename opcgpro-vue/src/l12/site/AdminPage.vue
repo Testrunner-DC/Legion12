@@ -65,6 +65,7 @@ onMounted(() => { void refreshCurrentAccount() })
 <template>
   <div class="admin-page" :class="{
     'admin-support': ['overview', 'accounts', 'username-requests', 'bugs'].includes(currentSection),
+    'admin-insights': ['global-data', 'card-analytics', 'integrity', 'operations', 'tournaments'].includes(currentSection),
     'admin-tools': ['content', 'rules', 'effects', 'alternate-arts', 'matches', 'match-governance'].includes(currentSection),
   }">
     <header>
@@ -179,3 +180,5 @@ body:has(.admin-page)::before{display:none}
 <style src="./adminWorkspace.mobile.css"></style>
 <style src="./adminTools.css"></style>
 <style src="./adminTools.mobile.css"></style>
+<style src="./adminInsights.css"></style>
+<style src="./adminInsights.mobile.css"></style>

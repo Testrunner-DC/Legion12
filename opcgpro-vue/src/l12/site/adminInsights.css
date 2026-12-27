@@ -1,0 +1,306 @@
+.admin-insights {
+  --insight-panel: var(--l12-vault-panel);
+  --insight-edge: #849fae59;
+  --insight-line: #83a6b53d;
+  --insight-gold: var(--l12-vault-gold);
+  --insight-teal: var(--l12-vault-teal);
+  --insight-ink: #f4f1e4;
+  --insight-muted: #b6cbd5;
+}
+.admin-insights .admin-content :is(.module-head, .analytics-summary, .balance > .head, .balance > .scope, .balance .box, .balance .table-box, .balance .research, .card-analytics .module-header, .filter-panel, .panel-shell, .integrity-panel, .operations-header, .config-panel, .page-head, .registry, .eligibility-panel, .tournament-page .detail) {
+  background: var(--insight-panel);
+  border: 1px solid var(--insight-edge);
+  border-top-color: #c2ac79bb;
+  border-radius: 0;
+  box-shadow: 0 8px 24px #040b1426;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.admin-insights .admin-content :is(.balance > .head, .balance > .scope, .operations-header, .page-head, .analytics-summary) { padding: clamp(12px,1vw,18px); }
+.admin-insights .admin-content :is(.module-head h2, .balance h2, .box h3, .research h3, .table-box h3, .module-header h2, .integrity-panel h2, .operations-workbench h2, .page-head h1, .registry h2, .tournament-page .detail h2, .analytics-summary h3) { color: #fff0d1; letter-spacing: .015em; }
+.admin-insights .admin-content :is(.module-head h2, .balance > .head h2, .module-header h2, .integrity-panel h2, .operations-header h2, .page-head h1) { font-size: clamp(19px,1.48vw,23px); }
+.admin-insights .admin-content :is(.analytics-summary h3, .trend-panel h4, .balance h3, .tournament-page .detail h3, .integrity-actions h3):before {
+  content: "";
+  display: inline-block;
+  vertical-align: 2px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  margin-right: 10px;
+  background: var(--l12-vault-chamfer);
+}
+.admin-insights .admin-content :is(p:not(:where([role=alert], [role=status], [data-read-state], .error, .warning, .warn, .notice, .danger, .success, .stale, .failure, .invalid, .conflict, .status)), .stats small, .analytics-summary small, .analysis-views small, .registry dt, .integrity-row small, .tournament-page .detail small, .operations-header small, .operations-nav button small, .operations-version small) { color: var(--insight-muted); }
+.admin-insights .admin-content :is(.operations-header > div, .page-head > div, .integrity-panel header > div, .balance > .head > div) small:first-child { color: var(--insight-teal); font-size: 12px; letter-spacing: .07em; }
+.admin-insights .admin-content :is(select, textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file])) {
+  background: #091c2b;
+  color: #eef2ed;
+  border: 1px solid #799bad92;
+  border-radius: 0;
+  min-height: 40px;
+  min-width: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  color-scheme: dark;
+}
+.admin-insights .admin-content .maintenance-plan input[readonly] { color: #dfc789; background: #121c22; }
+.admin-insights .admin-content .maintenance-plan input[aria-invalid=true] { border-color: #e69482; }
+.admin-insights .admin-content :is(input, textarea)::placeholder { color: #abc0cc; }
+.admin-insights .admin-content :is(.filters, .analysis-views, .metric-switch, .balance .tools, .balance .box > header, .module-tabs, .review-tabs, .integrity-panel, .operations-workbench, .tournament-page, .card-analytics .module-header, .card-list > header, .visits .tools) button:where(:not(.danger, .reject, .approve, .confirm, .gold, .withdraw, .archive, .destructive, .row, .mini, .line, .card-row, .cards, .publish)) {
+  background: var(--l12-vault-control);
+  border: 1px solid #81a8bf78;
+  min-height: 40px;
+  border-radius: 0;
+  box-sizing: border-box;
+  color: #e6eef4;
+}
+.admin-insights .admin-content :is(.analysis-views, .metric-switch, .balance .tools, .review-tabs, .operations-nav, .operation-tabs, .tabs, .season-slot-switcher, .module-tabs, .visits .tools) button:is([aria-pressed=true], .active, [aria-current=page]) {
+  background: linear-gradient(123deg,#23505e,#142e40);
+  color: #a7ede4;
+  border-color: #77bcbeb3;
+  box-shadow: inset 0 -2px #8cdbd5;
+}
+.admin-insights .admin-content :is(.analytics-summary .filters button, .integrity-panel .filters > button:last-child, .tournament-page .gold, .operations-workbench .confirm) {
+  background: var(--l12-vault-chamfer);
+  border: 1px solid #f8daa2;
+  box-shadow: var(--l12-vault-in);
+  color: #34240e;
+}
+.admin-insights .admin-content :is(.analysis-views, .metric-switch, .tools.views, .review-tabs, .operation-tabs) { display: flex; gap: 6px; flex-wrap: wrap; }
+.admin-insights .admin-content :is(.analysis-views, .metric-switch, .tools.views, .review-tabs, .operation-tabs) button { flex: 1 1 auto; padding-inline: 12px; line-height: 1.4; }
+.admin-insights .admin-content button:disabled { opacity: .66; }
+.admin-insights .admin-content .metric-grid article,
+.admin-insights .admin-content .balance .stats > div {
+  background: linear-gradient(112deg,#193a4c,#102334);
+  border: 1px solid var(--insight-line);
+  border-left: 2px solid #65afae;
+  min-width: 0;
+  border-radius: 0;
+}
+.admin-insights .admin-content .metric-grid article strong,
+.admin-insights .admin-content .balance .stats > div strong,
+.admin-insights .admin-content .metric-grid article b { color: #ffdfaa; font-variant-numeric: tabular-nums; }
+.admin-insights .admin-content :is(.trend-panel, .sheet, .registry article, .operations-write-scope fieldset, .integrity-panel .history article, .risk-groups, .season-slot-meta, .card-table-scroll, .room-compare, .eligibility-panel li, .participants > div, .table-box) {
+  background: #0c1f30bb;
+  border-color: var(--insight-line);
+  border-radius: 0;
+  min-width: 0;
+}
+.admin-insights .admin-content .bar-track i { background: linear-gradient(to top,#25828b,#96e2d0); }
+.admin-insights .admin-content .trend-panel { padding: 12px; }
+.admin-insights .admin-content .balance > .scope {
+  background: linear-gradient(100deg,#41403188,#113042cc);
+  border-left: 2px solid #dcc18a;
+}
+.admin-insights .admin-content .balance :is(.row, .mini, .more, .line) { border-color: var(--insight-line); border-radius: 0; }
+.admin-insights .admin-content .balance :is(.high, .warm) { color: #ffda9d; }
+.admin-insights .admin-content .balance .plot button:is(:focus-visible, :hover) { z-index: 3; }
+.admin-insights .admin-content .balance .table-box .rail {
+  scroll-padding-inline-start: 118px;
+  scroll-padding-top: 65px;
+  scrollbar-color: #638997 #0b1b28;
+}
+.admin-insights .admin-content .balance .table-box table th {
+  min-width: 112px;
+  width: 112px;
+  max-width: none;
+  box-sizing: border-box;
+  background: #1d394b;
+  color: var(--insight-ink);
+}
+.admin-insights .admin-content .balance .table-box th .analytics-card .caption { min-width: 4em; word-break: normal; }
+.admin-insights .admin-content .balance .table-box th .analytics-card { gap: 5px; }
+.admin-insights .admin-content .card-list > header,
+.admin-insights .admin-content .card-table thead th:first-child { background: #173246; }
+.admin-insights .admin-content .card-table tbody th:first-child { background: #112738; }
+.admin-insights .admin-content .card-table-scroll {
+  scroll-padding-inline-start: 216px;
+  scrollbar-color: #638997 #0b1b28;
+}
+.admin-insights .admin-content .integrity-panel .review-tabs { padding-block: 8px; }
+.admin-insights .admin-content .integrity-row[data-review=true] {
+  border-left: 2px solid #d4b17a;
+  background: linear-gradient(108deg,#43372799,#182c3d99 72%);
+}
+.admin-insights .admin-content .integrity-panel .integrity-head,
+.admin-insights .admin-content .config-panel th { background: #1d384a; color: #f3dfb5; }
+.admin-insights .admin-content .operations-nav button { padding: 11px 12px; text-align: left; }
+.admin-insights .admin-content .operations-nav button small { line-height: 1.4; }
+.admin-insights .admin-content .registry article { border-bottom: 1px solid var(--insight-edge); font-size: 14px; }
+.admin-insights .admin-content .registry article:nth-child(even) { background: #132b3da6; }
+.admin-insights .admin-content .tournament-page :is(.tabs, .operation-tabs) { background: transparent; }
+.admin-insights .admin-content .tournament-page .page-head h1 { font-weight: 650; }
+.admin-insights .admin-content .registry article :is(.actions button, p, dt, dd),
+.admin-insights .admin-content .tournament-page .tabs button { font-size: 14px; }
+.admin-insights .admin-content .registry article small { font-size: 12px; color: var(--insight-teal); }
+.admin-insights .admin-content .tournament-page .detail { max-height: calc(100dvh - 30px); }
+.admin-insights .admin-content .tournament-page .detail > header button { min-width: 40px; }
+.admin-insights .admin-content .eligibility-panel ul { display: grid; gap: 8px; padding: 0; }
+.admin-insights .admin-content .eligibility-panel li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+}
+.admin-insights .admin-content .eligibility-panel li button { min-width: 70px; }
+#app .admin-insights .history-drawer[open] {
+  background: var(--insight-panel);
+  border: 1px solid var(--insight-edge);
+  border-top-color: var(--insight-gold);
+}
+#app .admin-insights .history-drawer .history.panel { background: #0d2030; border-color: var(--insight-line); }
+#app .admin-insights .history-drawer .history .row.head { background: #1f3b4d; color: var(--insight-gold); }
+#app .admin-insights .history-drawer .history .row:not(.head):nth-child(odd) { background: #163044; }
+#app .admin-insights .history-drawer[open] button {
+  background: var(--l12-vault-control);
+  border: 1px solid var(--insight-edge);
+  min-height: 40px;
+  color: var(--insight-ink);
+}
+#app .admin-insights .admin-content :is(.analytics-summary .filters button, .integrity-panel .filters > button:last-child) {
+  background: var(--l12-vault-chamfer);
+  border: 1px solid #f8daa2;
+  box-shadow: var(--l12-vault-in);
+  color: #34240e;
+}
+#app .admin-insights .admin-content :is(.balance .tools, .analysis-views, .metric-switch, .review-tabs, .risk-groups, .staff-editor, .operation-tabs) button:is([aria-pressed=true], .active) {
+  background: linear-gradient(120deg,#224b59,#112c3e);
+  color: #abebe8;
+  border-color: #83c7c8a6;
+  box-shadow: inset 0 -2px #88d8cd;
+}
+#app .admin-insights .admin-content :is(.visits, .retention, .season-activation, .season-activation-management) {
+  background: linear-gradient(114deg,#152e42,#0a1c2c);
+  border: 1px solid var(--insight-line);
+}
+#app .admin-insights .admin-content .analytics-summary .metric-grid article { align-content: start; }
+#app .admin-insights .admin-content .balance > .scope span { text-wrap: balance; }
+#app .admin-insights .admin-content .balance :is(.row, .mini, .line) { box-shadow: none; }
+#app .admin-insights .admin-content .balance .research .master-row .line:not([aria-expanded=true]) { background: linear-gradient(110deg,#142f41,#0d2333); }
+#app .admin-insights .admin-content .balance .research .master-row .line+button { background: var(--l12-vault-control); border-radius: 0; }
+#app .admin-insights .admin-content .card-list .card-cell { min-width: 0; max-width: 100%; gap: 7px; }
+#app .admin-insights .admin-content .card-list .card-cell b { overflow-wrap: anywhere; white-space: normal; text-overflow: clip; }
+#app .admin-insights .admin-content .card-list .card-cell small { color: #adbfd2; letter-spacing: 0; }
+#app .admin-insights .admin-content .card-list .card-list-hint { padding-inline: 12px; }
+#app .admin-insights .admin-content .config-panel .excerpt {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.45;
+}
+#app .admin-insights .admin-content .registry .actions button { flex: 1 1 auto; }
+#app .admin-insights .admin-content .registry article dt { color: #a9c4d0; }
+#app .admin-insights .admin-content .registry article dd { margin: 2px 0 0; }
+#app .admin-insights .admin-content .tournament-page .detail .execution-pane > h3 { margin: 14px 18px 8px; color: #fff0d1; font-size: 17px; }
+#app .admin-insights .admin-content .tournament-page .detail .participants > div {
+  grid-template-columns: minmax(125px,1fr) minmax(85px,.65fr) minmax(145px,1fr) minmax(155px,1fr) auto auto;
+  gap: 10px;
+  padding: 12px;
+}
+#app .admin-insights .admin-content .tournament-page .participants > div > em {
+  grid-column: auto;
+  color: #bccee1;
+  font-style: normal;
+  font-size: 13px;
+}
+#app .admin-insights .admin-content .tournament-page .participants button.danger { border-radius: 0; min-height: 40px; }
+#app .admin-insights .admin-content .tournament-page .eligibility-panel { padding: 14px; display: grid; gap: 10px; }
+#app .admin-insights .admin-content .eligibility-panel > div:first-of-type { grid-row: 1; display: grid; gap: 2px; }
+#app .admin-insights .admin-content .eligibility-panel > div > small { font-size: 12px; letter-spacing: .08em; color: var(--insight-teal); }
+#app .admin-insights .admin-content .eligibility-panel > button {
+  justify-self: end;
+  grid-row: 1;
+  grid-column: 2;
+  padding-inline: 12px;
+}
+#app .admin-insights .admin-content .eligibility-panel ul { grid-column: 1/-1; list-style: none; margin: 0; }
+#app .admin-insights .admin-content .eligibility-panel li button:last-child { background: #321d25; color: #ffb3b3; border-color: #9b605f; }
+#app .admin-insights .admin-content .eligibility-panel li button:first-of-type { background: #17444a; color: #b2f3e9; border-color: #609b9a; }
+@media (min-width: 1280px) {
+  #app .admin-insights .admin-content .bars { gap: 3px; }
+  #app .admin-insights .admin-content .bars article { min-width: 30px; }
+}
+#app .admin-insights .admin-content .operations-workbench .activation-management { background: #0a1d2cbf; border-color: var(--insight-edge); }
+#app .admin-insights .admin-content .operations-workbench .season-slot-switcher :is(small, span) { color: #bed4de; }
+#app .admin-insights .admin-content .operations-workbench .operations-nav button small { font-weight: 400; }
+@media (min-width: 1101px) {
+  #app .admin-insights .admin-content .operations-workbench .operations-nav { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  #app .admin-insights .admin-content .operations-workbench .operations-nav button { display: grid; gap: 5px; align-content: start; }
+}
+#app .admin-insights .admin-content .tournament-page .registry { container-type: inline-size; }
+#app .admin-insights .admin-content .tournament-page .registry > article {
+  grid-template-columns: minmax(0,1fr) minmax(440px,48%) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 16px;
+}
+#app .admin-insights .admin-content .tournament-page .registry dl { grid-template-columns: 1fr 1fr 1.5fr 1.2fr; gap: 12px; margin: 0; }
+#app .admin-insights .admin-content .tournament-page .registry dl > div { min-width: 0; }
+#app .admin-insights .admin-content .tournament-page .registry dd { overflow-wrap: anywhere; }
+#app .admin-insights .admin-content .tournament-page .registry .tournament-participant-counts > span { color: #b6cbd5; }
+#app .admin-insights .admin-content .tournament-page .registry .actions { gap: 8px; }
+#app .admin-insights .admin-content .season-editor .pool-picker { min-width: 0; width: 100%; box-sizing: border-box; }
+#app .admin-insights .admin-content .season-editor .pool-picker > header { display: flex; min-width: 0; flex-wrap: wrap; }
+#app .admin-insights .admin-content .season-editor .pool-picker > header input { flex: 1 1 175px; min-width: 0; padding-inline: 10px; }
+#app .admin-insights .admin-content .season-editor .pool-picker > header span { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+#app .admin-insights .admin-content .season-editor .pool-grid {
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,143px),1fr));
+}
+#app .admin-insights .admin-content .season-editor .pool-grid button.selected {
+  border-color: #dfbe80;
+  background: linear-gradient(120deg,#49391d,#27271c);
+  box-shadow: inset 0 -2px #ddbd7d;
+}
+#app .admin-insights .admin-content .season-editor .pool-grid button.locked { border: 3px double #ffdda3; }
+#app .admin-insights .admin-content .season-editor .pool-card-copy small { color: #c1ceda; }
+#app .admin-insights .admin-content .season-editor .pool-grid button.selected small { color: #ddca9d; }
+#app .admin-insights .admin-content .season-editor .pool-grid {
+  grid-auto-rows: max-content;
+  align-content: start;
+  scroll-padding: 4px;
+  overscroll-behavior: contain;
+  scrollbar-color: #568491 #0a1d2c;
+}
+#app .admin-insights .admin-content .season-editor .pool-grid button {
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-template-columns: minmax(0,1fr);
+  min-height: min-content;
+  min-width: 0;
+  height: auto;
+  align-content: start;
+  gap: 6px;
+  padding: 6px;
+}
+#app .admin-insights .admin-content .season-editor .pool-grid .pool-card-art { width: 100%; aspect-ratio: 8/5; display: block; min-width: 0; }
+#app .admin-insights .admin-content .season-editor .pool-grid .pool-card-copy { display: grid; gap: 3px; }
+#app .admin-insights .admin-content .season-editor .pool-grid .pool-card-copy small {
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Keep connection notices clear of participant actions, even in a short landscape viewport. */
+#app .admin-insights .tournament-page .mask.with-notice {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+#app .admin-insights .tournament-page .mask.with-notice .detail {
+  min-height: 0;
+  max-height: 100%;
+  max-width: 100%;
+}
+#app .admin-insights .tournament-page .admin-notice-button { margin-bottom: 10px; }
+#app .admin-insights .tournament-page :is(.admin-notice-button, .detail-notice) {
+  max-width: min(100%, 560px);
+  max-height: max(44px, 20dvh);
+  padding: 8px 14px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: #152b3d;
+  color: #ffe8b6;
+  border: 1px solid #bc9c66;
+}

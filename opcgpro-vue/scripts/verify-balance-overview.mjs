@@ -77,6 +77,14 @@ adminApi.balanceResearch=async (q,group,page,snapshot,order)=>{
 window.calls=[]
 adminApi.balanceOverview=async(q,signal)=>{
   window.lastSignal=signal
+  if (location.search.includes('same-point')) {
+    const masters = data.masters.map(m => ({...m, samples:40, wins:20, known:40}))
+    const ranks = location.search.includes('mixed') ? [0,1,1,2,3,4] : [0,0,0,0,0,0]
+    const matchups = masters.flatMap((m,i) => masters.filter(o => m !== o).map(o => ({
+      masterId:m.masterId, opponentMasterId:o.masterId, samples:8, wins:4 + Math.sign(ranks[masters.indexOf(o)] - ranks[i]),
+    })))
+    return {...data, masters, matchups}
+  }
   if(window.storageBusy)throw new PlatformRequestError('暂时无法保存',503,'storage_unavailable','test-busy')
   window.calls.push(q)
   if(preparing && Date.parse(q.to)-Date.parse(q.from)===29*86400000)
@@ -94,7 +102,11 @@ adminApi.balanceOverview=async(q,signal)=>{
   return data
 }
 adminApi.cardAnalyticsDetail=async(id,q)=>{window.detail={id,q};return {summary:{...data.cards[0],gihWins:28,gnsWins:16,gihWinRate:.8,gnsWinRate:16/35,handCoverageSamples:70,averageQuantity:2,inclusionRate:70/240,winRate:44/70,eligibleSampleSize:240,includedMatches:60},breakdowns:[],quantityDistribution:[],turnDistribution:[],matchups:[],recentMatches:[],versionScope:{...versionScope,appliedEffectVersion:q.effectVersion==='all'?null:q.effectVersion},outcomes:{...outcomes,excluded:q.excludeOutcomes}}}
-adminApi.masterAnalytics=async q=>{window.master=q;return {selectedMasterId:q.masterId||null,versionScope,outcomes,items:[],matchups:[],trend:[],popularDecks:[]}}
+adminApi.masterAnalytics=async q=>{
+  window.master=q
+  const cards = location.search.includes('same-point') ? {items:[],total:0,summary:{versionScope,outcomes}} : undefined
+  return {selectedMasterId:q.masterId||null,versionScope,outcomes,items:[],matchups:[],trend:[],popularDecks:[],cards}
+}
 window.revoke=()=>{authState.verified=false;platformState.account=null}
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:Page}]})
 createApp({render:()=>h(Page)}).use(router).mount('#app')
@@ -158,6 +170,55 @@ try{
      verify()
    }),expected)
  }
+ // A mixed plot must not move the target when its list appears on hover.
+ await page.setViewportSize({width:1440,height:900})
+ await page.goto(server.resolvedUrls.local[0]+'balance-test?same-point&mixed')
+ const mixedPoint = page.locator('.plot .grouped')
+ await mixedPoint.waitFor()
+ await page.mouse.move(0,0)
+ await mixedPoint.evaluate(el => el.closest('.plot').scrollIntoView({block:'center',behavior:'instant'}))
+ const box = await mixedPoint.boundingBox()
+ const x = box.x + box.width/2, y = box.y + box.height/2
+ await page.mouse.move(x,y)
+ await page.locator('.point-choices').waitFor()
+ assert.ok(Math.abs((await mixedPoint.boundingBox()).y - box.y) < 1)
+ assert.equal(await mixedPoint.innerText(), '2')
+ const choicesAtPoint = page.locator('.point-choices [data-card]')
+ const idsAtPoint = () => choicesAtPoint.evaluateAll(nodes => nodes.map(n => n.dataset.card).sort())
+ assert.deepEqual(await idsAtPoint(), ['S01-03M2', 'S01-04M2'])
+ await page.mouse.click(x,y)
+ await page.waitForFunction(() => document.activeElement?.matches('.point-choices button'))
+ // The same marker also covers two neighbouring centres at this viewport.
+ assert.deepEqual(await idsAtPoint(), ['S01-01M1', 'S01-02M3', 'S01-03M2', 'S01-04M2'])
+ assert.equal(await page.locator('.point-choices').getAttribute('aria-label'), '位置相近的主宰')
+ // Distinct masters may have identical usage and non-mirror win rates.
+ await page.goto(server.resolvedUrls.local[0]+'balance-test?same-point')
+ const marker = page.locator('.plot button.grouped')
+ await marker.waitFor()
+ assert.equal(await marker.textContent(), '6')
+ const choices = page.locator('.point-choices button')
+ const ids = await choices.locator('[data-card]').evaluateAll(cards => cards.map(card => card.dataset.card))
+ assert.equal(new Set(ids).size, 6)
+ for (const [index, id] of ids.entries()) {
+   await page.setViewportSize(index % 2 ? {width:390,height:844} : {width:1440,height:900})
+   await marker.click()
+   await page.waitForFunction(() => document.activeElement?.matches('.point-choices button[aria-pressed=true]'))
+   const choice = choices.nth(index)
+   await page.evaluate(() => { window.master = null })
+   if (index % 2) { await choice.focus(); await page.keyboard.press('Enter') }
+   else await choice.click()
+   await page.waitForFunction(() => window.master)
+   assert.equal(await page.evaluate(() => window.master.masterId), id)
+   await page.locator('.master-drawer[open]').waitFor()
+   assert.equal(await page.getByText(/版本与请求不一致|查询不一致/).count(), 0)
+   await page.keyboard.press('Escape')
+   await page.locator('.master-drawer[open]').waitFor({state:'hidden'})
+   await page.locator('.balance-back').click()
+   await page.waitForFunction(() => document.activeElement?.closest('.point-choices'))
+   assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+   assert.ok(await choice.evaluate(button => document.activeElement === button))
+ }
+ await page.setViewportSize({width:1280,height:720})
  await page.goto(server.resolvedUrls.local[0]+'balance-test')
  await page.locator('.row').first().waitFor()
  const q=await page.evaluate(()=>window.calls[0])
