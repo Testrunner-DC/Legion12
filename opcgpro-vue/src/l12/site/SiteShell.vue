@@ -80,6 +80,8 @@ const inBattleArea = computed(() => route.meta.section === 'battle'
   || (route.name === 'decks' && route.query.from === '/battle'))
 const nav = computed(() => inBattleArea.value ? battleNav : mainNav)
 const siteUiStates = computed(() => usesSiteUiStates(route.meta))
+const readingRoutes = new Set(['home', 'news', 'news-detail', 'products', 'videos', 'rules', 'tutorial-preview', 'solo-challenges'])
+const readingSurface = computed(() => typeof route.name === 'string' && readingRoutes.has(route.name))
 const accountGate = computed(() => route.meta.requiresAccount === true && !platformState.account)
 const authMode = ref<'login' | 'register'>('login')
 const auth = reactive({ username: '', password: '' })
@@ -346,7 +348,7 @@ onBeforeUnmount(() => {
       <router-link v-if="route.path !== '/battle'" to="/battle">返回大厅</router-link>
       <button type="button" :disabled="!!l12State.matchRequest" @click="cancelMatchmaking()">取消匹配</button>
     </aside>
-    <main class="site-content" :class="{ 'ui-state-scope': siteUiStates }" :inert="Boolean(modal)"><MaintenanceTicker v-if="route.meta.section === 'battle'"/><slot /></main>
+    <main class="site-content" :class="{ 'ui-state-scope': siteUiStates, 'reading-surface': readingSurface }" :inert="Boolean(modal)"><MaintenanceTicker v-if="route.meta.section === 'battle'"/><slot /></main>
 
     <div v-if="modal" class="site-modal-mask ui-state-scope" @click.self="closeSiteModal">
       <L12SettingsModal v-if="modal === 'settings'" @close="closeSiteSettings" @feedback="openSiteFeedback"/>
@@ -497,3 +499,4 @@ onBeforeUnmount(() => {
 .mobile-brand{min-width:44px;min-height:44px}.site-mobile-head button{min-width:44px;min-height:44px}
 </style>
 <style scoped src="./accountEntry.css"></style>
+<style src="./readingSurface.css"></style>

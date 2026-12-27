@@ -69,7 +69,6 @@
   & .mine-public-state {padding-inline:10px}
 }
 @media (min-width: 901px) {
-  #app .deck-page :is(.plaza-grid,.mine-grid) {grid-template-columns:repeat(2,minmax(0,1fr))}
   #app .deck-page .page-head {margin-bottom:0}
   #app .deck-page .deck-tabs {width:max-content;margin:-70px auto 20px;min-height:50px;gap:1.25rem;border:0}
   #app .deck-page .deck-tabs button {min-width:106px}
@@ -88,6 +87,26 @@
   & .deck-cover__copy>* {width:100%;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
   & .deck-cover__copy b {color:white;font-weight:800;font-size:clamp(14px,4.35cqw,32px);line-height:1.31}
   & .deck-cover__copy :is(small,span,em) {font-size:clamp(11px,2.5cqw,16px);line-height:1.35;color:#ffedca}
+}
+/* Keep the title clear of the fanned cards. The detail hero has its own overlay. */
+#app :is(.deck-page,.deck-builder-shell) .deck-cover {
+  &::after {background:linear-gradient(0deg,#04101efa,transparent 70%),linear-gradient(32deg,#04101ef5,transparent 56%)}
+  & .deck-cover__copy {
+    inset:auto 36% 7% 4%;display:grid;grid-template-columns:fit-content(42%) minmax(0,1fr);
+    align-items:baseline;gap:clamp(1px,.6cqw,4px) .45em;text-align:left;text-shadow:0 1px 4px #000,0 1px 8px #000b;
+  }
+  & .deck-cover__copy b {
+    grid-area:1/1/2/-1;font-size:clamp(14px,3.85cqw,23px);line-height:1.25;
+    white-space:normal;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  }
+  & .deck-cover__copy :is(small,span,em) {font-size:clamp(11px,3cqw,15px)}
+  & .deck-cover__copy small {width:auto;color:#e8ce99;letter-spacing:0}
+  & .deck-cover__copy small::after {content:"";display:inline-block;height:.8em;border-right:1px solid #e8ce9980;margin-left:.55em}
+  & .deck-cover__copy em {grid-column:1/-1;color:#d0dce5}
+}
+/* The compact cover omits its context at this size. Give the master the entire row. */
+@container (max-width:240px) {
+  #app :is(.deck-page,.deck-builder-shell) .deck-cover .deck-cover__copy span {grid-column:1/-1}
 }
 #app .public-deck-detail {
   & .detail-head {isolation:isolate;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:clamp(155px,16vw,286px);padding:3% 4% 3% 28%;background:#122030;border:1px solid #d9b47688}
@@ -120,9 +139,9 @@
   & .deck-entry-row:is(:hover,:focus-within) {background:#d6a85b22;box-shadow:inset 2px 0 #e7be75}
   & .deck-entry-row button:not(:disabled):hover,& .pool-count-controls button:not(:disabled):hover {color:#ffe3aa;border-color:#e6c282}
   & .pool-count-controls {background:#091622;border:1px solid #ae926047}
-  & .deck-list-header .deck-cover .deck-cover__copy {inset:0 29% 0 28%;gap:1px}
+  & .deck-list-header .deck-cover .deck-cover__copy {inset:auto 30% 6% 4%;gap:1px}
   & .deck-list-header .deck-cover .deck-cover__cards {width:32%}
-  & .deck-list-header .deck-cover .deck-cover__copy b {font-size:clamp(12px,4.7cqw,17px)}
+  & .deck-list-header .deck-cover .deck-cover__copy b {font-size:clamp(12px,4cqw,17px)}
   & .deck-list-header .deck-cover .deck-cover__copy :is(span,em) {font-size:11px}
 }
 #app .card-archive {

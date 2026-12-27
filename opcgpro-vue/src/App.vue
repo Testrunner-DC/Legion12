@@ -166,9 +166,9 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 :root[data-l12-card-size="medium"] .deck-card-grid{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
 :root[data-l12-card-size="large"] .deck-card-grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}
 @media(min-width:701px){
-  :root[data-l12-card-size="small"] .mine-grid,:root[data-l12-card-size="small"] .plaza-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-  :root[data-l12-card-size="medium"] .mine-grid,:root[data-l12-card-size="medium"] .plaza-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  :root[data-l12-card-size="large"] .mine-grid,:root[data-l12-card-size="large"] .plaza-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root[data-l12-card-size="small"] .mine-grid,:root[data-l12-card-size="small"] .plaza-grid{--deck-column-min:290px}
+  :root[data-l12-card-size="medium"] .mine-grid,:root[data-l12-card-size="medium"] .plaza-grid{--deck-column-min:338px}
+  :root[data-l12-card-size="large"] .mine-grid,:root[data-l12-card-size="large"] .plaza-grid{--deck-column-min:410px}
 }
 :root[data-l12-card-size="small"] .hand-card-wrap{width:64px;flex-basis:64px;height:89px}
 :root[data-l12-card-size="small"] .hand-card-wrap .card-tile{width:64px;height:89px;flex-basis:64px}

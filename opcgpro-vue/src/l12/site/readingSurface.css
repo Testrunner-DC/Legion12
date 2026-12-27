@@ -1,0 +1,97 @@
+/* 仅限阅读页面。图片、裁切和布局由原组件控制。 */
+#app .site-content:where(.reading-surface) {
+  --fine-gold:#e6cb90;--fine-white:#f5f0e6;--fine-ink:#d7e1e8;--fine-muted:#a6b9c7;--fine-line:#b6aa9042;
+  --fine-teal:#91dcd7;--fine-panel:linear-gradient(119deg,#142839ed,#0d1d2ce8);
+  --fine-field:linear-gradient(107deg,#081522ec,#0b1826aa 78%,#0b1726c9),url('../../assets/l12/scenes/vault.svg') right -10vw top -3vw / max(960px,98vw) auto no-repeat,radial-gradient(ellipse at 76% 0,#28455d,#0b1827 70%);
+  background:var(--fine-field);
+}
+
+#app .site-content:where(.reading-surface) :is(.official-home,.news-page,.rules-page,.preview,.solo-page){background:transparent;color:var(--fine-ink)}
+
+#app .site-content:where(.reading-surface) :is(.official-home,.news-page,.rules-page,.preview,.solo-page) :is(h1,h2,h3){color:var(--fine-white)}
+
+#app .site-content:where(.reading-surface) :is(.news-page,.rules-page,.solo-page) :is(input,select){background-color:#081726;border-color:#597686a3;color:#e0e8ef}
+
+#app .site-content:where(.reading-surface) :is(.news-page,.rules-page,.solo-page) input::placeholder{color:#a5b6c3}
+
+#app .site-content:where(.reading-surface) :is(.news-page,.rules-page,.solo-page) :is(input,select):focus-visible{border-color:var(--fine-teal)}
+
+#app .site-content:where(.reading-surface) .official-home {
+  & :is(.news-section,.products-section,.community-video-section){background:transparent;color:var(--fine-white)}
+  & .products-section{background-color:#14283a60}
+  & .hero-copy :is(small,strong),& :is(.section-heading,.products-heading) a{color:var(--fine-gold)}
+  & .hero-copy h1{color:#fff9e9}
+  & .hero-copy p{color:#e5edf3}
+  & :is(.section-heading,.products-heading) small{color:var(--fine-teal)}
+  & :is(.section-heading,.products-heading,.home-card-copy,.product-category-index a,.product-track a){border-color:var(--fine-line)}
+  & :is(.home-card-copy,.product-track,.featured-product,.product-category-index) b{color:var(--fine-white)}
+  & :is(.home-card-copy,.product-track,.featured-product,.product-category-index) small{color:var(--fine-gold)}
+  & .home-card-copy :is(time,p){color:var(--fine-muted)}
+  & .official-footer{background-color:#081421;border-color:var(--fine-line)}
+}
+
+#app .site-content:where(.reading-surface) .news-page {
+  & :is(.category-tabs,.list-entry,.detail-page-head,.article-meta,.video-card,.news-detail,header){border-color:var(--fine-line)}
+  & :is(.entry-meta span,.video-byline em,.article-meta span,.back-to-list,.content-page-actions a){color:var(--fine-teal)}
+  & :is(.entry-meta time,.article-meta time,.video-byline time,.summary){color:var(--fine-muted)}
+  & :is(.entry-meta strong,.video-external,.product-list footer a){color:var(--fine-gold)}
+  & .list-entry.pinned h2,& .video-card-copy b{color:var(--fine-white)}
+  & .category-tabs button:not(.active){color:#c2d2de}
+  & .category-tabs button.active{color:var(--fine-teal);background-color:#1840508a;border-color:#7fcfc9}
+  & .news-detail{background-color:#0e1e2d}
+  & .article-content>p{color:var(--fine-ink)}
+}
+
+#app .site-content:where(.reading-surface) .rules-page {
+  & :is(.rules-head,.rules-home-section>header,.rule-tools,.rules-breadcrumb,.faq-result-bar,.section-lead){border-color:var(--fine-line)}
+  & :is(.material-grid,.qa-entry-grid) button,& :is(.rule-layout main,.version-list,.entry-grid,.faq-list,.policy-grid)>article,& :is(.rule-layout aside,.section-lead,.faq-search-panel,.faq-category-section,.faq-product-section){background:var(--fine-panel);border-color:var(--fine-line)}
+  & .qa-entry-grid button{background:linear-gradient(110deg,#143040dc,#0c1f30eb);border-color:#59989f70}
+  & :is(.rules-head,.material-grid,.section-lead,.rule-layout aside,.rule-layout article header,.faq-title) small,& .rules-home-section header small,& .material-grid button i,& .rule-layout article header b{color:var(--fine-gold)}
+  & :is(.material-grid,.qa-entry-grid) button b{color:var(--fine-white)}
+  & .qa-entry-grid button :is(small,i),& .faq-toggle,& .faq-number{color:var(--fine-teal)}
+  & :is(.material-grid,.qa-entry-grid) button span,& .section-lead p,& .rules-head p,& .rules-home-section header p{color:#b2c4d1}
+  & :is(.rule-layout main,.entry-grid,.faq-answer) p{color:var(--fine-ink)}
+  & .faq-list>article.open{border-color:#d9bc7b8c}
+  & .faq-answer{background-color:#0b1c2b}
+  & .faq-question{color:var(--fine-white)}
+}
+
+#app .site-content:where(.reading-surface) .preview {
+  border-color:var(--fine-line);
+  & :is(header,footer){background-color:#0d1e2de6;border-color:var(--fine-line)}
+  & section{background:var(--fine-panel);border-color:var(--fine-line)}
+  & :is(header strong,.copy h1){color:var(--fine-white)}
+  & :is(.copy small,.copy h2 span,header a){color:var(--fine-gold)}
+  & .copy p{color:var(--fine-ink)}
+  & footer p{color:#b1c5d2}
+  & .advance{border-color:#7eb1bb9e;color:#a0e1dc}
+  & :is(.login,button[aria-current]){background:linear-gradient(110deg,#d8b778,#f8dfaa 54%,#cfaa65);color:#251f15;border-color:#f4d391}
+}
+
+#app .site-content:where(.reading-surface) .solo-page {
+  & :is(.goal,.search,.modes p){background:var(--fine-panel);border-color:var(--fine-line)}
+  & .topic{background-color:#112838;border-color:var(--fine-line);color:var(--fine-white)}
+  & .current .topic{background-color:#1b3c49;color:var(--fine-white)}
+  & .modes strong,& .goal h2,& header a{color:var(--fine-gold)}
+  & :is(.tip,.intro){color:#b5cbd7}
+  & .example{color:var(--fine-teal);border-color:#8ec9c669}
+}
+
+#app .site-content:where(.reading-surface) .article-season-summary {
+  background:linear-gradient(115deg,#122637,#0b1a2a);border-color:var(--fine-line);
+  & .article-season-source{border-color:var(--fine-line);color:#acc2d1}
+  & .article-season-source strong{color:var(--fine-white)}
+}
+
+#app .site-content:where(.reading-surface) .rules-card-summary {
+  & .rules-card,& .restriction-group{border-color:#acb8b940;background-color:#091827a1}
+  & .rules-card b{color:var(--fine-white)}
+  & .rules-card small,& .rule-explanation{color:var(--fine-muted)}
+  & .rules-card-section h3,& .rule-limit:not(.banned){color:var(--fine-gold)}
+  & .rules-card-section h3 small{color:var(--fine-teal)}
+}
+
+@media(hover:hover) {
+ #app .site-content:where(.reading-surface) :is(.material-grid,.qa-entry-grid) button:hover{border-color:#debe82}
+ #app .site-content:where(.reading-surface) :is(.list-entry:hover h2,.video-card:hover b,.home-editorial-card:hover b,.rules-card:hover b){color:var(--fine-gold)}
+}
