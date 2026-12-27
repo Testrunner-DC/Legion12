@@ -24,6 +24,14 @@ async function verify([width,height,mode='auto']) {
         const b=el.getBoundingClientRect()
         const hit=(x,y)=>el.contains(document.elementFromPoint(b.x+x*b.width,b.y+y*b.height))
         if(!b.width || !b.height || !hit(.5,.5))return ['center']
+        if(el.matches('.relic-zone > .card-tile')){
+          const w=el.offsetWidth,h=el.offsetHeight
+          if(Math.abs(w*7/5-h)>1.25)return ['relic ratio']
+          const rotated=el.classList.contains('tapped')
+          // Logical dimensions remain independent of the outer viewport transform.
+          const z=el.parentElement
+          if((rotated?h:w)>z.clientWidth+1||(rotated?w:h)>z.clientHeight+1)return ['relic content box']
+        }
         for(let parent=el.parentElement;parent;parent=parent.parentElement){
           const style=getComputedStyle(parent),r=parent.getBoundingClientRect()
           if((style.overflowX!=='visible'&&(b.left<r.left-1||b.right>r.right+1))||

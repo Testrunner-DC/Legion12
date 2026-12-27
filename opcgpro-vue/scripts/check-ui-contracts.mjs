@@ -704,8 +704,10 @@ const contracts = [
     && playerMat.includes('.trial-zone{position:relative;z-index:6;display:flex;'), '试炼及后续额外区必须移出六格战场，第一张对齐主宰，同侧两张横向并排，且不侵入手牌'],
   [playerMat.includes('.mat-piles .pile,.mat-piles .pile.deck{box-sizing:border-box;width:100px;height:140px;min-height:140px}')
     && playerMat.includes('.relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}')
-    && playerMat.includes('.relic-zone :deep(.card-tile){width:127.65px;height:178.71px;flex-basis:127.65px;aspect-ratio:5/7}')
-    && playerMat.includes('.relic-zone :deep(.card-tile.tapped){width:calc(100cqw * 5 / 7);height:100cqw;max-width:100cqh;max-height:100cqw;flex-basis:calc(100cqw * 5 / 7)}')
+    && playerMat.includes('.relic-zone > :deep(.card-tile) {')
+    && playerMat.includes('--relic-face-height:min(100cqh,140cqw);')
+    && playerMat.includes('width:calc(var(--relic-face-height) * 5 / 7);height:var(--relic-face-height);aspect-ratio:5/7')
+    && playerMat.includes('.relic-zone > :deep(.card-tile.tapped) {--relic-face-height:min(100cqw,140cqh)}')
     && playerMat.includes('.mat-piles{transform:none}')
     && playerMat.includes('.mat-piles .pile span{left:5px;bottom:5px;padding:3px 6px')
     && playerMat.includes('.mat-piles .pile .pile-count{right:5px;top:5px;min-width:34px!important;height:28px!important;padding:0 8px!important'), '圣物区及内部卡面必须保持5:7卡牌比例；牌库和墓地名称与留有内边距的计数盒必须完整收在各自容器内'],
