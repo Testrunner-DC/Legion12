@@ -300,6 +300,10 @@ try {
   assert.equal(await count('integrity-audits'),2)
   await go('/admin/users/bugs')
   await layout('bugs','.bug-row')
+  // Direct entry must resolve the shared palette without first visiting a game page.
+  const art = await page.locator('.admin-page').evaluate(node => getComputedStyle(node).backgroundImage)
+  assert.match(art, /url\(/, 'admin vault texture is missing')
+  assert.match(await page.locator('.bugs-page .filters button').evaluate(n => getComputedStyle(n).backgroundImage), /gradient\(/)
   const history=btn('处理记录（按需读取）')
   const bugButtons=page.locator('.bug-row button')
   await bugButtons.first().waitFor()

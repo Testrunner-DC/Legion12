@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../site/vaultSurfaces.css'
 import { opposingSeat } from "../variantAccess"
 import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
@@ -254,6 +255,5 @@ onBeforeUnmount(() => { stopRecordExport(); window.removeEventListener('keydown'
 .hint{margin:7px 0 0;color:#859197;font-size:var(--l12-board-copy,13px);line-height:1.55}
 .card-choice{display:flex!important;align-items:center;gap:9px;padding:6px!important;text-align:left}.card-choice .l12-card-image{width:38px;height:52px;background:#050708}.card-choice span,.card-choice b,.card-choice small{display:block;min-width:0}.card-choice span{flex:1}.card-choice small{margin-top:3px;color:#849196;font-size:var(--l12-board-copy,13px)}.gm-hand{display:flex;gap:5px;overflow-x:auto;padding:5px 0 8px}.gm-hand button{flex:0 0 62px!important;width:62px!important;padding:3px!important;border-color:#354148!important;background:#080d11!important}.gm-hand button.active{border-color:#e2bc49!important;box-shadow:0 0 9px #c7963a66}.gm-hand .l12-card-image{display:block;width:54px;height:75px}.gm-hand span{display:block;overflow:hidden;margin-top:3px;color:#fff;font-size:var(--l12-board-copy,13px);text-overflow:ellipsis;white-space:nowrap}.gm-hand p{margin:4px;color:#758187;font-size:var(--l12-board-copy,13px)}
 </style>
-<style src="../site/vaultSurfaces.css"></style>
 <style scoped src="./gmSurfaces.css"></style>
 <style scoped src="./gmSurfaces.mobile.css"></style>

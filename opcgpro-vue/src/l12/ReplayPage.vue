@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './site/vaultSurfaces.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'
@@ -639,6 +640,5 @@ function openReplayFeedback() {
 .replay-loading .choose-file:hover{color:#231b0d;filter:brightness(1.1)}
 </style>
 <style src="./replayControls.css"></style>
-<style src="./site/vaultSurfaces.css"></style>
 <style src="./replayEntry.css"></style>
 <style src="./replayEntry.mobile.css"></style>

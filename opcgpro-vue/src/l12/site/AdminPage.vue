@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './vaultSurfaces.css'
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AdminSampleSwitch from './AdminSampleSwitch.vue'
@@ -172,6 +173,5 @@ body:has(.admin-page)::before{display:none}
 @media(max-width:600px){.admin-page .admin-content>*>header :is(h1,h2,h3){font-size:19px}}
 </style>
 
-<style src="./vaultSurfaces.css"></style>
 <style src="./adminWorkspace.css"></style>
 <style src="./adminWorkspace.mobile.css"></style>
