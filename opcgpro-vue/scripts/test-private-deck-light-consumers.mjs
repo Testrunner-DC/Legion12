@@ -53,7 +53,7 @@ Object.assign(globalThis, {
   localStorage,
   sessionStorage,
   window: Object.assign(windowEvents, {
-    setTimeout, clearTimeout,
+    localStorage, setTimeout, clearTimeout,
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   }),
   document: Object.assign(documentEvents, {
@@ -500,12 +500,13 @@ function profileComponent() {
   })
 }
 const battleResumeModule = await import(productionModuleUrl(read('src/l12/site/battleResume.ts')))
+const tutorialProgress = await import(productionModuleUrl(read('src/l12/tutorial/tutorialProgress.ts')))
 function battleResumeComponent() {
   return compileComponent('src/l12/site/BattleResumeActions.vue', {
     vue, '@/l12/platform': { authState, platformState }, '@/l12/decks': deckModule,
     '@/l12/net': netModule,
     './battleResume': battleResumeModule,
-    '../tutorial/tutorialProgress': { loadGuidedTutorialProgress: () => ({done:0}), tutorialSceneSequence:['first','second'] },
+    '../tutorial/tutorialProgress': tutorialProgress,
     'vue-router': routeModule,
   })
 }
@@ -926,6 +927,29 @@ await check('Profile preserves must-change gates and form drafts without any pri
 
 // The user removed both Home shortcuts. Preserve the four lifecycle cases,
 // now proving zero reads rather than testing the retired recent-deck consumer.
+await check('explicit tutorial exit hides the CTA across remounts without affecting other accounts or active games', async () => {
+  resetIdentity()
+  const seed = JSON.stringify({version:3,done:2})
+  const key = id => tutorialProgress.guidedTutorialStorageKey(id)
+  for (const id of ['account-A', 'account-B']) localStorage.setItem(key(id), seed)
+  Object.assign(netModule.l12State, {accountId:'account-A',game:null,room:null,status:'online',
+    recoveryPhase:'snapshot-acknowledged',leavingRoom:false})
+  const first = mount(battleResumeComponent()); await flush()
+  assert.equal(first.state.followUp, 'tutorial')
+  first.state.dismissTutorial(); await flush()
+  assert.equal(first.state.followUp, '')
+  assert.equal(localStorage.getItem(key('account-A')), seed)
+  first.unmount()
+  const second = mount(battleResumeComponent()); await flush()
+  assert.equal(second.state.followUp, '')
+  platformState.account = {...platformState.account,id:'account-B'}; await flush()
+  assert.equal(second.state.followUp, 'tutorial')
+  platformState.account = {...platformState.account,id:'account-A'}
+  netModule.l12State.game = {matchId:'active',phase:'Main'}; await flush()
+  assert.equal(second.state.canContinue, true)
+  netModule.l12State.game = null; second.unmount()
+})
+
 await check('BattleResumeActions has no private read for a verified idle account', async () => {
   resetIdentity(); netModule.l12State.game = null
   const requests = captureRequests(requestPath => Promise.reject(new Error(`unexpected ${requestPath}`)))

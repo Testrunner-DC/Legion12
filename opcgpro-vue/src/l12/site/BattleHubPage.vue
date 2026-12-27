@@ -55,6 +55,10 @@ const props = withDefaults(defineProps<{ matchmakingOnly?: boolean; overlayTarge
 const router = useRouter()
 const tab = ref<'match' | 'friendly' | 'watch' | 'tutorial'>('match')
 watch(() => props.initialTab, next => { tab.value = next }, { immediate: true })
+function exitTutorial() {
+  tab.value = 'match'
+  if (router.currentRoute.value.name !== 'battle') void router.replace('/battle')
+}
 const roomCode = ref('')
 const friendView = ref<'create' | 'join'>('create')
 const roomOptions = ref<RoomOptions>({ matchModeId: 'friendly', spectating: 'public', handVisibility: 'request', disasterMode: 'all', useCardRestrictions: false })
@@ -1006,7 +1010,7 @@ async function copyRoomCode() {
       </section>
 
       <PublicWatchPanel v-else-if="tab === 'watch'" :catalog-by-id="byId" :maintenance="maintenanceActive" :ensure-connected="ensureConnected" />
-      <TutorialPage v-else embedded />
+      <TutorialPage v-else embedded @exit-tutorial="exitTutorial" />
     </template>
     <SavedDeckSelector :open="deckSelectorOpen" :lounge="!props.matchmakingOnly" :lobby-deck="currentDeck ?? undefined" :mode="deckSelectorScope" :guest-decks="guestDeckList"
       :teleport-target="props.overlayTarget"

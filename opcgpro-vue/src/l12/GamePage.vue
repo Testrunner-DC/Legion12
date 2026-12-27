@@ -27,7 +27,7 @@ import { gameAction, l12State, leaveRoom, visitBattleLobby } from './net'
 import { completedMatchPractice, connect, createTutorial, send } from './net'
 import { tournamentRoomLoadingState } from './tournamentRoomLoadingState'
 import { authState, platformState } from './platform'
-import { tutorialSceneSequence, guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
+import { tutorialSceneSequence, setTutorialDismissed, guidedTutorialPersistenceState, loadGuidedTutorialProgress, recordGuidedSceneReview, retryGuidedTutorialProgress } from './tutorial/tutorialProgress'
 import SoloResult from './tutorial/SoloResult.vue'
 import { challengeId, currentPractice, practiceCreated, practiceFrom, type Practice } from './tutorial/tutorialPractice'
 import { tutorialHandoffDecision, isTutorialTrial, type TutorialHandoffBinding } from './tutorial/tutorialCourse'
@@ -69,7 +69,7 @@ const campaignResult = computed(() => campaign.value && tutorial.value?.status =
 const lateralMove = computed(() => tutorial.value?.lessonId === 'move' && campaignResult.value
   && !game.value?.players[game.value.you]?.field[0]?.some(c => c?.cardId === 'ST01-05'))
 const receiptReady = computed(() => !!tutorial.value && acceptedTutorialHandoffIdentity.value === tutorialCompletionIdentity(tutorial.value))
-const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; sample?: boolean; practice: Practice | null; phase: 'leaving' | 'creating' } | null>(null)
+const tutorialTransition = ref<{ binding: TutorialHandoffBinding; target: TutorialLessonId | null; sample?: boolean; quitCourse?: boolean; practice: Practice | null; phase: 'leaving' | 'creating' } | null>(null)
 const tutorialPresentationBusy = ref(false)
 const tutorialProgressUnsaved = ref(false)
 const tutorialProgressRetryIdentity = ref('')
@@ -85,10 +85,10 @@ function clearExpectedTutorialExitNotice() {
   // unexpected errors; the normal closure message is not a teaching failure.
   if (l12State.notice === '房间已关闭' || l12State.notice === '已离开结算并返回大厅') l12State.notice = ''
 }
-function beginTutorialHandoff(target: TutorialLessonId | null) {
+function beginTutorialHandoff(target: TutorialLessonId | null, quitCourse = false) {
   const current = tutorial.value
   if (!current || tutorialTransition.value || l12State.pendingAction) return false
-  tutorialTransition.value = { target, practice: practice.value, phase: 'leaving', binding: {
+  tutorialTransition.value = { target, quitCourse, practice: practice.value, phase: 'leaving', binding: {
     accountId: current.accountId, token: platformState.token || '', sessionId: current.sessionId,
     connectionGeneration: current.connectionGeneration, roomCode: current.roomCode, matchId: current.matchId,
   } }
@@ -202,10 +202,16 @@ function leaveSample(restart = false) {
     tutorialTransition.value.sample = true
 }
 function restartTutorialScene() { if (tutorial.value) beginTutorialHandoff(tutorial.value.lessonId) }
-function exitTutorialMainline() {
+function returnFromCourse(owner: string) {
+  setTutorialDismissed(owner, true)
+  void router.replace('/battle')
+}
+function exitTutorialMainline(action: 'return' | 'quit' = 'return') {
+  const quitOwner = action === 'quit' && campaign.value && !practice.value && !tutorial.value?.solo
+    ? tutorial.value?.accountId : undefined
   // Wait for our own roomLeft so only this normal exit can clear its closure notice.
   if (!tutorialTransition.value && tutorial.value && l12State.status === 'online'
-    && l12State.tutorialAvailable && beginTutorialHandoff(null)) return
+    && l12State.tutorialAvailable && beginTutorialHandoff(null, Boolean(quitOwner))) return
   const transition = tutorialTransition.value
   const ownTransition = transition && platformState.account?.id === transition.binding.accountId
     && platformState.token === transition.binding.token && l12State.sessionId === transition.binding.sessionId
@@ -213,6 +219,7 @@ function exitTutorialMainline() {
   const source = ownTransition ? transition.practice : practice.value
   clearTutorialTransition()
   if (tutorial.value || ownTransition && (!l12State.room || l12State.room.tutorial?.lessonId === transition?.target)) leaveRoom()
+  if (quitOwner) return returnFromCourse(quitOwner)
   void router.push(transition?.sample ? '/sandbox' : source?.destination ?? '/battle/tutorial')
 }
 watch(() => [tutorialTransition.value?.phase, platformState.account?.id, platformState.token,
@@ -250,7 +257,13 @@ watch(() => [tutorialTransition.value?.phase, platformState.account?.id, platfor
     clearTutorialTransition(); l12State.notice = '账号、连接或场面已变化，请回到教学主线继续。'; return
   }
   if (decision !== 'ready') return
-  if (!transition.target) { clearExpectedTutorialExitNotice(); clearTutorialTransition(); void router.push(transition.sample ? '/sandbox' : transition.practice?.destination ?? '/battle/tutorial'); return }
+  if (!transition.target) {
+    clearExpectedTutorialExitNotice()
+    clearTutorialTransition()
+    if (transition.quitCourse) returnFromCourse(transition.binding.accountId)
+    else void router.push(transition.sample ? '/sandbox' : transition.practice?.destination ?? '/battle/tutorial')
+    return
+  }
   transition.phase = 'creating'
   if (import.meta.env.MODE === 'testrun' && transition.sample) {
     if (!startRun('manual')) { clearTutorialTransition(); void router.push('/sandbox') }
@@ -539,7 +552,7 @@ async function retryGameLoad() {
         :progress-retry-required="tutorialProgressRetryRequired"
         :accepted-handoff-identity="acceptedTutorialHandoffIdentity"
         :connected="l12State.status === 'online' && (tutorial.lessonId !== 'response' || l12State.recoveryPhase === 'snapshot-acknowledged')"
-        @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline" />
+        @continue-mainline="continueTutorialMainline" @restart-scene="restartTutorialScene" @exit-tutorial="exitTutorialMainline('quit')" />
       <!-- A sandbox match always exposes the panel: sandboxAction validates permission itself,
            and without an entry the creator had no way to drive either side. -->
       <GmPanel v-if="l12State.gmEnabled || l12State.room?.sandbox === true" :game="game"
@@ -622,7 +635,7 @@ async function retryGameLoad() {
     </Transition>
 </BattleOverlayPortal>
   </div>
-  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline">{{ tutorialTransition.sample ? '返回沙盒' : tutorialTransition.practice?.label ?? '退出到教学页' }}</button></main>
+  <main v-else-if="tutorialTransition" class="missing-game" data-tutorial-handoff="true" role="status" aria-live="polite"><h1 class="l12-waiting">正在进入下一步</h1><p>{{ tutorialTransitionSlow ? '场面衔接尚未完成，正在等待服务器确认。' : '向导正在为下一段练习准备新的场面…' }}</p><button type="button" @click="exitTutorialMainline()">{{ tutorialTransition.sample ? '返回沙盒' : tutorialTransition.practice?.label ?? '退出到教学页' }}</button></main>
   <main v-else-if="l12State.matchFound" ref="gamePageRoot" tabindex="-1" class="missing-game" data-state="matching" role="status" aria-live="polite"><h1 class="l12-waiting">匹配成功</h1><p>正在同步对局，请稍候……</p></main>
   <main v-else ref="gamePageRoot" tabindex="-1" class="missing-game" :data-state="missingGameState.kind" role="status" aria-live="polite">
     <small>{{ missingGameState.kind === 'waiting' ? 'TOURNAMENT ROOM' : missingGameState.kind === 'loading' ? 'LOADING' : 'LOAD FAILED' }}</small>
