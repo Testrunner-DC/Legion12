@@ -401,6 +401,16 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__too
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools .mobile-timed-clocks {
   width:clamp(132px,calc(var(--portrait-w) * .38),164px) !important;
   grid-template-rows:42px;
+  position:relative!important;
+  /* The 40px action slot cannot also fit a notice. Use the status line of
+     the existing clock, retaining both numeric countdowns underneath. */
+  &:has(> .operation-deadline-notice) .mobile-rail-clock strong { visibility:hidden }
+  & > .operation-deadline-notice {
+    position:absolute; inset:1px 1px auto; margin:0; padding:0; line-height:17px;
+    border:0; border-radius:0; font-size:11px; white-space:nowrap; letter-spacing:0;
+    & .deadline-full { display:none }
+    & .deadline-short { display:inline }
+  }
 }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock strong { font-size:11px; line-height:16px }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .mobile-rail-clock span { display:flex; align-items:center; justify-content:center; gap:2px }

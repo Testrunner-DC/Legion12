@@ -130,6 +130,8 @@ const stageSize = computed(() => l12State.gmEnabled
   ? { width: 2304, height: 1296 }
   : fullTable.value ? { width: 2048, height: 1152, fullTable: true, replay: props.replayPlaybackSpeed != null }
   : { width: 2048, height: 1264 })
+const mobileClockHost = ref<HTMLElement | null>(null)
+const portraitDock = ref(false)
 const {
   scale,
   compactViewport,
@@ -140,6 +142,7 @@ const {
   stageSize,
   gmPanelOpen: () => props.gmPanelOpen,
   afterUpdate: () => window.requestAnimationFrame(() => {
+    portraitDock.value = document.documentElement.hasAttribute('data-l12-battle-portrait')
     updateInspectorFloatRect()
     // 浮动详情的 transform 在本帧才写入，必须等 Vue 提交后再同步覆盖层。
     void nextTick(() => promptOverlayRef.value?.measurePromptDock())
@@ -2935,7 +2938,7 @@ function statusTexts(card: Card) {
           </section></BattleDockPortal>
           <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport" type="button" class="mobile-record-trigger" @click="mobileRecordOpen = true; mobileRecordMinimized = false">对局记录</button></BattleDockPortal>
           <BattleDockPortal lane="tools"><section v-if="mobileLandscapeViewport && mobileClockSeat != null"
-            class="mobile-timed-clocks" aria-label="当前对局计时">
+            ref="mobileClockHost" class="mobile-timed-clocks" aria-label="当前对局计时">
             <PlayerTurnClock class="mobile-rail-clock" :player-index="mobileClockSeat"
               :side="mobileClockSeat === viewMe.playerIndex ? 'my' : 'opponent'"
               :active="playersShareTurn(game.activePlayer, mobileClockSeat)" :team-turn="game.players.length > 2" :phase="game.phase" :ranked-clock="l12State.rankedClock" />
@@ -2948,7 +2951,7 @@ function statusTexts(card: Card) {
             </BattleDockPortal>
             <BattleDockPortal lane="context"><nav :ref="bindInspectionReturns" class="battle-inspection-returns" aria-label="恢复查阅窗口" /></BattleDockPortal>
           </section>
-          <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
+          <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :clock-host="portraitDock ? mobileClockHost : null" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
             :support-ids="supportIds" :can-support="eligibleSupportIds.length > 0" :support-ready="supportReady" :busy="gameActionsBusy" @command="gameActionsCommand" /></section></BattleDockPortal>
         </aside>

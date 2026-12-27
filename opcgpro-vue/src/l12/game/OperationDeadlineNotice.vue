@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { GameState, RankedClockView } from '../types'
 
 const props = defineProps<{
+  clockHost?: HTMLElement | null
   playerIndex: number
   phase: GameState['phase']
   rankedClock?: RankedClockView | null
@@ -45,10 +46,12 @@ const notice = computed(() => {
 </script>
 
 <template>
-  <p v-if="notice" class="operation-deadline-notice" :class="`tone-${notice.tone}`"
-    data-ui-contract="operation-deadline-notice" role="status" :title="notice.text" :aria-label="notice.text">
-    <span class="deadline-full">{{ notice.text }}</span><span class="deadline-short">{{ notice.compact }}</span>
-  </p>
+  <Teleport v-if="notice" :to="clockHost || 'body'" :disabled="!clockHost">
+    <p class="operation-deadline-notice" :class="`tone-${notice.tone}`"
+      data-ui-contract="operation-deadline-notice" role="status" :title="notice.text" :aria-label="notice.text">
+      <span class="deadline-full">{{ notice.text }}</span><span class="deadline-short">{{ notice.compact }}</span>
+    </p>
+  </Teleport>
 </template>
 
 <style scoped>
