@@ -1,0 +1,79 @@
+aside.gm-panel {
+  background: var(--l12-vault-panel);
+  border-color: #be9f67ad;
+}
+aside.gm-panel>header {
+  background: linear-gradient(110deg,#17364a,#0d1f30);
+  border-bottom: 1px solid #bfa67977;
+  padding: 7px 12px;
+}
+aside.gm-panel>header small {
+  color: var(--l12-vault-gold);
+  font-size: 10px;
+  letter-spacing: .14em;
+  font-family: inherit;
+}
+aside.gm-panel>header b { margin: 0; color: #fff4d9; font-size: 17px; }
+aside.gm-panel .security {
+  font-size: 12px;
+  line-height: 1.5;
+  background: linear-gradient(90deg,#294958a1,#213d4e6b);
+  color: #c3dce0;
+  padding: 6px 12px;
+}
+aside.gm-panel .target-tabs { padding-top: 8px; gap: 6px; }
+aside.gm-panel .gm-commands section { border-color: #bfac8059; padding: 10px 12px; }
+aside.gm-panel .gm-commands h3 {
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--l12-vault-gold);
+  margin: 0 0 5px;
+}
+aside.gm-panel .gm-commands h3:before {
+  content: '';
+  display: block;
+  height: 8px;
+  width: 8px;
+  transform: rotate(45deg);
+  background: linear-gradient(140deg,#ffe9ba,#ae8644);
+  border: 1px solid #e2bd77;
+}
+aside.gm-panel :is(input:not([type=checkbox]),select) {
+  background: #091b2a;
+  color: #f3ecdd;
+  border-color: #789cae7d;
+  min-height: 40px;
+  border-radius: 0;
+  color-scheme: dark;
+}
+aside.gm-panel :is(button,select,input:not([type=checkbox])) { min-height: 40px; }
+aside.gm-panel .gm-commands section button:not(.primary,.danger) {
+  background: var(--l12-vault-control);
+  border-color: #7399ac72;
+  color: #dce6e9;
+}
+aside.gm-panel .gm-commands section button:disabled { opacity: .55; }
+aside.gm-panel footer button {
+  border: 1px solid #b5985c94;
+  color: var(--l12-vault-gold);
+  background: var(--l12-vault-control);
+}
+aside.gm-panel footer span { color: var(--l12-vault-muted); font-family: inherit; }
+aside.gm-panel > header button { min-width: 44px; }
+aside.gm-panel .target-tabs button.active {
+  color: #fff0ca;
+  background: linear-gradient(120deg,#28616d,#194452 90%);
+  box-shadow: inset 0 -2px var(--l12-vault-teal);
+  border-color: #82dcd788;
+}
+aside.gm-panel button.primary:enabled {
+  background: var(--l12-vault-chamfer);
+  color: #2a1c0e;
+  box-shadow: var(--l12-vault-in);
+  border: 1px solid #d5b577;
+  border-radius: 0;
+  font-weight: 750;
+  min-height: 44px;
+}

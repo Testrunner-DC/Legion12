@@ -32,4 +32,6 @@ onMounted(() => {
 .recovery-card a:focus-visible{outline:2px solid #76dbe2;outline-offset:4px}
 @media(max-height:460px){.recovery-page{min-height:0;padding:12px}.recovery-card{padding:15px}.recovery-card a{margin-top:0}}
 </style>
-
+<style src="./vaultSurfaces.css"></style>
+<style src="./recoverySurfaces.css"></style>
+<style src="./recoverySurfaces.mobile.css"></style>

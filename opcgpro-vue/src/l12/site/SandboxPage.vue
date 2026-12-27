@@ -854,3 +854,5 @@ footer button{min-width:220px;min-height:46px;padding:9px 18px;background:linear
 }
 </style>
 <style src="./SandboxPage.mobile.css"></style>
+<style src="./vaultSurfaces.css"></style>
+<style src="./sandboxSurfaces.css"></style>

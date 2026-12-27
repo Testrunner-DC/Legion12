@@ -329,9 +329,8 @@ html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-doc
 html[data-l12-mobile=true] #l12-landscape-teleports:has(.gm-panel) .mobile-card-inspector-handle-global {
   visibility: hidden;
 }
-html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel {
-  overscroll-behavior: contain;
-  scroll-padding-block: 62px 12px;
+html[data-l12-mobile=true] #l12-landscape-teleports .gm-scroll {
+  scroll-padding-block: 8px 12px;
 }
 html[data-l12-mobile=true] #l12-landscape-teleports .gm-panel > header {
   padding: 6px 8px 6px 12px;

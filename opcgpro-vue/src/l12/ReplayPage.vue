@@ -111,6 +111,8 @@ const visibleRoundStarts = computed(() => {
 const totalSteps = computed(() => { archiveVersion.value; return archive.value?.total ?? detail.value?.commands.length ?? 0 })
 const atFirst = computed(() => selectedStep.value <= 0)
 const atLast = computed(() => selectedStep.value >= totalSteps.value - 1)
+// Scope the dedicated entry styles to their owning route, including teleported controls.
+const replaySource = computed(() => fileReplay.value ? 'file' : isAdminReplay.value ? 'admin' : tournamentReplay.value ? 'tournament' : undefined)
 const returnLabel = computed(() => tournamentReplay.value ? '返回赛事回放' : isAdminReplay.value ? '返回后台对局档案' : '返回对局记录')
 const replayResult = computed(() => {
   if (!detail.value || !currentGame.value || !atLast.value) return null
@@ -482,7 +484,7 @@ function openReplayFeedback() {
 
 <template>
   <div class="game-page replay-page">
-    <main v-if="mobileReplayBlocked" class="replay-mobile-blocked" role="status">
+    <main v-if="mobileReplayBlocked" class="replay-mobile-blocked" role="status" :data-replay-source="replaySource">
       <p>请到电脑端查看回放</p>
       <small>播放区域至少需要 1000 × 700，请放大窗口后重新打开。</small>
       <button type="button" @click="openReplaySettings">设置</button>
@@ -493,7 +495,7 @@ function openReplayFeedback() {
       :replay-playback-speed="playbackSpeed" :reveal-both-hands="isAdminReplay" read-only @replay-presentation-change="replayPresentationBusy = $event" />
 
     <Teleport v-if="!mobileReplayBlocked" :to="landscapeTeleportTarget()">
-      <div class="replay-route-controls">
+      <div class="replay-route-controls" :data-replay-source="replaySource">
         <span v-if="detail">{{ fileReplay ? '本地 JSON' : isAdminReplay ? '后台回放' : tournamentReplay ? '赛事回放 · 观众视角' : '对局回放' }} · {{ detail.match.player0 }} VS {{ detail.match.player1 }}</span>
         <button type="button" @click="openReplaySettings">设置</button>
         <button @click="returnFromReplay">{{ returnLabel }}</button>
@@ -561,7 +563,8 @@ function openReplayFeedback() {
         <button v-if="replayIssue && !replayIssue.terminal" :disabled="loadingReplayPage" @click="resumeAfterReadFailure">{{ loadingReplayPage ? '重试中' : '重试继续' }}</button>
       </div>
 
-      <main v-if="loading || error" class="replay-loading">
+      <main v-if="loading || error" class="replay-loading" :data-replay-source="replaySource"
+        :class="{ 'has-error': !loading && error && error !== '尚未选择本地回放文件' }">
         <strong v-if="fileReplay">本地 JSON 回放</strong>
         <p role="status">{{ loading ? '正在加载回放…' : error }}</p>
         <template v-if="fileReplay && !loading">
@@ -636,3 +639,6 @@ function openReplayFeedback() {
 .replay-loading .choose-file:hover{color:#231b0d;filter:brightness(1.1)}
 </style>
 <style src="./replayControls.css"></style>
+<style src="./site/vaultSurfaces.css"></style>
+<style src="./replayEntry.css"></style>
+<style src="./replayEntry.mobile.css"></style>

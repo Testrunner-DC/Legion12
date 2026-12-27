@@ -1,0 +1,12 @@
+@media (max-width:600px),(max-height:530px) {
+  #app .recovery-page .recovery-card { padding: 20px; }
+  #app .recovery-card h1 { font-size: 21px; }
+  #app .recovery-card p { font-size: 14px; line-height: 1.65; }
+  #app .recovery-page .recovery-card a { width: 100%; margin-top: 16px; }
+}
+@media (max-height:350px) {
+  #app .recovery-page { padding: 8px; }
+  #app .recovery-page .recovery-card { padding: 12px 16px; }
+  #app .recovery-card h1 { font-size: 18px; margin-bottom: 7px; }
+  #app .recovery-card p { padding-top: 8px; }
+}

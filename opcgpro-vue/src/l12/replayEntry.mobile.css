@@ -1,0 +1,8 @@
+@media (max-height:385px) {
+  html body .replay-mobile-blocked[data-replay-source] { gap: 7px; }
+  html body .replay-mobile-blocked[data-replay-source]:before { height: 76px; }
+  html body .replay-mobile-blocked[data-replay-source] p { font-size: 19px; }
+  html body .replay-mobile-blocked[data-replay-source] small {
+    margin-bottom: 4px;
+  }
+}

@@ -1,0 +1,198 @@
+#app .sandbox-page {
+  --line: var(--l12-vault-edge);
+  --muted: var(--l12-vault-muted);
+  --accent: var(--l12-vault-teal);
+}
+#app .sandbox-page>section {
+  background: var(--l12-vault-panel);
+  border: 1px solid #c7a77780;
+  border-top: 2px solid #d8bf8a;
+  box-shadow: 0 18px 70px #02091473,inset 0 1px #fcf2c006;
+}
+#app .sandbox-page>section>header h1 { color: #fff2d8; letter-spacing: .045em; }
+#app .sandbox-page>section>header small {
+  color: var(--l12-vault-gold);
+  letter-spacing: .16em;
+  font-weight: 750;
+}
+#app .sandbox-page>section>header>span.online { color: #9ee6d3; }
+#app .sandbox-page .variant-picker {
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--l12-vault-text);
+}
+#app .sandbox-page .variant-picker .modes { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+#app .sandbox-page .variant-picker button.mode,#app .sandbox-page .seat-action,#app .sandbox-page .sandbox-deck>button {
+  box-sizing: border-box;
+  border: 1px solid #7fa7b854;
+  background: var(--l12-vault-control);
+  border-radius: 0;
+  color: #d3e4eb;
+  min-height: 42px;
+  font-weight: 650;
+  font-size: 14px;
+}
+#app .sandbox-page .sandbox-deck>button {
+  background: none;
+  color: var(--l12-vault-teal);
+  padding: 0 9px;
+  border: 1px solid #82cac73d;
+}
+#app .sandbox-page .variant-picker button.mode.selected {
+  color: #fff0ca;
+  background: linear-gradient(120deg,#28616d,#194452 90%);
+  box-shadow: inset 0 -2px var(--l12-vault-teal);
+  border-color: #82dcd788;
+}
+#app .sandbox-page .variant-picker button.mode:disabled {
+  color: #acbdc8;
+  background: #132436;
+  border-color: #324651;
+  opacity: .7;
+}
+#app .sandbox-page .variant-picker .rule,#app .sandbox-page .variant-picker .hint {
+  margin: 7px 0 0;
+  color: var(--l12-vault-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#app .sandbox-page .variant-picker .hint { color: var(--l12-vault-gold); }
+#app .sandbox-page .sandbox-grid label select {
+  color-scheme: dark;
+  background: #091b2a;
+  border-color: #709db583;
+  color: #e8ece9;
+}
+#app .sandbox-page .empty-cover {
+  background: linear-gradient(134deg,#142d42ba,#0e2036a1);
+  border-color: #709cb875;
+  color: #b8ccda;
+}
+#app .sandbox-page .sandbox-help summary { color: #d4dfe0; }
+#app .sandbox-page .capabilities b { color: var(--l12-vault-gold); }
+#app .sandbox-page footer button.primary {
+  background: var(--l12-vault-chamfer);
+  color: #2a1c0e;
+  box-shadow: var(--l12-vault-in);
+  border: 1px solid #d5b577;
+  border-radius: 0;
+  font-weight: 750;
+  min-height: 44px;
+}
+#app .sandbox-page footer button.primary:disabled {
+  background: #293848;
+  color: #acbbc3;
+  box-shadow: none;
+  border-color: #495d6d;
+}
+#app .sandbox-page>section:has(.variant-roster) { width: min(1120px,100%); }
+#app .sandbox-page .variant-roster { background: none; border: none; border-radius: 0; padding: 0; }
+#app .sandbox-page .variant-roster .roster-head { border-color: var(--l12-vault-edge); }
+#app .sandbox-page .variant-roster .roster-title { font-size: 16px; color: var(--l12-vault-gold); }
+#app .sandbox-page .variant-roster .sandbox-tag {
+  color: var(--l12-vault-teal);
+  border-color: #95e1de63;
+  background: #1b3544;
+}
+#app .sandbox-page .variant-roster .seat-list {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+#app .sandbox-page .variant-roster .seat-list:has(li:nth-child(3)):not(:has(li:nth-child(4))) {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+#app .sandbox-page .variant-roster .seat-list:not(:has(li:nth-child(3))) {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+#app .sandbox-page .variant-roster .seat-card {
+  --tone: #e5c68c;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 11px 12px;
+  border-radius: 0;
+  background: linear-gradient(133deg,#2c3b4477,#0d2033);
+  border: 1px solid #b09d7354;
+  border-top: 2px solid var(--tone);
+  box-shadow: none;
+}
+#app .sandbox-page .variant-roster .seat-card:has(.is-side-1) {
+  --tone: #82cdcc;
+  background: linear-gradient(135deg,#1b3d4d,#0c1e2f);
+  border-color: #90c7cb47;
+  border-top-color: var(--tone);
+}
+#app .sandbox-page .variant-roster .seat-meta { margin-bottom: 7px; }
+#app .sandbox-page .variant-roster .side-tag {
+  padding: 2px 5px;
+  background: none;
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb,var(--tone) 52%,transparent);
+  font-size: 12px;
+}
+#app .sandbox-page .variant-roster .current-tag { padding: 2px 7px; background: #e9cf9d; color: #192533; }
+#app .sandbox-page .variant-roster .player-name { font-size: 16px; color: #f5eddb; }
+#app .sandbox-page .variant-roster .master-name { color: #bfd2d9; line-height: 1.55; }
+#app .sandbox-page .variant-roster .seat-status { gap: 9px; margin-bottom: 8px; }
+#app .sandbox-page .variant-roster .status-badge {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+}
+/* Keep the roster's own warning and offline colours. */
+#app .sandbox-page .variant-roster .status-badge:is(.is-ready,.is-online) { color: #a8d8d4; }
+#app .sandbox-page .variant-roster .status-badge:before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+#app .sandbox-page .variant-roster .seat-deck {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) fit-content(54%);
+  align-items: center;
+  gap: 6px;
+  align-content: end;
+  flex: auto;
+  margin: 0;
+  padding: 8px 0 0;
+  border-color: var(--l12-vault-edge);
+}
+#app .sandbox-page .variant-roster .seat-deck .deck-cover,#app .sandbox-page .variant-roster .seat-deck .pick-button {
+  grid-column: 1/-1;
+}
+#app .sandbox-page .variant-roster .seat-deck .pick-button {
+  width: 100%;
+  min-height: 40px;
+  margin: 2px 0 0;
+  color: #f2d8a5;
+  background: linear-gradient(112deg,#233849,#182b39);
+  border-color: #ac97706e;
+}
+#app .sandbox-page .variant-roster .variant-deck-name { font-size: 13px; color: #dbe4eb; overflow-wrap: anywhere; }
+/* Validation errors should wrap below the name, including at four seats. */
+#app .sandbox-page .variant-roster .variant-deck-status.invalid,
+#app .sandbox-page .variant-roster .variant-deck-empty,
+#app .sandbox-page .variant-roster .variant-deck-name:has(+ .invalid) { grid-column: 1/-1; }
+#app .sandbox-page .variant-roster .variant-deck-status:not(.invalid) { color: #9bd7c2; }
+@media (min-width:1200px) and (max-height:805px) {
+  #app .sandbox-page { padding: 12px 20px; }
+  #app .sandbox-page>section { padding: 14px 24px; }
+  #app .sandbox-page>section>header { padding-bottom: 8px; gap: 2px 12px; }
+  #app .sandbox-page>section h1 { font-size: 23px; }
+  #app .sandbox-page .sandbox-grid { gap: 8px 18px; margin-block: 9px; }
+  #app .sandbox-page .variant-roster .roster-head { padding-bottom: 4px; margin-bottom: 5px; }
+  #app .sandbox-page .variant-roster .seat-card { padding: 6px 9px; }
+  #app .sandbox-page .variant-roster .seat-status { margin-block: 3px; }
+  #app .sandbox-page .variant-roster .seat-meta { margin-bottom: 4px; }
+  #app .sandbox-page .variant-roster .seat-deck .deck-cover { max-height: 145px; }
+  #app .sandbox-page .variant-roster .seat-deck .deck-cover__cards { max-width: 176px; }
+  #app .sandbox-page .sandbox-help summary { padding-block: 8px; }
+  #app .sandbox-page footer { padding-top: 9px; }
+}

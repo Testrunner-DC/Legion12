@@ -1,0 +1,5 @@
+html[data-l12-mobile=true] aside.gm-panel :is(button,select,input:not([type=checkbox])) {
+  min-height: 44px;
+}
+html[data-l12-mobile=true] aside.gm-panel footer { padding-block: 5px; }
+html[data-l12-mobile=true] aside.gm-panel .gm-commands section:last-of-type { padding-block: 6px; }

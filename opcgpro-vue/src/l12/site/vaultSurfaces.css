@@ -1,0 +1,28 @@
+/* Shared palette for the sandbox, GM, replay entry and retired account links. */
+:root {
+  --l12-vault-gold: #f2d59e;
+  --l12-vault-teal: #91e0dd;
+  --l12-vault-text: #f7f0de;
+  --l12-vault-muted: #b6c7d3;
+  --l12-vault-edge: #cab37957;
+  --l12-vault-sky: url('../../assets/l12/scenes/vault.svg');
+  --l12-vault-dial: url('../../assets/l12/scenes/dial.svg');
+  --l12-vault-bg: radial-gradient(ellipse at 55% 35%,#27496666,transparent 70%),linear-gradient(125deg,#06131ff0,#132a3dbd 75%,#0c1829c9),var(--l12-vault-sky) 69% 34%/cover no-repeat,#0b1e2d;
+  --l12-vault-panel: linear-gradient(121deg,#173246e8,#0c1d2eee 66%,#102637eb),var(--l12-vault-sky) 75% 30%/920px auto no-repeat,#132e42;
+  --l12-vault-chamfer: linear-gradient(114deg,#c69b59,#ffe5ae 52%,#d0a260);
+  --l12-vault-control: linear-gradient(130deg,#203c4f,#112638);
+  --l12-vault-in: inset 0 0 0 2px #3a290e,inset 0 0 0 3px #fff3bf7a;
+}
+#app .site-shell:has(.sandbox-page,.recovery-page) :is(.site-sidebar,.site-mobile-head) {
+  background: linear-gradient(140deg,#152f3fed,#0a1726f5 67%,#142538ec),var(--l12-vault-sky) 45% 17%/780px auto no-repeat,#1b3545;
+  border-color: #9e9a7863;
+}
+#app .site-shell:has(.sandbox-page,.recovery-page) .site-nav a { color: #b7ccda; }
+#app .site-shell:has(.sandbox-page,.recovery-page) .site-content { background: var(--l12-vault-bg); }
+body :is(.sandbox-page,.recovery-page,.gm-panel,.replay-loading[data-replay-source],.replay-mobile-blocked[data-replay-source],.replay-route-controls[data-replay-source]) :is(button,select,a,summary,input):focus-visible {
+  outline: 2px solid var(--l12-vault-teal);
+  outline-offset: -3px;
+}
+body :is(.sandbox-page,.recovery-page,.gm-panel,.replay-loading[data-replay-source],.replay-mobile-blocked[data-replay-source],.replay-route-controls[data-replay-source]) :is(button:enabled,a,summary):hover {
+  filter: brightness(1.12);
+}

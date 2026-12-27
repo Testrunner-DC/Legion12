@@ -256,6 +256,26 @@ try {
     const inspect = page.locator('.mobile-card-inspector-handle-global')
     assert.equal(await inspect.isVisible(),false)
     await tap(panel.locator('.target-tabs button').last(),'switch GM target')
+    const body = panel.locator('.gm-scroll')
+    const header = panel.locator('header')
+    const before = await header.boundingBox()
+    assert(before && await body.evaluate(el => el.scrollHeight > el.clientHeight))
+    // Check the whole scroll range. A sticky title used to hide the controls
+    // immediately before the visible tail on short landscape canvases.
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+    assert.deepEqual(await header.boundingBox(), before, 'GM close must stay put')
+    const misses = await body.evaluate(el => {
+      const misses = []
+      for (const control of el.querySelectorAll('button:enabled, select:enabled, input:enabled:not([hidden])')) {
+        if (!control.getClientRects().length) continue
+        control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        const rect = control.getBoundingClientRect()
+        if (!control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)))
+          misses.push(control.getAttribute('aria-label') || control.innerText || control.tagName)
+      }
+      return misses
+    })
+    assert.deepEqual(misses, [], 'every visible GM action must remain reachable after scrolling')
     const last = panel.locator('footer button')
     await last.scrollIntoViewIfNeeded()
     assert(await last.evaluate(el=>{
