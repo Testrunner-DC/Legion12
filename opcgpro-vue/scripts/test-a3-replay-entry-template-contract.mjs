@@ -87,8 +87,8 @@ kebab = changed('gameBoard', '<CardDetailContent :card="focusDetailCard"',
 accept('explicit component kebab spellings', kebab)
 
 accept('mobile viewport named import order is irrelevant', changed('replayPage',
-  'import { isMobileDeviceExperience, landscapeTeleportTarget } from \'./mobileViewport\'',
-  'import { landscapeTeleportTarget, isMobileDeviceExperience } from \'./mobileViewport\''))
+  'import { useReplayCanvasBlocked, landscapeTeleportTarget } from \'./mobileViewport\'',
+  'import { landscapeTeleportTarget, useReplayCanvasBlocked } from \'./mobileViewport\''))
 
 const transparent = {
   ...baselineSources,
@@ -192,8 +192,8 @@ reject('control Teleport wrong target', 'replayControlTeleport', changed('replay
 reject('control Teleport wrong condition', 'replayControlTeleport', changed('replayPage',
   'v-if="!mobileReplayBlocked" :to=', 'v-if="currentGame" :to='))
 reject('control Teleport cannot borrow same-named local functions', 'replayControlTeleport', changed('replayPage',
-  "import { isMobileDeviceExperience, landscapeTeleportTarget } from './mobileViewport'",
-  "function isMobileDeviceExperience() { return false }\nfunction landscapeTeleportTarget() { return '#app' }"))
+  "import { useReplayCanvasBlocked, landscapeTeleportTarget } from './mobileViewport'",
+  "function useReplayCanvasBlocked() { return false }\nfunction landscapeTeleportTarget() { return '#app' }"))
 reject('control Teleport rejects mobile helpers from wrong module', 'replayControlTeleport', changed('replayPage',
   "from './mobileViewport'", "from './mobileViewport-copy'"))
 reject('controls hidden node', 'replayControlTeleport', changed('replayPage',

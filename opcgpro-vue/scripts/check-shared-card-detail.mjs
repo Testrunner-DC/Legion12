@@ -21,11 +21,11 @@ assert(sharedSource.includes('<template v-if="showCatalogOnly">'), 'catalog-only
 assert(sharedSource.includes('<slot name="catalog-extra"/>'), 'future catalog-only records need a guarded extension point')
 assert(archiveSource.includes('<CardDetailContent :card="selectedDetailCard">')
   && archiveSource.includes('withErrataProductLabels(selected.value, selectedErrata.value)'), 'archive panel must use the shared detail with display-only product annotations')
-assert(archiveSource.includes('layout="modal"') && archiveSource.includes('#image-overlay'), 'archive modal must reuse shared detail and preserve version controls')
+assert(archiveSource.includes('layout="modal"') && archiveSource.includes('class="archive-version-tools"') && archiveSource.includes('cycleModalVersion(1)') && archiveSource.includes('cycleModalVersion(-1)'), 'archive modal must reuse shared detail and preserve version controls')
 assert(editorSource.includes(':show-catalog-only="false"'), 'deck editor must explicitly hide catalog-only details')
 assert(!editorSource.includes('class="builder-card-tags"'), 'deck editor must not keep a parallel detail renderer')
 assert(boardSource.includes("import CardDetailContent from '../CardDetailContent.vue'"), 'battle board must import the shared card detail')
-assert.equal((boardSource.match(/<CardDetailContent :card="focusDetailCard" :show-catalog-only="false" \/>/g) ?? []).length, 2,
+assert.equal((boardSource.match(/<CardDetailContent :card="focusDetailCard" :show-catalog-only="false"(?: :battle-cost="mobileBattleCost")? \/>/g) ?? []).length, 2,
   'desktop and mobile battle inspectors must both reuse the shared detail and hide catalog-only records')
 assert(!boardSource.includes('class="inspector-effect') && !boardSource.includes('class="mobile-inspector-effect'),
   'battle board must not retain a parallel legacy effect renderer')
@@ -52,7 +52,7 @@ app.mount('#app')
 `
 
 let browser
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, strictPort: false }, plugins: [{
+const server = await createServer({ root, configLoader:'runner', server: { host: '127.0.0.1', port: 0, strictPort: false }, plugins: [{
   name: 'shared-card-detail-fixture',
   resolveId(id) { if (id === '/__shared_card_detail__.js') return id },
   load(id) { if (id === '/__shared_card_detail__.js') return entry },
@@ -189,6 +189,14 @@ try {
   assert.equal(await modal.locator('#archive-modal-title').count(), 1, 'archive modal accessible title must survive sharing')
   assert.equal(await modal.locator('[data-card-detail-context="catalog"] .archive-decks').count(), 1, 'archive modal must retain products')
   const beforeVersion = await modal.locator('.archive-number').innerText()
+  const assertClearArt = async () => {
+    const art = await modal.locator('.archive-modal-image').boundingBox()
+    for (const control of await modal.locator('.archive-version-tools button,.archive-modal-version-count,.archive-modal-close').all()) {
+      const b = await control.boundingBox()
+      assert(b && art && (b.y+b.height<=art.y || b.y>=art.y+art.height || b.x+b.width<=art.x || b.x>=art.x+art.width), '版别与关闭按钮必须避开卡图')
+    }
+  }
+  await assertClearArt()
   await modal.locator('.archive-modal-version-arrow.next').click()
   assert.notEqual(await modal.locator('.archive-number').innerText(), beforeVersion, 'archive modal version switch must update detail identity')
   await page.screenshot({ path: path.join(out, 'archive-modal-1920x1080.png') })
@@ -208,6 +216,7 @@ try {
   const narrowVersionCard = page.locator('.archive-card:has(.archive-version-count)').first()
   await narrowVersionCard.locator('.archive-image-open').dblclick()
   await page.locator('.archive-modal [data-card-detail-layout="modal"]').waitFor()
+  await assertClearArt()
   const modalBox = await page.locator('.archive-modal').boundingBox()
   assert(modalBox && modalBox.width <= 760 && modalBox.height <= 900, 'narrow archive modal must stay within viewport')
   await page.screenshot({ path: path.join(out, 'archive-modal-760x900.png') })

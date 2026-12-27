@@ -149,7 +149,7 @@ export async function runPlayerReplayPagingTests() {
       const authState = vue.reactive({ verified: true }), scope = vue.effectScope(), downloads = []
       const environment = { ...model, computed: vue.computed, ref: vue.ref, watch: vue.watch, onMounted() {}, onBeforeUnmount: fn => unmounted.push(fn),
         useRoute: () => route, useRouter: () => ({ push() {} }), platformState, authState, exportPlayerReplayBlob: exportRead,
-        platformRequest: options.listRead || (async () => []), isMobileDeviceExperience: () => false, recordedMatchOutcome: () => ({ kind: 'ongoing' }),
+        platformRequest: options.listRead || (async () => []), useReplayCanvasBlocked: () => vue.ref(false), recordedMatchOutcome: () => ({ kind: 'ongoing' }),
         document: { createElement: () => ({ click() { downloads.push(true) } }) }, URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() {} },
         window: { setTimeout() {} }, AbortController, Blob, Date, Intl, Error, console }
       const stripped = ast.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(ast)).join('\n')

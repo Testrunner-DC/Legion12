@@ -148,7 +148,7 @@ if(process.argv.includes('--baseline')){
   const summary={summary:{matchId:'synthetic-only',status:'completed',players:[{displayName:'A'},{displayName:'B'}],startedUtc:'2026-10-16T00:00:00Z',commandCount:total}}
   const environment={...model,...index,locateFrame,ReplayArchiveLoader,computed:vue.computed,ref:vue.ref,shallowRef:vue.shallowRef,watch:vue.watch,nextTick:vue.nextTick,
    onMounted:fn=>mounted.push(fn),onBeforeUnmount:fn=>unmounted.push(fn),useRoute:()=>route,useRouter:()=>({push(){}}),
-   platformState,authState,PlatformRequestError:RequestError,loadDeckCatalog:options.catalog||(async()=>[]),isMobileDeviceExperience:()=>false,landscapeTeleportTarget:()=>'body',
+   platformState,authState,PlatformRequestError:RequestError,loadDeckCatalog:options.catalog||(async()=>[]),useReplayCanvasBlocked:()=>vue.ref(options.blocked??false),landscapeTeleportTarget:()=>'body',
    adminApi:{match:async()=>summary,replayPage:async(match,cursor,limit,signal)=>{calls.push({match,cursor,signal});return read(cursor,signal)}},
    createPlayerReplayReader:match=>async(cursor,signal)=>{calls.push({match,cursor,signal,player:true});return read(cursor,signal)},
    consumeImportedReplay:()=>options.imported??model.consumeImportedReplay(),
@@ -159,11 +159,32 @@ if(process.argv.includes('--baseline')){
   const names=ast.statements.flatMap(n=>ts.isFunctionDeclaration(n)&&n.name?[n.name.text]:ts.isVariableStatement(n)?n.declarationList.declarations.flatMap(d=>ts.isIdentifier(d.name)?[d.name.text]:[]):[])
   const code=ts.transpileModule(stripped+'\nglobalThis.__state={'+names.join(',')+',getPlaybackGeneration:()=>playbackGeneration}',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
   vm.createContext(environment);scope.run(()=>vm.runInContext(code,environment))
-  return {state:environment.__state,route,platformState,authState,calls,timers,listeners,dispose(){unmounted.forEach(fn=>fn());scope.stop()}}
+  return {state:environment.__state,route,platformState,authState,calls,timers,listeners,mount(){mounted.forEach(fn=>fn())},dispose(){unmounted.forEach(fn=>fn());scope.stop()}}
  }
   const replayRoutePage=(routeName,n)=>routeName==='match-replay'
    ? {...makePage(n),match:detail(all).match,viewerPlayerIndex:1,limit:50}
    : makePage(n)
+  await test('replay resize defers first read, pauses on shrink and retains the step without reloading',async()=>{
+   const f=fixture(async cursor=>makePage(pageNumber(cursor)),{blocked:true})
+   try{
+    const state=f.state
+    f.mount();await flush()
+    assert.equal(f.calls.length,0)
+    state.mobileReplayBlocked.value=false;await flush()
+    assert(state.currentGame.value)
+    const reads=f.calls.length
+    assert(reads>0)
+    state.selectStep(1);state.playbackSpeed.value=2;state.toggle()
+    assert.equal(state.playing.value,true)
+    state.mobileReplayBlocked.value=true;await flush()
+    assert.equal(state.playing.value,false)
+    assert.equal(f.timers.size,0)
+    state.mobileReplayBlocked.value=false;await flush()
+    assert.equal(state.selectedStep.value,1)
+    assert.equal(state.playbackSpeed.value,2)
+    assert.equal(f.calls.length,reads)
+   }finally{f.dispose()}
+  })
   await test('player link and same-route updates, cancelled long jumps, invalid steps',async()=>{
    const wait=deferred(),routeName='match-replay'
    const f=fixture(async cursor=>cursor==='p2'?wait.promise:replayRoutePage(routeName,pageNumber(cursor)),{routeName})

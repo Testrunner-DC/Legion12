@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="friends-page" :aria-busy="actionBusy" :style="{ '--friends-head-height': headHeight + 'px' }">
+  <div class="friends-page" :class="{ 'friends-list': tab === 'friends', 'friend-open': tab === 'friends' && narrow && detail && selected }" :aria-busy="actionBusy" :style="{ '--friends-head-height': headHeight + 'px' }">
     <div ref="pageHead" class="friends-page-head">
       <header><div><small class="eyebrow">FRIENDS</small><h1>好友</h1></div><span><i class="online"/>{{ onlineCount }} 位在线</span></header>
       <nav class="tabs" aria-label="好友管理">
@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
     radial-gradient(ellipse at 74% 32%,#263e51,transparent 70%) fixed,linear-gradient(110deg,#091421,#102537 60%,#09131f) fixed;
   color:#f7f1e6;font:500 15px/1.55 var(--l12-font-family,sans-serif)
 }
-.friends-page:has(.friend-center){height:100%;display:flex;flex-direction:column}
+.friends-page.friends-list{height:100%;display:flex;flex-direction:column}
 .friends-page button,.friends-page input{
   font:inherit;font-weight:700;font-size:14px;min-height:44px;min-width:44px;padding:8px 14px;
   color:inherit;background:var(--button);border:1px solid #aabecd52;scroll-margin-block:calc(var(--friends-head-height) + 76px) 12px
@@ -518,19 +518,19 @@ form input{margin-top:14px}
 }
 @media(max-width:700px){
   .friends-page{padding:13px 12px}
-  .friends-page:has(.friend-center):not(:has(.back)){height:auto}
+  .friends-page.friends-list:not(.friend-open){height:auto}
   .friends-page-head{flex-wrap:wrap;gap:9px}
   .friends-page-head .tabs{margin:0;display:grid;width:100%;order:3;grid-template-columns:repeat(4,minmax(0,1fr))}
   .friends-page-head .tabs button{padding:7px 1px;min-height:44px;font-size:13px}
-  .friends-page:has(.friend-summary .back){padding:0}
-  .friends-page:has(.friend-summary .back) .friends-page-head{margin:0;padding:0}
-  .friends-page:has(.friend-summary .back) .friends-page-head header{display:none}
+  .friends-page.friend-open{padding:0}
+  .friends-page.friend-open .friends-page-head{margin:0;padding:0}
+  .friends-page.friend-open .friends-page-head header{display:none}
   .friends-page .friend-center{display:block;min-height:0}
   .friends-page .friend-center aside{max-height:none;overflow:visible}
   .friend-center .toolbar{top:var(--friends-head-height)}
   .friends-page .friend-center aside>button{min-height:70px;padding-inline:12px}
   .friends-page .friend-center main{height:100%;padding:0;border:0}
-  .friends-page:has(.friend-summary .back) .friend-center{min-height:265px}
+  .friends-page.friend-open .friend-center{min-height:265px}
   .friend-summary{gap:7px;padding:10px}
   .friends-page .friend-summary .person h2{font-size:16px;margin:0}
   .friend-summary button{min-height:44px;padding-inline:9px}

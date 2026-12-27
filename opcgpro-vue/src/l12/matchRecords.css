@@ -369,9 +369,14 @@
     display: flex;
     gap: 6px;
   }
-  #app .record-file-actions button {
+  #app .match-records .records-header .record-file-actions > button {
     flex: auto;
-    white-space: nowrap;
+    min-height: 44px;
+    font-size: 13px;
+    min-width: 0;
+    padding-inline: clamp(3px, calc(5vw - 13px), 10px);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   #app .records-list>button {
     padding: 10px 12px;

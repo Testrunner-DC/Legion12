@@ -14,6 +14,9 @@ const { chromium } = require(process.env.L12_PLAYWRIGHT
   || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 
 const viewports = [
+  { width: 320, height: 270 },
+  { width: 479, height: 270 },
+  { width: 480, height: 270 },
   { width: 320, height: 568 },
   { width: 390, height: 844 },
   { width: 760, height: 900 },
@@ -84,7 +87,7 @@ app.mount('#app')
 `
 
 const server = await createServer({
-  root,
+  root, configLoader:'runner',
   server: { host: '127.0.0.1', port: 0, strictPort: false },
   plugins: [{
     name: 'card-archive-detail-fit-fixture',
@@ -115,8 +118,8 @@ function overlaps(first, second, tolerance = 1.5) {
 
 async function openCardDetail(page, orientation) {
   const card = orientation === 'landscape'
-    ? page.locator('.archive-card.landscape-thumbnail').first()
-    : page.locator('.archive-card:not(.landscape-thumbnail)').first()
+    ? page.locator('.archive-card.landscape-thumbnail[aria-label^=黯陨晨星]').first()
+    : page.locator('.archive-card:not(.landscape-thumbnail)[aria-label^=黑胡子蒂奇]').first()
   await card.waitFor()
   await card.scrollIntoViewIfNeeded()
   const viewport = page.viewportSize()

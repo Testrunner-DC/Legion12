@@ -510,16 +510,14 @@ function resetFilters() {
 
     <Teleport to="body">
       <div v-if="modalCard" class="archive-modal-backdrop" @click.self="closeDetail">
-        <section class="archive-modal" :data-reader-faction="normalizeFactionKey(modalCard.faction)" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" @keydown="onWindowKeydown">
+        <section class="archive-modal" :class="{ 'has-versions': modalVersions.length > 1 }" :data-reader-faction="normalizeFactionKey(modalCard.faction)" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" @keydown="onWindowKeydown">
           <button ref="modalCloseButton" class="archive-modal-close" type="button" aria-label="关闭卡牌详情" @click="closeDetail">×</button>
+          <div v-if="modalDetailCard && modalVersions.length > 1" class="archive-version-tools" role="group" aria-label="卡牌版本">
+            <button class="archive-modal-version-arrow previous" type="button" aria-label="大图上一版本" title="上一版本" @click="cycleModalVersion(-1)">‹</button>
+            <b class="archive-modal-version-count" aria-live="polite">{{ modalVersionIndex + 1 }}/{{ modalVersions.length }}</b>
+            <button class="archive-modal-version-arrow next" type="button" aria-label="大图下一版本" title="下一版本" @click="cycleModalVersion(1)">›</button>
+          </div>
           <CardDetailContent v-if="modalDetailCard" :card="modalDetailCard" layout="modal" title-id="archive-modal-title" focusable-copy>
-            <template #image-overlay>
-              <template v-if="modalVersions.length > 1">
-                <button class="archive-modal-version-arrow previous" type="button" aria-label="大图上一版本" title="上一版本" @click="cycleModalVersion(-1)">‹</button>
-                <button class="archive-modal-version-arrow next" type="button" aria-label="大图下一版本" title="下一版本" @click="cycleModalVersion(1)">›</button>
-                <b class="archive-modal-version-count" aria-live="polite">{{ modalVersionIndex + 1 }}/{{ modalVersions.length }}</b>
-              </template>
-            </template>
             <template #catalog-extra>
               <section v-if="modalErrata.length" class="archive-effect archive-errata" data-card-errata>
                 <b>勘误记录</b>
@@ -614,6 +612,15 @@ function resetFilters() {
   color:#cff3f5;
   font-size:24px;
 }
+.archive-version-tools {
+  position:absolute; z-index:3; right:62px; top:8px;
+  display:flex; align-items:center; gap:4px;
+}
+.archive-version-tools :is(.archive-modal-version-arrow,.archive-modal-version-count) {
+  position:static; transform:none; margin:0;
+}
+.archive-version-tools .archive-modal-version-arrow { width:44px; height:44px; font-size:30px; line-height:1 }
+.archive-version-tools .archive-modal-version-count { min-width:42px; padding:4px; text-align:center }
 .archive-modal-close:hover { background:#205f65;color:#fff }
 .archive-modal .archive-modal-close:focus-visible,
 .archive-modal .archive-modal-version-arrow:focus-visible,
@@ -670,6 +677,10 @@ function resetFilters() {
     scrollbar-gutter: stable;
   }
 }
+@media (max-width:479px), (max-width:760px) and (min-height:481px) {
+  .archive-modal.has-versions { padding-top: 60px }
+  .archive-modal.has-versions :deep(.archive-modal-image.horizontal) { margin-block-start: 0 }
+}
 @media (min-width: 761px) and (max-height: 640px) {
   .archive-modal-backdrop {
     padding:
@@ -712,7 +723,23 @@ function resetFilters() {
     padding: 0 4px 4px;
   }
 }
+/* Short windows need a full row for the controls and separate art and
+   reading columns, even below the normal two-column width. */
+@media (max-width:479px) and (max-height:430px) {
+  .archive-modal {
+    grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    padding: 60px 8px 8px;
+  }
+  .archive-modal :deep(.archive-modal-image),
+  .archive-modal :deep(.archive-modal-image.horizontal) { width: 100%; margin-block: auto }
+  .archive-modal :deep(.archive-modal-detail) { margin: 0; padding: 4px; scrollbar-gutter: auto }
+}
 @media (min-width: 761px), (min-width: 480px) and (max-height: 480px) {
+  .archive-modal.has-versions :deep(.archive-modal-detail) { margin-top: max(44px, 58px - 2vw) }
+}
+@media (min-width: 761px), (min-width: 480px) and (max-height: 480px), (max-height:430px) {
   /* In two columns the viewport cap and safe-area padding can both reduce
      the actual height available to the image. Keep its full native ratio. */
   .archive-modal :deep(.archive-modal-image) { max-width:min(100%,calc(100cqh * 5 / 7)) }

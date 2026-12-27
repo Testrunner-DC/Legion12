@@ -178,7 +178,14 @@ try {
     const filterControls=[filterRail.getByRole('searchbox',{name:'搜索卡名或编号'}),filterRail.getByRole('combobox',{name:'按区域筛选'}),filterRail.getByRole('combobox',{name:'按类型筛选'})]
     const filterBoxes=await Promise.all(filterControls.map(control=>control.boundingBox()))
     assert.ok(filterBoxes.every(Boolean),`筛选控件均可见 ${suffix(viewport)}`)
-    assert.ok(filterBoxes[0].y+filterBoxes[0].height<=filterBoxes[1].y && filterBoxes[1].y+filterBoxes[1].height<=filterBoxes[2].y,`筛选控件必须从上至下排列 ${suffix(viewport)}`)
+    for (const [i, box] of filterBoxes.entries()) {
+      assert.ok(box.x>=0 && box.x+box.width<=viewport.width+1, '筛选不越过视口')
+      for (const earlier of filterBoxes.slice(0,i)) {
+        const below = earlier.y+earlier.height<=box.y
+        const nextColumn = !desktop && Math.abs(earlier.y-box.y)<=1 && earlier.x+earlier.width<=box.x
+        assert.ok(below || nextColumn, '桌面纵排、窄屏从左至右换行，筛选不得重叠 '+suffix(viewport))
+      }
+    }
     const initialCardCount=await construction.locator('.construction-grid>button').count()
     await filterControls[0].fill('不存在的卡牌')
     assert.equal(await construction.locator('.construction-grid>button').count(),0,'移动后的搜索框仍驱动卡表筛选')

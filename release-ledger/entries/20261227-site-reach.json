@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-site-reach",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "修复大厅、图鉴与回放等页面的操作遮挡",
+  "changes": [
+    {
+      "category": "ui",
+      "text": "对战大厅适配带侧栏的窄窗口。图鉴切换版本不再遮住卡图，矮屏也能滚动查看卡牌详情。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/battleLounge.css",
+        "opcgpro-vue/src/l12/CardArchive.vue"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "窄屏下对局记录的刷新按钮完整显示。回放窗口过小时暂停播放，放大后保留进度和倍速。回合复盘的统计和回合选择不再重叠。",
+      "paths": [
+        "opcgpro-vue/src/l12/MatchRecords.vue",
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/matchRecords.css",
+        "opcgpro-vue/src/l12/mobileViewport.ts",
+        "opcgpro-vue/src/l12/game/battleResult.css",
+        "opcgpro-vue/src/l12/game/reviewPanel.css"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "修复部分浏览器中好友会话输入框超出屏幕的问题，矮屏横向显示时可直接接受对战邀请。窄屏赛事详情的裁判台不再被滚动箭头遮住。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/FriendsPage.vue",
+        "opcgpro-vue/src/l12/site/FriendChallengeNotifications.vue",
+        "opcgpro-vue/src/l12/site/tournamentSilver.mobile.css"
+      ]
+    }
+  ]
+}

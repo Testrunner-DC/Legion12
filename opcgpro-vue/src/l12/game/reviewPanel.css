@@ -228,3 +228,22 @@ body .battle-report .report-copy .report-bars {
 body .battle-report .review-body>div:nth-child(2) {
   min-height: 195px;
 }
+
+/* Three comparison rows, the view tabs and a 32px round control share
+   the space between the score summary and the action footer. */
+@container (max-height: 500px) and (aspect-ratio > 6/5) {
+  body .battle-report .report-copy .report-content {
+    min-height: calc(5.75em + 38px);
+    line-height: 1.2;
+  }
+  body .battle-report .report-copy .report-round {
+    padding: 0 2px;
+  }
+}
+@container (max-width: 610px) {
+  body .battle-report .report-copy .report-round.reviewing > span {
+    display: grid;
+    text-align: center;
+    line-height: 1.25;
+  }
+}

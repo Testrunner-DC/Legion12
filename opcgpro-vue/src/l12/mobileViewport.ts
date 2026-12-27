@@ -133,6 +133,22 @@ export function isMobileDeviceExperience() {
   return !canRenderReplayCanvas(viewport?.width ?? window.innerWidth, viewport?.height ?? window.innerHeight)
 }
 
+/** Replay admission follows the visible canvas even after a window resize. */
+export function useReplayCanvasBlocked() {
+  const blocked = ref(isMobileDeviceExperience())
+  function update() { blocked.value = isMobileDeviceExperience() }
+  onMounted(() => {
+    window.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', update)
+    update()
+  })
+  onBeforeUnmount(() => {
+    window.removeEventListener('resize', update)
+    window.visualViewport?.removeEventListener('resize', update)
+  })
+  return blocked
+}
+
 export function landscapeTeleportTarget() {
   return typeof document !== 'undefined' && document.getElementById('l12-landscape-teleports')
     ? '#l12-landscape-teleports'

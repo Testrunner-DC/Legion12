@@ -1,5 +1,12 @@
 # Legion12 Bug 修复记录
 
+## UI-REACH-1227｜站点可视范围和控件命中
+
+- 复现与扫描。原先主要按单页静态尺寸检查，遗漏侧栏占宽、短窗口、旋转后旧状态和按钮的实际覆盖范围。交叉检查大厅四入口、牌库与图鉴、记录与回放、个人、好友及赛事。区别可滚动内容、关闭的房规、模态遮罩和无法到达的控件。
+- battleLounge.css 使用可用宽度消除 768 宽下 48px 外溢。CardArchive.vue 将版本控件移出卡面，矮屏给图文分列。matchRecords.css 收紧小屏操作内距。mobileViewport.ts、MatchRecords.vue 和 ReplayPage.vue 复用原尺寸判定监听视口，缩小时暂停，首次有效尺寸读取一次，保留已载入位置。battleResult.css 和 reviewPanel.css 同时约束字号和三行统计的空间。
+- FriendsPage.vue 改用会话状态，避免不支持 :has() 时聊天失去滚动。FriendChallengeNotifications.vue 在矮屏并排摆放邀请人与房间码。tournamentSilver.mobile.css 使窄屏登录态标签换行，避开裁判台上的箭头。
+- 回归。test-replay-recovery、check-mobile-replay-block 核对播放与身份失效，check-shared-card-detail 检查版本按钮避让，verify-card-archive-detail-fit 固定对应卡图并增加矮屏。更新草稿、公开详情、图鉴的夹具以匹配现行存储与筛选方式。连续缩放及按钮多点实测见任务台账 UI-REACH-1227 的三个证据目录。
+
 ## UI-ZONES-1227｜圣物裁切与公开区域点击
 
 - 根因。原圣物复用固定牌面尺寸，在较矮容器内被截断，横置旋转后宽高未对调。对方手牌的透明区域遮住第二张试炼。小屏各列最小宽度合计超出可用宽度。多人主宰按钮裁掉位于卡面外的姓名血量。此前只测菜单和提示按钮，没检查上述容器。

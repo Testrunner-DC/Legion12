@@ -47,6 +47,11 @@
   #app [data-events] :is(.review .podium,.report .places) { gap: 8px }
   #app [data-events] :is(.review .podium>div,.report .places article) { min-height: 122px; padding: 16px }
 }
+@media (max-width:480px) {
+  /* The account view can have eight sections. Keep active tabs clear of the arrow overlay. */
+  #app [data-events].detail-page:not(.public-detail) .tabs { flex-wrap: wrap }
+  #app [data-events].detail-page:not(.public-detail) .tabs button { flex-basis: 24%; min-width: max-content }
+}
 @media (max-width:375px) {
   #app [data-events] { padding-inline: 10px }
   #app [data-events] .section-tabs button { font-size: 12px }

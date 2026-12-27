@@ -7,7 +7,7 @@ import {
   parseReplayPayload, readReplayFile, saveRecordsReturn, takeRecordsReturn, rememberImportedReplay, type MatchSummary,
 } from './replayModel'
 import { exportPlayerReplayBlob } from './playerReplayArchive'
-import { isMobileDeviceExperience } from './mobileViewport'
+import { useReplayCanvasBlocked } from './mobileViewport'
 import RecordMatchup from './RecordMatchup.vue'
 import VisibleDisasterSummary from './site/VisibleDisasterSummary.vue'
 
@@ -52,7 +52,7 @@ const exporting = ref(false)
 const error = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 const canUseSelectedReplay = computed(() => Boolean(selected.value?.endedUtc && selected.value.commandCount > 0))
-const mobileReplayBlocked = isMobileDeviceExperience()
+const mobileReplayBlocked = useReplayCanvasBlocked()
 let identityGeneration = 0
 let listReadGeneration = 0
 let disposed = false
@@ -143,14 +143,14 @@ async function loadMatches() {
 function selectMatch(match: MatchSummary) {
   selected.value = match
   error.value = ''
-  if (mobileReplayBlocked) void nextTick(() => {
+  if (mobileReplayBlocked.value) void nextTick(() => {
     detailPanel.value?.focus?.({ preventScroll: true })
     detailPanel.value?.scrollIntoView?.({ block: 'start' })
   })
 }
 
 function playSelected() {
-  if (mobileReplayBlocked) return blockMobileReplay()
+  if (mobileReplayBlocked.value) return blockMobileReplay()
   if (!identityCurrent(identityGeneration)) return
   if (selected.value?.endedUtc && selected.value.commandCount > 0) {
     saveRecordsReturn(platformState.account!.id, selected.value.matchId, String(route.query?.selected ?? ''), keyword.value, mode.value)
@@ -159,7 +159,7 @@ function playSelected() {
 }
 
 function openReplayImport() {
-  if (mobileReplayBlocked) return blockMobileReplay()
+  if (mobileReplayBlocked.value) return blockMobileReplay()
   fileInput.value?.click()
 }
 
@@ -202,7 +202,7 @@ async function exportReplay() {
 }
 
 async function importReplay(event: Event) {
-  if (mobileReplayBlocked) {
+  if (mobileReplayBlocked.value) {
     ;(event.target as HTMLInputElement).value = ''
     return blockMobileReplay()
   }

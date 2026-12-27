@@ -189,7 +189,7 @@
 #app .silver-lounge>.tutorial-page .solo-link{min-height:46px;padding:8px 1px;margin-top:12px;border:0;border-top:1px solid #acc5ce29;background:none;color:#f5dda6;font-size:17px}
 #app .silver-lounge>.tutorial-page .solo-link strong:after{content:'SOLO CHALLENGES';font:600 10px Georgia;letter-spacing:.18em;color:#b5c8d0;margin-left:12px;vertical-align:middle}
 @media(max-width:800px){
-#app .battle-hub.silver-lounge{width:calc(100vw - 24px)!important;padding:14px 0}
+#app .battle-hub.silver-lounge{width:calc(100% - 24px)!important;padding:14px 0}
 #app .battle-hub.silver-lounge .mode-tabs{gap:5px;margin:0 0 6px}
 #app .battle-hub.silver-lounge .mode-tabs button{height:52px}
 #app .silver-lounge>.tutorial-page header{height:48px}

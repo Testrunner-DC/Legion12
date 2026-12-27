@@ -402,7 +402,7 @@ export function replayEntryTemplateContract(sources) {
     replayBoardBinding: Boolean(replayBoard && hasDefaultImport(replay.script, 'GameBoard', './game/GameBoard.vue')
       && replay.nodes.filter(node => componentTag(node, 'GameBoard', 'game-board')).length === 1),
     replayControlTeleport: Boolean(controlTeleport && controls && hasExactNamedImports(replay.script,
-      './mobileViewport', ['isMobileDeviceExperience', 'landscapeTeleportTarget'])),
+      './mobileViewport', ['useReplayCanvasBlocked', 'landscapeTeleportTarget'])),
     boardInspectorHandle: Boolean(handleTeleport && inspectorHandle),
     boardMobileInspectorDetails: Boolean(boardStage && inspectorAside && inspectorBody && inspectorDetails
       && hasDefaultImport(board.script, 'CardDetailContent', '../CardDetailContent.vue')),

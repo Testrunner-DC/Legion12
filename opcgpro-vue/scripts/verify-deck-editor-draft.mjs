@@ -11,6 +11,7 @@ import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import Editor from '/src/l12/L12DeckEditor.vue'
 import { platformState, alternateArtApi } from '/src/l12/platform.ts'
 import '/src/style.css'
+import {transactionalDraftScope,readTransactionalDeckDrafts} from '/src/l12/site/deckEditorDraft.ts'
 platformState.account = { id: 'draft-a', username: '草稿测试', role: 'player', createdAt: '2026-10-02', publicHistory: true }
 alternateArtApi.mine = async () => []
 const router = createRouter({ history: createMemoryHistory(), routes: [
@@ -19,9 +20,9 @@ const router = createRouter({ history: createMemoryHistory(), routes: [
 ] })
 await router.push('/deck-editor')
 createApp({ render: () => h(RouterView) }).use(router).mount('#app')
-window.__draftQa = { router, platformState }
+window.__draftQa = { router, platformState, read:id=>readTransactionalDeckDrafts(transactionalDraftScope(id)) }
 `
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
+const server = await createServer({ root, configLoader:'runner', server: { host: '127.0.0.1', port: 0 }, plugins: [{
   name: 'deck-editor-draft-fixture',
   resolveId(id) { if (id === '/__draft_qa__.js') return id },
   load(id) { if (id === '/__draft_qa__.js') return entry },
@@ -53,12 +54,12 @@ try {
   await page.goto(url)
   await page.locator('.deck-builder-grid').waitFor()
   await page.locator('.deck-builder-topbar input').fill('未完成草稿')
-  assert.equal(await page.getByRole('button', { name: '保存牌库' }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: '保存牌库', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: '暂存草稿' }).click()
   await page.getByText('已暂存到本机').waitFor()
-  const keyA = 'l12:deck-editor-draft:v1:account%3Adraft-a'
-  assert.ok(await page.evaluate(key => localStorage.getItem(key), keyA))
-  assert.equal(await page.locator('.draft-state').innerText(), '本地草稿')
+  const readA = () => page.evaluate(() => window.__draftQa.read('draft-a').then(ds => ds.map(x => x.draft.deck.name)))
+  assert.deepEqual(await readA(), ['未完成草稿'])
+  await page.getByRole('button',{name:'恢复草稿',exact:true}).waitFor()
 
   await page.reload()
   await page.locator('.deck-builder-grid').waitFor()
@@ -76,7 +77,7 @@ try {
   await page.locator('.deck-builder-grid').waitFor()
   await page.evaluate(() => { window.__draftQa.platformState.account = { ...window.__draftQa.platformState.account, id: 'draft-b' } })
   assert.equal(await page.getByRole('button', { name: '恢复草稿' }).count(), 0)
-  assert.ok(await page.evaluate(key => localStorage.getItem(key), keyA))
+  assert.deepEqual(await readA(), ['未完成草稿'])
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('button', { name: '更多操作' }).click()

@@ -8,7 +8,7 @@ import { closeSettingsAndRestore, openBugFeedbackFromSettings, rememberSettingsO
 import { loadDeckCatalog, type DeckCard } from './decks'
 import { adminApi, authState, PlatformRequestError, platformState } from './platform'
 import { adminReplayDetail, consumeImportedReplay, parseReplayPayload, readReplayFile, rememberImportedReplay, replayFocusCardAt, replayGameAt, type MatchDetail } from './replayModel'
-import { isMobileDeviceExperience, landscapeTeleportTarget } from './mobileViewport'
+import { useReplayCanvasBlocked, landscapeTeleportTarget } from './mobileViewport'
 import { buildReplayIndex, createReplayIndexAccumulator, type ReplayIndexCategory } from './replayIndex'
 import { ReplayArchiveLoader } from './replayArchiveLoader'
 import { createPlayerReplayReader, createTournamentReplayReader } from './playerReplayArchive'
@@ -43,7 +43,7 @@ const indexError = ref('')
 const settingsOpen = ref(false)
 const settingsOpener = ref<HTMLElement | null>(null)
 const indexPageSize = 40
-const mobileReplayBlocked = isMobileDeviceExperience()
+const mobileReplayBlocked = useReplayCanvasBlocked()
 let timer: ReturnType<typeof setTimeout> | null = null
 let playbackGeneration = 0
 let readGeneration = 0
@@ -158,7 +158,18 @@ watch(() => route.query, (query, previous) => {
 })
 onMounted(() => {
   window.addEventListener('online', resumeAfterReadFailure)
-  if (!mobileReplayBlocked) void loadReplay()
+  if (!mobileReplayBlocked.value) void loadReplay()
+})
+watch(mobileReplayBlocked, blocked => {
+  if (blocked) {
+    stop()
+    indexOpen.value = false
+    replayPresentationBusy.value = false
+  } else if (readGeneration === 0) {
+    // First usable frame after entering with a small window. Never consume
+    // a local import twice or reopen a session invalidated by an auth change.
+    void loadReplay()
+  }
 })
 onBeforeUnmount(() => {
   disposed = true; clearReadSession()
@@ -168,7 +179,7 @@ async function chooseReplay(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (mobileReplayBlocked || !fileReplay.value || !file) return
+  if (mobileReplayBlocked.value || !fileReplay.value || !file) return
   clearReadSession()
   const generation = readGeneration
   loading.value = true
@@ -376,7 +387,7 @@ async function advancePlayback(generation: number) {
   schedulePlaybackAdvance(generation)
 }
 async function resumeAfterReadFailure(event?: Event) {
-  if (disposed) return
+  if (disposed || mobileReplayBlocked.value) return
   if (!archive.value) { if (error.value && !fileReplay.value && replayReadAuthorized()) await loadReplay(); return }
   if (replayIssue.value?.terminal || (!replayIssue.value && !replayBuffering.value)) return
   const automatic = event?.type === 'online'

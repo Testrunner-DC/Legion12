@@ -87,6 +87,7 @@ if(!base)throw new Error('Card archive fixture requires a base card')
 const art={id:'qa-owned-art',kind:'alternate-art',artCode:base.id+'QA',baseCardId:base.id,displayName:'移动权益异画',mediaAssetId:'qa-owned-media',imageUrl:'/api/site/media/qa-owned.svg',thumbnailUrl:'/api/site/media/qa-owned.svg',active:true,createdAt:'2026-10-22T00:00:00Z',updatedAt:'2026-10-22T00:00:00Z',productId:'qa-product',productName:targetProduct,products:[{id:'qa-product',name:targetProduct}],rarities:[{id:'qa-rarity',name:'移动验收罕贵'}],cardImageId:'',builtIn:false,baseCardName:base.nameZh,grantedAt:'2026-10-22T00:00:00Z',grantReason:'移动验收'}
 const gallery={id:'qa-gallery-card',kind:'gallery-card',artCode:'QA-GALLERY-001',baseCardId:'',displayName:'移动联动画廊卡',mediaAssetId:'qa-gallery-media',imageUrl:'/api/site/media/qa-gallery.svg',thumbnailUrl:'/api/site/media/qa-gallery.svg',active:true,createdAt:'2026-10-22T00:00:00Z',updatedAt:'2026-10-22T00:00:00Z',productId:'qa-product',productName:targetProduct,products:[{id:'qa-product',name:targetProduct}],rarities:[{id:'qa-rarity',name:'联动罕贵'}],cardImageId:'',builtIn:false,effect:'联动展示卡效文本',artist:'移动验收画师'}
 platform.alternateArtApi.gallery=async()=>[art,gallery]
+platform.alternateArtApi.presentationCatalog=async()=>({regularCards:[],filterProducts:[{id:'qa-product',name:targetProduct,active:true}]})
 platform.alternateArtApi.mine=async()=>[art]
 
 const originalFetch=window.fetch.bind(window)

@@ -148,5 +148,11 @@ onBeforeUnmount(() => window.removeEventListener('l12-friend-room-created', ente
   #l12-notification-rail .invitation-modal header{padding-bottom:5px}
   #l12-notification-rail .invitation-modal .invite-code{padding:5px 10px}
 }
+@media(min-width:420px) and (max-height:315px){
+  #l12-notification-rail .invitation-gate .invitation-modal{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;padding-block:4px}
+  #l12-notification-rail .invitation-gate :is(header,.invite-note,.invite-actions){grid-column:1/-1;margin-block:0}
+  #l12-notification-rail .invitation-gate .inviter{margin:0;gap:7px;line-height:1.4}
+  #l12-notification-rail .invitation-gate .invite-code{display:grid;text-align:center;padding:1px 7px;margin:0}
+}
 </style>
 
