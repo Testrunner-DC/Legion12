@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import DeckDeleteDialog from './DeckDeleteDialog.vue'
+import UiNotice from './UiNotice.vue'
+import { handleDialogKeydown } from './bugFeedbackEntry'
 import CardChoiceField from '../CardChoiceField.vue'
 import { optionalSessionStorage as sessionStorage } from '@/l12/browserStorage'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -69,6 +72,12 @@ const importBusy = ref(false)
 let importRequestSequence = 0
 watch(importCode, () => { importRequestSequence++ }, { flush: 'sync' })
 const notice = ref('')
+const noticeKind = ref<'info' | 'warning' | 'error' | 'success'>('info')
+function notify(kind: typeof noticeKind.value, text: string) {
+  noticeKind.value = kind
+  notice.value = text
+}
+const deleteDialog = ref<InstanceType<typeof DeckDeleteDialog>>()
 const publishName = ref('')
 const showPublish = ref(false)
 const imagePreview = ref<{ deck: SavedL12Deck; blob: Blob; url: string } | null>(null)
@@ -200,6 +209,7 @@ async function loadMineDirectory() {
 }
 watch(() => [platformState.account?.id, platformState.token], async () => {
   libraryAccountEpoch++
+  notice.value = ''
   privateDirectorySequence++
   privateDirectoryRequests.clear()
   mineBodyReadSequence++
@@ -240,7 +250,7 @@ watch(() => [platformState.account?.id, platformState.token], async () => {
     }
     if (libraryMounted && !libraryDisposed && libraryContextCurrent(context, false)) await loadOwnReferences()
   } catch (error) {
-    if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库暂不可读取'
+    if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error)) notify('error', error instanceof Error ? error.message : '牌库暂不可读取')
   }
 }, { flush: 'sync' })
 onBeforeUnmount(() => { publishRequestSequence++; pendingPublicDeckPublish = null; window.removeEventListener('l12-deck-cache-changed', applyLibraryCacheSnapshot) })
@@ -316,7 +326,7 @@ onBeforeUnmount(() => {
 function applyLibraryCacheSnapshot() {
   const snapshot = loadSavedDecksState()
   saved.value = snapshot.status === 'unavailable' ? {} : snapshot.decks
-  notice.value = snapshot.status === 'unavailable' ? snapshot.error.message : ''
+  notify('error', snapshot.status === 'unavailable' ? snapshot.error.message : '')
 }
 onMounted(async () => {
   restoreFiltersFromRoute()
@@ -339,7 +349,7 @@ onMounted(async () => {
   if (!libraryContextCurrent(context, false)) return
   if (!platformState.account) privateLoadState.value = 'available'
   try { await initializeDeckCache() }
-  catch (error) { if (libraryContextCurrent(context, false)) notice.value = error instanceof Error ? error.message : '本机事务牌库未就绪' }
+  catch (error) { if (libraryContextCurrent(context, false)) notify('error', error instanceof Error ? error.message : '本机事务牌库未就绪') }
   if (libraryDisposed || !libraryContextCurrent(context, false)) return
   applyLibraryCacheSnapshot()
   await summaryRead
@@ -352,7 +362,7 @@ onMounted(async () => {
       }),
       (platformState.account ? loadMineDirectory().then(() => null) : ensureOfficialPrebuiltDecks()).catch(error => {
         if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error))
-          notice.value = error instanceof Error ? error.message : '本机牌库暂不可读取'
+          notify('error', error instanceof Error ? error.message : '本机牌库暂不可读取')
         return null
       }),
       platformState.account ? alternateArtApi.mine().catch(() => [] as AlternateArt[]) : Promise.resolve([] as AlternateArt[]),
@@ -376,7 +386,7 @@ onMounted(async () => {
     }
   } catch (error) {
     if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error))
-      notice.value = error instanceof Error ? error.message : '牌库页面加载失败'
+      notify('error', error instanceof Error ? error.message : '牌库页面加载失败')
   }
 })
 
@@ -551,9 +561,9 @@ async function uniqueName(base: string, current: () => boolean = () => true) {
 function mineActionKey(action: string, entry: Pick<PrivateDeckSummary, 'id' | 'revision'>) {
   return `private-deck:${platformState.account?.id ?? 'guest'}:${action}:${entry.id}:${entry.revision}`
 }
-function captureMineBodyCurrent(entry: Pick<PrivateDeckSummary, 'id' | 'revision'>, extra: () => boolean = () => true) {
+function captureMineBodyCurrent(entry: Pick<PrivateDeckSummary, 'id' | 'revision'>, extra: () => boolean = () => true, startRead = true) {
   const context = libraryContext(), documentEpoch = libraryCounterDocumentEpoch
-  const queryKey = JSON.stringify(mineDirectoryQuery()), request = ++mineBodyReadSequence
+  const queryKey = JSON.stringify(mineDirectoryQuery()), request = startRead ? ++mineBodyReadSequence : mineBodyReadSequence
   const actorCurrent = captureDeckAccountGuard()
   return () => request === mineBodyReadSequence && !libraryDisposed && documentEpoch === libraryCounterDocumentEpoch
     && actorCurrent() && libraryContextCurrent(context) && JSON.stringify(mineDirectoryQuery()) === queryKey && extra()
@@ -583,7 +593,7 @@ async function copyToMine(entry: PublishedDeck) {
         saved.value = loadSavedDecks()
         await loadMineDirectory()
         if (!current()) return
-        notice.value = `已复制《${confirmed.name}》到我的牌库（公开牌库不含备牌，可自行补充）`
+        notify('success', `已复制《${confirmed.name}》到我的牌库（公开牌库不含备牌，可自行补充）`)
       }
       if (current() && !isOfficialPublicDeckCounterTarget(entry)) {
         try {
@@ -597,7 +607,7 @@ async function copyToMine(entry: PublishedDeck) {
     } catch (error) {
       if (!deckErrorBelongsToCurrentAccount(error)) return
       if (current())
-        notice.value = error instanceof Error ? error.message : '复制到我的牌库失败'
+        notify('error', error instanceof Error ? error.message : '复制到我的牌库失败')
     }
   })
 }
@@ -622,7 +632,7 @@ async function editMine(entry: MineDeckEntry) {
       sessionStorage.setItem(`l12:deck-library:scroll:${route.fullPath}`, String(listScrollHost()?.scrollTop ?? window.scrollY))
       await router.push(editorLink(deck.name, publishedCopyFor(entry)?.publicCode, deck.id))
     } catch (error) {
-      if (current() && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库正文暂不可读取'
+      if (current() && deckErrorBelongsToCurrentAccount(error)) notify('error', error instanceof Error ? error.message : '牌库正文暂不可读取')
     }
   })
 }
@@ -630,10 +640,15 @@ async function deleteMine(entry: MineDeckEntry) {
   const context = libraryContext()
   if (deletingMine.value) return
   const stillPublic = publishedCopyFor(entry)
-  const message = stillPublic
-    ? `确定删除我的牌库《${entry.name}》？私人历史版本将一并删除。公开版本仍会长期保留，并继续显示在公开牌库。`
-    : `确定删除我的牌库《${entry.name}》？私人历史版本将一并删除。此操作不会删除任何公开版本。`
-  if (!window.confirm(message)) return
+  const detail = stillPublic
+    ? '私人历史版本将一并删除。公开版本仍会长期保留，并继续显示在公开牌库。'
+    : '私人历史版本将一并删除。此操作不会删除任何公开版本。'
+  const guestSource = entry.guestDeck
+  // Merely asking must not invalidate an in-flight copy or export.
+  const currentTarget = captureMineBodyCurrent(entry, undefined, false)
+  if (!await deleteDialog.value?.ask(entry.name, false, detail)) return
+  if (!currentTarget() || deletingMine.value || !libraryContextCurrent(context)) return
+  if (!context.account && (!guestSource || !Object.values(saved.value).includes(guestSource))) return
   const key = mineActionKey('delete', entry)
   if (actionPending(key)) return
   deletingMine.value = entry.id
@@ -647,10 +662,10 @@ async function deleteMine(entry: MineDeckEntry) {
       saved.value = loadSavedDecks()
       await loadMineDirectory()
       if (!libraryContextCurrent(context)) return
-      notice.value = stillPublic ? `已删除本地牌库《${entry.name}》，公开版本保持不变` : `已删除《${entry.name}》`
+      notify('success', stillPublic ? `已删除本地牌库《${entry.name}》，公开版本保持不变` : `已删除《${entry.name}》`)
     } catch (error) {
       if (!libraryContextCurrent(context) || !deckErrorBelongsToCurrentAccount(error)) return
-      notice.value = error instanceof Error ? error.message : '删除牌库失败'
+      notify('error', error instanceof Error ? error.message : '删除牌库失败')
     } finally {
       if (libraryContextCurrent(context, false)) deletingMine.value = ''
     }
@@ -673,10 +688,10 @@ async function duplicateMine(entry: MineDeckEntry) {
       if (!libraryContextCurrent(context)) return
       saved.value = loadSavedDecks()
       await loadMineDirectory()
-      if (libraryContextCurrent(context)) notice.value = `已复制牌库《${copy.name}》`
+      if (libraryContextCurrent(context)) notify('success', `已复制牌库《${copy.name}》`)
     } catch (error) {
       if (!libraryContextCurrent(context) || !deckErrorBelongsToCurrentAccount(error)) return
-      notice.value = error instanceof Error ? error.message : '复制牌库失败'
+      notify('error', error instanceof Error ? error.message : '复制牌库失败')
     }
   })
 }
@@ -685,7 +700,7 @@ async function openDeck(entry: PublicDeckSummary) {
   const intent = rememberSummaryOpen(entry, actorCurrent)
   const deckId = intent.reference
   if (!deckId) {
-    notice.value = '该牌库暂时没有可用的详情地址'
+    notify('error', '该牌库暂时没有可用的详情地址')
     return
   }
   sessionStorage.setItem(`l12:deck-library:scroll:${route.fullPath}`, String(listScrollHost()?.scrollTop ?? window.scrollY))
@@ -699,7 +714,7 @@ async function openDeck(entry: PublicDeckSummary) {
     if (!libraryContextCurrent(context) || !actorCurrent()) return
     await router.push({ name: 'public-deck-detail', params: { deckId }, query: { from: route.fullPath, ...intent.query } })
   } catch {
-    notice.value = '无法打开该牌库详情，请稍后重试'
+    notify('error', '无法打开该牌库详情，请稍后重试')
   }
 }
 function listScrollHost(): HTMLElement | null {
@@ -731,7 +746,7 @@ function mineCountLabel(entry: MineDeckEntry) {
 }
 async function toggleLike(entry: PublishedDeck | PublicDeckSummary) {
   if (isOfficialPublicDeckCounterTarget(entry)) return
-  if (!platformState.account) { notice.value = '请先登录账号再点赞'; return }
+  if (!platformState.account) { notify('warning', '请先登录账号再点赞'); return }
   const accountId = platformState.account.id
   const key = publicDeckActionKey(entry.id, accountId), current = captureCounterContext(entry, key)
   await runAction(key, async () => {
@@ -742,7 +757,7 @@ async function toggleLike(entry: PublishedDeck | PublicDeckSummary) {
     }
     catch (error) {
       if (current())
-        notice.value = error instanceof Error ? error.message : '点赞失败'
+        notify('error', error instanceof Error ? error.message : '点赞失败')
     }
   })
 }
@@ -779,7 +794,7 @@ function matchingPendingPublish(deck: SavedL12Deck, context: ReturnType<typeof l
 async function publishDeck() {
   const deckName = publishName.value
   if (!deckName) return
-  if (!platformState.account) { notice.value = '请先登录账号再公开牌库'; return }
+  if (!platformState.account) { notify('warning', '请先登录账号再公开牌库'); return }
   const actionKey = `public-deck:publish:${deckName}`
   if (actionPending(actionKey)) return
   const context = libraryContext(), actorCurrent = captureDeckAccountGuard(), request = ++publishRequestSequence
@@ -800,8 +815,8 @@ async function publishDeck() {
       const deck = directoryEntry ? await readMineDeck(directoryEntry, bodyCurrent) : saved.value[deckName]
       if (!deck || !bodyCurrent()) return
       const validationError = validateDeck(deck, catalog.value)
-      if (validationError) { notice.value = validationError; return }
-      if (!deck.id || !Number.isSafeInteger(deck.revision)) { notice.value = '牌库状态已变化，请重新选择后再公开'; return }
+      if (validationError) { notify('warning', validationError); return }
+      if (!deck.id || !Number.isSafeInteger(deck.revision)) { notify('warning', '牌库状态已变化，请重新选择后再公开'); return }
       const deckBodyKey = publishDeckBodyKey(deck)
       let expectedDeckId = deck.id, expectedDeckRevision = deck.revision, expectedDeckBodyKey = deckBodyKey
       current = () => {
@@ -812,7 +827,7 @@ async function publishDeck() {
       if (!current()) return
       let pending = matchingPendingPublish(deck, context, deckBodyKey)
       if (pending?.provenanceSyncRequired) {
-        notice.value = '服务器已确认牌库发布信息，但本机牌库缓存尚未同步；公开内容草稿仍保留，请先刷新页面同步我的牌库。'
+        notify('warning', '服务器已确认牌库发布信息，但本机牌库缓存尚未同步；公开内容草稿仍保留，请先刷新页面同步我的牌库。')
         return
       }
       const retryingPending = Boolean(pending)
@@ -855,7 +870,7 @@ async function publishDeck() {
         const read = await settlePublicDeckRead(publicDeckReadApi.current(pending.reference), validatePublicDeckCurrent)
         if (!current()) return
         if (read.status !== 'available') {
-          notice.value = `牌库已公开，但公开内容暂未确认保存；${read.message}草稿已保留，请再次点击“确认公开”。`
+          notify('warning', `牌库已公开，但公开内容暂未确认保存；${read.message}草稿已保留，请再次点击“确认公开”。`)
           return
         }
         if (!read.value.summary.canEdit || read.value.summary.id !== pending.publicationId)
@@ -867,7 +882,7 @@ async function publishDeck() {
             value => validatePublicDeckContentCurrent(value, generation, read.value.contentRevision))
           if (!current()) return
           if (write.status !== 'available') {
-            notice.value = `牌库已公开，但公开内容暂未确认保存；${write.message}草稿已保留，请再次点击“确认公开”。`
+            notify('warning', `牌库已公开，但公开内容暂未确认保存；${write.message}草稿已保留，请再次点击“确认公开”。`)
             return
           }
         }
@@ -880,19 +895,19 @@ async function publishDeck() {
       if (typeof loadMineDirectory !== 'undefined') await loadMineDirectory()
       void loadSummarySources(); void loadOwnReferences()
       if (draftUnchanged) { showPublish.value = false; tab.value = 'plaza' }
-      notice.value = draftUnchanged
+      notify(draftUnchanged ? 'success' : 'warning', draftUnchanged
         ? (hasContent ? '牌库与公开内容已同步发布' : '牌库已公开到公开牌库')
-        : '提交时的牌库与公开内容已保存；当前编辑仍有未保存修改'
+        : '提交时的牌库与公开内容已保存；当前编辑仍有未保存修改')
     } catch (error) {
       if (!current() || !deckErrorBelongsToCurrentAccount(error)) return
       if (error && typeof error === 'object' && (error as { serverConfirmed?: boolean }).serverConfirmed === true) {
         if (pendingPublicDeckPublish) pendingPublicDeckPublish = { ...pendingPublicDeckPublish, provenanceSyncRequired: true }
-        notice.value = `${error instanceof Error ? error.message : '服务器已确认牌库发布信息，但本机缓存未更新'}；公开内容草稿仍保留，请先刷新页面同步我的牌库。`
+        notify('warning', `${error instanceof Error ? error.message : '服务器已确认牌库发布信息，但本机缓存未更新'}；公开内容草稿仍保留，请先刷新页面同步我的牌库。`)
         return
       }
-      notice.value = pendingPublicDeckPublish
+      notify(pendingPublicDeckPublish ? 'warning' : 'error', pendingPublicDeckPublish
         ? `牌库已公开，但公开内容暂未确认保存；${error instanceof Error ? error.message : '请稍后重试'}。草稿已保留，请再次点击“确认公开”。`
-        : error instanceof Error ? error.message : '公开牌库失败'
+        : error instanceof Error ? error.message : '公开牌库失败')
     }
   })
 }
@@ -910,21 +925,26 @@ async function editPublished(entry: PublishedDeck) {
     if (!libraryContextCurrent(context)) return
     saved.value = loadSavedDecks()
     await router.push(editorLink(confirmed.name, publicDeckRouteReference(entry), confirmed.id))
-  } catch (error) { if (!libraryContextCurrent(context) || !deckErrorBelongsToCurrentAccount(error)) return; notice.value = error instanceof Error ? error.message : '牌库保存失败' }
+  } catch (error) { if (!libraryContextCurrent(context) || !deckErrorBelongsToCurrentAccount(error)) return; notify('error', error instanceof Error ? error.message : '牌库保存失败') }
 }
 async function deletePublished(entry: PublishedDeck) {
-  if (!window.confirm('确定删除这个公开牌库？删除后将不再显示在公开牌库。')) return
+  const context = libraryContext()
+  const reference = publicDeckRouteReference(entry)
+  const revision = entry.updatedAt
+  if (!await deleteDialog.value?.ask(entry.deck.name, true, '删除后将不再显示在公开牌库。')) return
+  if (libraryDisposed || !libraryContextCurrent(context) || entry.updatedAt !== revision
+    || !published.value.some(row => row.id === entry.id && row.updatedAt === revision && publicDeckRouteReference(row) === reference)) return
   const accountId = platformState.account?.id
   await runAction(publicDeckActionKey(entry.id, accountId), async () => {
     try {
-      await publicDeckApi.delete(publicDeckRouteReference(entry))
+      await publicDeckApi.delete(reference)
       if (accountId === platformState.account?.id) {
         published.value = published.value.filter(item => item.id !== entry.id)
-        notice.value = `已从公开牌库删除《${entry.deck.name}》`
+        notify('success', `已从公开牌库删除《${entry.deck.name}》`)
       }
     } catch (error) {
       if (accountId === platformState.account?.id)
-        notice.value = error instanceof Error ? error.message : '删除公开牌库失败'
+        notify('error', error instanceof Error ? error.message : '删除公开牌库失败')
     }
   })
 }
@@ -937,9 +957,9 @@ async function copyMineCode(entry: MineDeckEntry) {
       const deck = await readMineDeck(entry, current)
       if (!current()) return
       await navigator.clipboard.writeText(encodeDeckCode(deck))
-      if (current()) notice.value = '牌库码已复制'
+      if (current()) notify('success', '牌库码已复制')
     } catch (error) {
-      if (current() && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库码复制失败'
+      if (current() && deckErrorBelongsToCurrentAccount(error)) notify('error', error instanceof Error ? error.message : '牌库码复制失败')
     }
   })
 }
@@ -971,7 +991,7 @@ async function previewImage(deck: SavedL12Deck, selectedCurrent: () => boolean =
     })
     if (current()) imagePreview.value = { deck, blob, url: URL.createObjectURL(blob) }
   } catch (error) {
-    if (current()) notice.value = error instanceof Error ? error.message : '公开牌库引用当前无法确认，请稍后再生成牌库图'
+    if (current()) notify('error', error instanceof Error ? error.message : '公开牌库引用当前无法确认，请稍后再生成牌库图')
   }
 }
 async function previewMineImage(entry: MineDeckEntry) {
@@ -983,7 +1003,7 @@ async function previewMineImage(entry: MineDeckEntry) {
       const deck = await readMineDeck(entry, current)
       if (current()) await previewImage(deck, current)
     } catch (error) {
-      if (current() && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库图生成失败'
+      if (current() && deckErrorBelongsToCurrentAccount(error)) notify('error', error instanceof Error ? error.message : '牌库图生成失败')
     }
   })
 }
@@ -996,8 +1016,8 @@ async function copyPreviewImage() {
   if (!imagePreview.value) return
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': imagePreview.value.blob })])
-    notice.value = '牌库图已复制到剪贴板'
-  } catch { notice.value = '当前浏览器不支持复制图片，请使用下载' }
+    notify('success', '牌库图已复制到剪贴板')
+  } catch { notify('warning', '当前浏览器不支持复制图片，请使用下载') }
 }
 async function importFromCode() {
   if (importBusy.value || !showImport.value) return
@@ -1024,7 +1044,7 @@ async function importFromCode() {
     saved.value = loadSavedDecks(); minePage.value = 1
     await loadMineDirectory()
     if (!current()) return
-    notice.value = `已导入《${confirmed.name}》`
+    notify('success', `已导入《${confirmed.name}》`)
     closeImportModal()
   } catch (error) { if (!current() || !deckErrorBelongsToCurrentAccount(error)) return; importError.value = error instanceof Error ? error.message : '牌库码导入失败' }
   finally { importBusy.value = false }
@@ -1043,7 +1063,7 @@ function closeImportModal() {
   void nextTick(() => importTrigger.value?.focus())
 }
 function handleImportDialogKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeImportModal()
+  handleDialogKeydown(event, event.currentTarget instanceof HTMLElement ? event.currentTarget : null, closeImportModal)
 }
 // The publish modal and the share-image preview close through the same keys as the
 // import dialog, so every overlay on this page can be dismissed without a mouse.
@@ -1171,10 +1191,11 @@ watch(plazaPageCount, total => {
   <div ref="pageRoot" class="deck-page" :aria-busy="actionBusy">
     <header class="page-head"><div><small>DECKS</small><h1>牌库管理</h1><p>构筑、保存、分享并发现公开牌库。</p></div><router-link :to="editorLink()">＋ 新建牌库</router-link></header>
     <div class="deck-tabs"><button :aria-pressed="tab === 'plaza'" :class="{ active: tab === 'plaza' }" @click="tab = 'plaza'">公开牌库</button><button :aria-pressed="tab === 'mine'" :class="{ active: tab === 'mine' }" @click="tab = 'mine'">我的牌库</button></div>
-    <p v-if="notice" class="deck-notice">{{ notice }}</p>
+    <DeckDeleteDialog ref="deleteDialog"/>
+    <div v-if="notice" class="deck-feedback"><UiNotice :kind="noticeKind">{{ notice }}</UiNotice></div>
 
     <template v-if="tab === 'mine'">
-      <p v-if="referenceState === 'unavailable'" role="status">{{ referenceError || '公开牌库状态暂时无法确认，请刷新后重试' }}</p>
+      <UiNotice v-if="referenceState === 'unavailable'" kind="warning">{{ referenceError || '公开牌库状态暂时无法确认，请刷新后重试' }}</UiNotice>
       <section class="mine-toolbar"><input ref="mineSearch" v-model="mineQuery" type="search" aria-label="按牌库名称搜索" placeholder="按牌库名称搜索"/><CardChoiceField v-model="mineHomeCityFilter" label="主宰" hint="按主宰筛选" placeholder="全部主宰" empty-value="all" :cards="homeCities" compact/><select v-model="mineLegalFilter" aria-label="按合法性筛选"><option value="all">全部合法性</option><option value="legal">构筑合法</option><option value="illegal">构筑不合法</option></select><select v-model="mineSort" aria-label="我的牌库排序"><option value="latest">最近更新</option><option value="name">按名称</option></select><div class="mine-result-line"><span>{{ mineTotal }} 个结果</span><button v-if="mineFilterActive" @click="resetMineFilters">清除筛选</button></div><button ref="importTrigger" type="button" @click="openImportModal">导入牌库码</button><button type="button" :disabled="!mineTotal" @click="showPublish = true">发布我的牌库</button></section>
       <section v-if="pagedMine.length" class="mine-grid"><article v-for="deck in pagedMine" :key="`${deck.id}:${deck.revision}`"><DeckCover :name="deck.name" :master-id="deck.masterId" :master-name="byId.get(deck.masterId)?.nameZh" :catalog="catalog" :cover-card-ids="deck.coverCardIds" :source-card-ids="deck.guestDeck?.cardIds" context="我的牌库" :meta="mineCountLabel(deck)"/><small v-if="publishedCopyFor(deck)" class="mine-public-state">已公开 · 删除本地牌库不会删除公开版本</small>
           <div class="deck-card-actions">
@@ -1189,8 +1210,8 @@ watch(plazaPageCount, total => {
     </template>
 
     <template v-else>
-      <p v-if="publicLoadState === 'loading'" role="status" class="l12-waiting">正在读取牌库目录…</p>
-      <p v-else-if="publicLoadState === 'unavailable'" role="alert">{{ publicLoadError }}</p>
+      <UiNotice v-if="publicLoadState === 'loading'" busy>正在读取牌库目录…</UiNotice>
+      <UiNotice v-else-if="publicLoadState === 'unavailable'" kind="error">{{ publicLoadError }}</UiNotice>
       <p v-else-if="summaryPage?.sourceAvailability.public === 'disabled'" role="status">公开牌库暂未开放，当前显示官方预组。</p>
       <section class="plaza-toolbar"><input ref="plazaSearch" v-model="query" aria-label="搜索牌库名称、作者或主宰" placeholder="搜索牌库名称、作者或主宰"/><MobileFilterSheet v-model="plazaFiltersOpen" title="牌库筛选与排序" :active-count="plazaFilterCount" @reset="resetPlazaFilters"><div class="plaza-filter-fields"><CardChoiceField v-model="masterFilter" label="主宰" hint="按主宰筛选" placeholder="全部主宰" empty-value="all" :cards="plazaMasters"/><label>阵营<select v-model="factionFilter"><option value="all">全部阵营</option><option v-for="faction in plazaFactions" :key="faction" :value="faction">{{ factionLabels[faction] || faction }}</option></select></label><label>赛季合法性<select v-model="legalFilter"><option value="all">全部</option><option value="legal">符合本赛季</option><option value="illegal">不符合本赛季</option></select></label><label>环境<select v-model="environmentFilter"><option value="all">全部环境</option><option value="1.0">1.0</option><option value="2.0">2.0</option><option value="2.5">2.5</option></select></label><label>包含卡牌<button type="button" class="card-picker-button" @click="cardPickerOpen = true">{{ cardFilter ? `${byId.get(cardFilter)?.nameZh || cardFilter} · ${byId.get(cardFilter)?.number || ''}` : '选择单卡' }}</button></label><label>更新时间<select v-model="updatedFilter"><option value="all">不限时间</option><option value="1">1天内</option><option value="7">7天内</option><option value="30">30天内</option><option value="90">90天内</option><option value="365">365天内</option></select></label><label>排序<select v-model="sortMode"><option value="trend">综合热度</option><option value="copies">最多复制</option><option value="likes">最多点赞</option><option value="views">最多浏览</option><option value="latest">最新发布</option><option value="name">按名称</option></select></label></div><template #apply-label>查看 {{ plazaTotal }} 个牌库</template></MobileFilterSheet><div class="plaza-desktop-filters"><CardChoiceField v-model="masterFilter" label="主宰" hint="按主宰筛选" placeholder="全部主宰" empty-value="all" :cards="plazaMasters" compact/><select v-model="factionFilter" aria-label="按阵营筛选"><option value="all">全部阵营</option><option v-for="faction in plazaFactions" :key="faction" :value="faction">{{ factionLabels[faction] || faction }}</option></select><select v-model="legalFilter" aria-label="按合法性筛选"><option value="all">全部合法性</option><option value="legal">符合本赛季</option><option value="illegal">不符合本赛季</option></select><select v-model="environmentFilter" aria-label="按环境筛选"><option value="all">全部环境</option><option value="1.0">环境 1.0</option><option value="2.0">环境 2.0</option><option value="2.5">环境 2.5</option></select><button type="button" class="card-picker-button" @click="cardPickerOpen = true">{{ cardFilter ? `含：${byId.get(cardFilter)?.nameZh || cardFilter}` : '选择包含卡牌' }}</button><button v-if="cardFilter" type="button" class="card-filter-clear" @click="cardFilter = ''">清除单卡</button><select v-model="updatedFilter" aria-label="按更新时间筛选"><option value="all">不限时间</option><option value="1">1天内</option><option value="7">7天内</option><option value="30">30天内</option><option value="90">90天内</option><option value="365">365天内</option></select><select v-model="sortMode" aria-label="排序"><option value="trend">综合热度</option><option value="copies">最多复制</option><option value="likes">最多点赞</option><option value="views">最多浏览</option><option value="latest">最新发布</option><option value="name">按名称</option></select></div><button :disabled="!mineTotal" @click="showPublish = true">发布我的牌库</button></section>
       <button v-if="plazaFilterCount" type="button" class="plaza-filter-summary" @click="plazaFiltersOpen = true">{{ plazaFilterSummary }}</button>
@@ -1214,7 +1235,7 @@ watch(plazaPageCount, total => {
       <nav v-if="plazaTotal && plazaPageCount > 1" class="deck-pagination" aria-label="公开牌库分页"><button :disabled="plazaPage === 1" @click="plazaPage--">上一页</button><template v-for="item in pageItems(plazaPageCount,plazaPage)" :key="item.key"><button v-if="item.page" :class="{ active: item.page === plazaPage }" :aria-current="item.page === plazaPage ? 'page' : undefined" @click="plazaPage = item.page">{{ item.label }}</button><span v-else>{{ item.label }}</span></template><button :disabled="plazaPage === plazaPageCount" @click="plazaPage++">下一页</button></nav>
       <div v-if="publicLoadState === 'available' && !plazaTotal" class="empty-state"><b>{{ facetPage?.total ? '没有符合筛选条件的公开牌库' : '还没有公开牌库' }}</b><p v-if="facetPage?.total">调整搜索或筛选条件后再试。</p></div>
     </template>
-    <div v-if="showImport" class="modal-mask" @click.self="closeImportModal" @keydown="handleImportDialogKeydown"><section class="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-deck-title"><header><h2 id="import-deck-title">导入牌库码</h2><button type="button" aria-label="关闭导入牌库码" @click="closeImportModal">×</button></header><form @submit.prevent="importFromCode"><label for="deck-import-code">牌库码</label><input id="deck-import-code" ref="importInput" v-model="importCode" autocomplete="off" placeholder="粘贴 L12D2 开头的牌库码"/><p v-if="importError" class="import-error" role="alert">{{ importError }}</p><footer><button type="button" @click="closeImportModal">取消</button><button class="primary" type="submit" :disabled="importBusy">确认导入</button></footer></form></section></div>
+    <div v-if="showImport" class="modal-mask" @click.self="closeImportModal" @keydown="handleImportDialogKeydown"><section class="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-deck-title"><header><h2 id="import-deck-title">导入牌库码</h2><button type="button" aria-label="关闭导入牌库码" @click="closeImportModal">×</button></header><form @submit.prevent="importFromCode"><label for="deck-import-code">牌库码</label><input id="deck-import-code" ref="importInput" :aria-invalid="!!importError" :aria-describedby="importError ? 'deck-code-error' : undefined" v-model="importCode" autocomplete="off" placeholder="粘贴 L12D2 开头的牌库码"/><p v-if="importError" id="deck-code-error" class="import-error" role="alert">{{ importError }}</p><footer><button type="button" @click="closeImportModal">取消</button><button class="primary" type="submit" :disabled="importBusy">确认导入</button></footer></form></section></div>
     <div v-if="showPublish" class="modal-mask" @click.self="showPublish = false" @keydown="handlePageDialogKeydown"><section class="publish-modal"><header><h2>公开牌库</h2><button aria-label="关闭" @click="showPublish = false">×</button></header><div class="publish-form"><p>选择一个已保存且合法的牌库；可在首次发布时同步填写公开内容。</p><select v-model="publishName"><option value="">选择牌库</option><option v-for="deck in mine" :key="deck.name" :value="deck.name">{{ deck.name }}</option></select><h3>牌库指南</h3><label>构筑思路<textarea v-model="publishGuide.buildIdea" rows="3" maxlength="1200"/></label><label>起手建议<textarea v-model="publishGuide.opening" rows="2" maxlength="1200"/></label><label>关键牌与配合<textarea v-model="publishGuide.keyCards" rows="2" maxlength="1200"/></label><label>常见展开<textarea v-model="publishGuide.commonSequence" rows="2" maxlength="1200"/></label><label>替换建议<textarea v-model="publishGuide.substitutions" rows="2" maxlength="1200"/></label><section class="publish-matchups"><header><h3>对局建议</h3><button type="button" @click="addPublishMatchup">添加主宰</button></header><article v-for="(row,index) in publishMatchups" :key="index"><CardChoiceField v-model="row.opponentMasterId" label="对方主宰" placeholder="请选择" :cards="publishHomeCities" required/><label>对局思路<textarea v-model="row.notes" rows="2" maxlength="800"/></label><label>关键牌<textarea v-model="row.keyCards" rows="2" maxlength="800"/></label><label>建议换牌<textarea v-model="row.suggestedSwaps" rows="2" maxlength="800"/></label><button type="button" class="danger" @click="publishMatchups.splice(index,1)">移除</button></article></section></div><button class="primary" :disabled="!publishName || !platformState.account || actionPending(`public-deck:publish:${publishName}`)" @click="publishDeck">{{ actionPending(`public-deck:publish:${publishName}`) ? '公开中…' : '确认公开' }}</button></section></div>
     <div v-if="imagePreview" class="modal-mask image-mask" @click.self="closeImagePreview" @keydown="handlePageDialogKeydown"><section class="image-preview"><header><div><small>16:9 牌库分享图</small><h2>{{ imagePreview.deck.name }} · 牌库图</h2></div><button aria-label="关闭" @click="closeImagePreview">×</button></header><img loading="lazy" decoding="async" :src="imagePreview.url" alt="牌库图预览"/><footer><button @click="copyPreviewImage">复制图片</button><button class="primary" @click="downloadDeckImage(imagePreview.deck,catalog,imagePreview.blob)">下载 PNG</button></footer></section></div>
     <SingleCardPicker v-if="cardPickerOpen" title="选择公开牌库必须包含的卡牌" :items="plazaCardPickerItems" @select="choosePlazaCard" @close="cardPickerOpen = false"/>

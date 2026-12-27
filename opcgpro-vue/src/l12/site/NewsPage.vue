@@ -185,7 +185,7 @@ watch([kind, selectedId, search, retry], async ([value, id, query], _previous, o
         </div>
       </component>
       <SiteLoading v-if="loading && !visible.length">正在读取已发布内容…</SiteLoading>
-      <div v-else-if="!visible.length" class="empty" role="status">
+      <div v-else-if="!visible.length" class="empty" :class="{ 'load-failed': loadError }" role="status">
         <b>{{ loadError || pageCopy.empty }}</b>
         <button v-if="!loading && loadError" type="button" @click="retry++">重试</button>
         <button v-else-if="!loading && (search || category)" type="button" @click="clearFilters">清除筛选</button>

@@ -132,5 +132,7 @@ export function privateLibraryActionsContract(source) {
     const buttons = descendants(parsed, row).filter(node => node.tag === 'button'
       && equal(directive(node, 'on', 'click'), handler))
     return buttons.length === 1 && visible(buttons[0])
-  }) && source.includes('window.confirm(message)')
+  }) && parsed.nodes.some(node => node.tag === 'DeckDeleteDialog' && node.props.some(p => p.name === 'ref' && p.value?.content === 'deleteDialog'))
+    && /if \(!await deleteDialog\.value\?\.ask\(entry\.name, false, detail\)\) return/.test(source)
+    && source.includes('if (!currentTarget() || deletingMine.value || !libraryContextCurrent(context)) return')
 }

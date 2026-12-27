@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeckDeleteDialog from './DeckDeleteDialog.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -482,17 +483,23 @@ async function editDeck() {
   }
   })
 }
+const deleteDialog = ref<InstanceType<typeof DeckDeleteDialog>>()
 async function deleteDeck() {
-  if (!entry.value?.canEdit || !window.confirm('确定删除这个公开牌库？')) return
-  const id = entry.value.id
-  const reference = publicDeckReference(entry.value)
+  const target = capturePinnedReadContext()
+  if (!target?.canEdit) return
+  const body = target.generation.deck
+  if (!await deleteDialog.value?.ask(body.name, true, '删除后将不再显示在公开牌库。')) return
+  if (!target.current()) return
+  const id = target.generation.id
+  const reference = publicDeckReference(target.generation)
   const accountId = platformState.account?.id
   await runAction(publicDeckActionKey(id, accountId), async () => {
     try {
+      if (!target.current()) return
       await publicDeckApi.delete(reference)
-      if (accountId === platformState.account?.id) await router.replace(backTo.value)
+      if (target.current()) await router.replace(backTo.value)
     } catch (error) {
-      if (accountId === platformState.account?.id)
+      if (target.current())
         notice.value = error instanceof Error ? error.message : '删除公开牌库失败'
     }
   })
@@ -529,6 +536,7 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
 
 <template>
   <main class="public-deck-detail" data-ui-contract="public-deck-detail-page" :aria-busy="actionBusy">
+    <DeckDeleteDialog ref="deleteDialog"/>
     <router-link class="back-link" :to="backTo">← 返回公开牌库</router-link>
     <p v-if="loading" class="state" role="status"><span class="l12-waiting">正在载入构筑……</span></p>
     <div v-else-if="!entry" class="state error"><p>{{ notice || '未找到这个公开牌库' }}</p><button v-if="refreshRequired" @click="refreshCurrentDeck">刷新并重新读取</button></div>

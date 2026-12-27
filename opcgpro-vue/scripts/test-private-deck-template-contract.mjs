@@ -36,6 +36,7 @@ check(privateLibraryActionsContract(library), true, 'real private row actions re
 check(privateLibraryActionsContract(library.replace('copyMineCode(deck)', '(copyMineCode(deck))')), true, 'parenthesized code action is equivalent')
 for (const [before, after] of [['@click="copyMineCode(deck)"', '@click="copyCode(deck)"'],
   ['@click="deleteMine(deck)"', '@click="deleteDeck(entry)"'], ['class="mine-grid"', 'hidden class="mine-grid"'],
-  ['window.confirm(message)', 'false']])
+  ['deleteDialog.value?.ask(entry.name, false, detail)', 'true'],
+  ['!currentTarget()', 'false'], ['<DeckDeleteDialog ref="deleteDialog"/>', '']])
   check(privateLibraryActionsContract(library.replaceAll(before, after)), false, `library rejects ${after}`)
 console.log(`Private deck template contracts: ${checks}/${checks} positive/negative equivalence checks`)

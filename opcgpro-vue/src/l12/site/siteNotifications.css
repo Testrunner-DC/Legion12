@@ -26,7 +26,7 @@
   }
 }
 /* Do not acknowledge or recreate a pending item when a dialog takes focus. */
-body:has(.site-modal-mask,.bug-feedback-mask,.l12-settings-modal,.site-sidebar.open,[aria-modal="true"][role="dialog"])
+body:has(dialog[open],.deck-page .modal-mask,.site-modal-mask,.bug-feedback-mask,.l12-settings-modal,.site-sidebar.open,[aria-modal="true"][role="dialog"])
   #l12-landscape-teleports > #l12-notification-rail {
   display:none;
 }
@@ -100,6 +100,13 @@ body:has(.site-modal-mask,.bug-feedback-mask,.l12-settings-modal,.site-sidebar.o
   }
   #l12-notification-rail button:enabled:hover { filter:brightness(1.12) }
 }
+
+/* Keep passive notices from swallowing a click on the page underneath.
+   A live invitation or a time-sensitive match message owns the rail. */
+#l12-notification-rail > .site-feedback { pointer-events:none }
+#l12-notification-rail .site-feedback button { pointer-events:auto }
+#l12-notification-rail:has(.invitation-stack,.friend-request-dialog,.integrity-notice,.request-peek) > .site-feedback,
+body:has(.tournament-key-notice,.queue-dock) #l12-notification-rail > .site-feedback { display:none }
 
 /* The narrow site header is also the only way to open navigation. */
 @media(max-width:700px),(max-height:640px) {

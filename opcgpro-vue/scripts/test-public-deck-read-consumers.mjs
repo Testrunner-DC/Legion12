@@ -296,6 +296,8 @@ function deckLibraryRuntime(helper, initialDeck, options = {}) {
     let libraryAccountEpoch=0,pendingPublicDeckPublish=null,publishRequestSequence=0;
     ${functionSource(source, 'libraryContext')}
     ${functionSource(source, 'libraryContextCurrent')}
+    const noticeKind=ref('info');
+    ${functionSource(source, 'notify')}
     ${functionSource(source, 'publishDeckBodyKey')}
     ${functionSource(source, 'normalizedPublishContent')}
     ${functionSource(source, 'publishContentKey')}

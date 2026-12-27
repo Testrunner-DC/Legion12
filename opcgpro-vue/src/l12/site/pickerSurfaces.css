@@ -1,0 +1,235 @@
+/* Only the picker and its own detail layer. Standalone card readers retain their layout. */
+body .single-card-picker-mask .single-card-picker {
+  outline: none; border-radius: 0; outline-offset: -2px; background: linear-gradient(125deg,#0e2234f5,#0a1929f5),var(--l12-surface-ui-star) 86% 52%/1050px auto no-repeat,#123650;
+}
+body .single-card-picker-mask .single-card-picker:focus-visible {
+  outline: 1px solid #87cec4;
+}
+body .single-card-picker .single-card-filters {
+  background: linear-gradient(98deg,#1a394d,#102334); border-bottom: 1px solid var(--l12-surface-line);
+}
+body .single-card-picker .single-card-filters :is(input,select) {
+  color: #f0e9d8;
+  background-color: #091a29;
+  border: 1px solid #86a5b566;
+  border-radius: 0;
+  font-size: 14px;
+  min-height: 40px;
+}
+body .single-card-picker .single-card-filters input::placeholder {
+  color: #aac0c9;
+}
+body .single-card-picker .single-card-filters select option {
+  background: #122638; color: #e9efec;
+}
+body .single-card-picker .single-card-result {
+  color: var(--l12-surface-key); font-weight: 600; font-size: 13px; letter-spacing: .04em;
+}
+body .single-card-picker .single-card-grid {
+  grid-template-columns: repeat(auto-fill,minmax(147px,1fr)); gap: 10px; scrollbar-color: #627e86 #0a1723;
+}
+body .single-card-picker .single-card-grid:has(>.horizontal):not(:has(>.single-card-result-card:not(.horizontal))) {
+  grid-template-columns: repeat(auto-fill,minmax(195px,1fr));
+}
+body .single-card-grid .single-card-result-card {
+  border: 1px solid #7c9bad2b; padding: 9px; gap: 4px; background: linear-gradient(178deg,#0a192726 25%,#1732489e);
+}
+body .single-card-grid .single-card-result-card:is(:hover,:focus-within) {
+  background: linear-gradient(174deg,#1745553b,#20485c); border-color: #85d9d2; box-shadow: inset 0 0 12px #85d9d221;
+}
+body .single-card-grid .single-card-result-card>b {
+  font-size: 16px; color: #fff4db; margin: 3px 0 0;
+}
+body .single-card-grid .single-card-result-card>small {
+  color: #eac687; font-size: 12px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35;
+}
+body .single-card-grid .single-card-result-card>span {
+  font-size: 12px; color: #a9c3ce; margin-bottom: 4px;
+}
+body .single-card-grid .single-card-image {
+  background: none; filter: drop-shadow(0 4px 5px #0409146b);
+}
+body .single-card-grid .single-card-actions button {
+  font-size: 14px;
+  color: #d0e6ed;
+  background: var(--l12-surface-dim);
+  border: 1px solid #7fadc157;
+  min-height: 36px;
+  font-weight: 650;
+}
+body .single-card-grid .single-card-actions button:last-child {
+  background: linear-gradient(120deg,#453922,#322e23); color: #ffe3a6; border: 1px solid #d3ae67ab;
+}
+body .single-card-grid .single-card-actions button:last-child:is(:hover,:focus-visible) {
+  background: var(--l12-surface-main); color: #30200b;
+}
+body .single-card-picker .single-card-footer {
+  border-top: 1px solid var(--l12-surface-line); padding: 7px 12px; background: #102334;
+}
+body .single-card-picker .single-card-footer button {
+  min-width: 96px; color: #f9dfae;
+}
+body .single-card-empty {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  align-content: center;
+  min-height: clamp(130px,36dvh,380px);
+  font-size: 17px;
+  color: #f3ddb1;
+}
+#app .site-modal.alternate-art-notification .alternate-art-reward :is(.l12-card-image,img),body .single-card-grid .single-card-image :is(.l12-card-image,img) {
+  background: transparent;
+}
+body .single-card-picker-mask .single-card-picker .single-card-filters input[type=search] {
+  background-color: #091a29; padding-left: 12px; min-width: 0;
+}
+body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card {
+  border: 1px solid #819aab3b; background: linear-gradient(172deg,#1d364848,#152f4599); border-radius: 0;
+}
+body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card:is(:hover,:focus-within) {
+  background: linear-gradient(174deg,#1745553b,#20485c); border-color: #85d9d2;
+}
+body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-image {
+  background: none;
+}
+body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-actions button {
+  border: 1px solid #82b6c566; background: #1a3545; color: #cdeaf0;
+}
+body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-actions button:last-child {
+  border-color: #b69458ae; background: linear-gradient(120deg,#483e28,#2d2921); color: #ffe0a4;
+}
+body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-actions button:last-child:is(:hover,:focus-visible) {
+  background: var(--l12-surface-main); color: #301f0c;
+}
+body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-actions button:focus-visible {
+  outline: 2px solid #9deae1; outline-offset: -2px;
+}
+body .single-card-picker-mask .single-card-picker .single-card-footer {
+  background: linear-gradient(98deg,#102334,#143044); border-color: var(--l12-surface-line);
+}
+body .single-card-picker-mask .single-card-picker .single-card-result {
+  color: #a7dddc;
+}
+body .single-card-picker-mask .single-card-picker .single-card-filters :is(input,select) {
+  border: 1px solid #6f9dae91; color: #eceadb; background-color: #0b1f2f;
+}
+body .single-card-picker-mask .single-card-picker .single-card-filters input::placeholder {
+  color: #a2b7c2; font-size: 14px;
+}
+body .single-card-picker-mask .single-card-filters input:focus,body .single-card-picker-mask .single-card-filters select:focus-visible {
+  outline: 2px solid var(--l12-surface-key); outline-offset: -2px;
+}
+body .catalog-detail-mask.within-picker {
+  grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); padding: clamp(8px,2vw,24px); background: #020c19cc; backdrop-filter: blur(3px);
+}
+body .catalog-detail-mask.within-picker .catalog-detail-dialog {
+  padding: 0;
+  display: grid;
+  grid-template-rows: minmax(0,1fr) auto;
+  grid-template-columns: minmax(0,1fr);
+  max-height: 100%;
+  overflow: hidden;
+  color: #f1f1e9;
+  background: var(--l12-surface-pane);
+  border: 1px solid #b19766;
+  box-shadow: 0 12px 60px #000b;
+}
+body .within-picker .catalog-detail-dialog .catalog-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0,38%) minmax(0,1fr);
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: start;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #74a7a8 transparent;
+  padding: 22px;
+  gap: 22px;
+}
+body .within-picker .catalog-detail-dialog .catalog-detail-body:has(.horizontal) {
+  grid-template-columns: minmax(0,48%) minmax(0,1fr);
+}
+body .within-picker .catalog-detail-body .archive-modal-image {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  aspect-ratio: 5/7;
+  margin: 0 auto;
+  align-self: start;
+  border: 0;
+  background: none;
+  box-shadow: 0 10px 24px #02081157;
+}
+body .within-picker .catalog-detail-dialog .archive-modal-image.horizontal {
+  width: 100%; max-width: 100%; aspect-ratio: 7/5;
+}
+body .within-picker .catalog-detail-body .archive-modal-image :is(.l12-card-image,img) {
+  width: 100%; height: 100%; object-fit: contain; background: transparent;
+}
+body .catalog-detail-mask.within-picker .catalog-detail-actions {
+  position: relative;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 7px 14px;
+  background: linear-gradient(90deg,#112538,#142d41);
+  border-top: 1px solid var(--l12-surface-line);
+}
+body .catalog-detail-mask.within-picker .catalog-detail-actions button {
+  font-size: 15px;
+  min-height: 44px;
+  min-width: 96px;
+  background: var(--l12-surface-dim);
+  color: #f7dfae;
+  border: 1px solid #91b0bd88;
+  padding: 5px 14px;
+  border-radius: 0;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail :is(.archive-number,.archive-tags span) {
+  color: #99dbd8;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail :is(h1,h2,h3,.archive-effect b,.archive-decks b) {
+  color: #ffe2ac;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail :is(.archive-effect,.archive-decks) {
+  border-color: #a991634f;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail :is(dt,dd) {
+  background: #0a1d2c;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail dt {
+  color: #bed3db;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail .archive-decks p {
+  display: inline-block; font-size: 13px; margin: 4px 12px 0 0; color: #accbd2;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail .archive-decks b {
+  display: block;
+}
+body .single-card-picker-mask .single-card-picker .single-card-filters {
+  --l12-scroll-edge-clearance: 5px;
+}
+body .single-card-picker .l12-horizontal-scroll-arrows button {
+  border-radius: 0; background: #142f43; border-color: #7eb1b8a3; box-shadow: none; color: #ffdf9f;
+}
+body .single-card-picker .l12-horizontal-scroll-arrows button:disabled {
+  background: #122435; border-color: #657e8c99; color: #7592a6;
+}
+body .single-card-picker .single-card-filters[data-l12-native-scroll-arrows=true] {
+  clip-path: inset(0 46px); scroll-padding-inline: 47px;
+}
+body .catalog-detail-mask.within-picker .catalog-detail-actions button:focus-visible {
+  outline: 2px solid #8cddd9; outline-offset: -2px;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail dl:empty {
+  display: none;
+}
+body .catalog-detail-mask.within-picker .archive-modal-detail .archive-number {
+  margin-top: 0;
+}
+body .catalog-detail-mask.within-picker .catalog-detail-body:focus-visible {
+  outline: 2px solid var(--l12-surface-key); outline-offset: -2px;
+}

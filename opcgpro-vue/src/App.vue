@@ -150,6 +150,8 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 </template>
 
 <style src="./l12/site/siteNotifications.css"></style>
+<style src="./l12/site/sharedSurfaces.css"></style>
+<style src="./l12/site/sharedSurfaces.mobile.css"></style>
 <style>
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .archive-grid,
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .detail-grid{font-size:calc(1em * var(--l12-card-scale))}

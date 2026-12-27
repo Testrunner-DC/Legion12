@@ -118,8 +118,8 @@ function importRuntime() {
   const refs = Object.fromEntries(['importCode', 'importError', 'showImport', 'importBusy', 'saved', 'minePage', 'notice'].map(name => [name, { value: '' }]))
   Object.assign(refs.importCode, { value: 'SYNTHETIC-CODE' }); refs.showImport.value = true; refs.importBusy.value = false
   const wait = deferred()
-  const selected = functions('src/l12/site/DeckLibraryPage.vue', ['importFromCode', 'closeImportModal'], {
-    ...refs, libraryDisposed: false, importRequestSequence: 0, libraryCounterDocumentEpoch: 0,
+  const selected = functions('src/l12/site/DeckLibraryPage.vue', ['notify', 'importFromCode', 'closeImportModal'], {
+    ...refs, noticeKind: { value: 'info' }, libraryDisposed: false, importRequestSequence: 0, libraryCounterDocumentEpoch: 0,
     libraryContext: () => ({}), libraryContextCurrent: () => state.current,
     decodeDeckCode: () => ({ name: 'BASE', masterId: 'M', cardIds: ['CARD'] }),
     uniqueName: async (_name, current) => { await wait.promise; if (!current()) throw new Error('stale import'); return 'BASE 2' },
@@ -145,4 +145,64 @@ for (const [name, cancel] of [['close and reopen', r => { r.closeImportModal(); 
     assert.equal(r.state.saved.length, 0); assert.equal(r.state.directoryReads, 0)
     assert.equal(r.refs.importError.value, ''); assert.equal(r.refs.importBusy.value, false)
   })
+// Invoke the actual consumer through a deferred decision, without touching any player's cache.
+for (const test of ['cancel', 'confirm', 'account', 'directory', 'replaced guest', 'other read']) {
+  await check('private deletion waits for the same visible target: ' + test, async () => {
+    const decision = deferred(), guestDeck = { id: 'A', name: 'A', revision: 1 }
+    const entry = { ...guestDeck, guestDeck }
+    const saved = { value: { A: guestDeck } }, notice = { value: '' }
+    let active = true, page = 1, reads = 0, deletes = 0
+    const runtime = functions('src/l12/site/DeckLibraryPage.vue',
+      ['notify', 'mineActionKey', 'captureMineBodyCurrent', 'readMineDeck', 'deleteMine'], {
+        deletingMine: { value: '' }, platformState: { account: null }, notice, noticeKind: { value: 'info' }, saved,
+        libraryContext: () => ({ account: null }), libraryContextCurrent: () => active, libraryDisposed: false,
+        captureDeckAccountGuard: () => () => active, libraryCounterDocumentEpoch: 0,
+        mineBodyReadSequence: 1, mineDirectoryQuery: () => ({ page }),
+        publishedCopyFor: () => null, deleteDialog: { value: { ask: () => decision.promise } },
+        actionPending: () => false, runAction: (_key, action) => action(),
+        deleteSavedDeck: async deck => { assert.equal(deck, guestDeck); deletes++ },
+        loadSavedDecks: () => ({}), loadMineDirectory: async () => { reads++ },
+        deckErrorBelongsToCurrentAccount: () => true,
+      }, 'sequence:()=>mineBodyReadSequence')
+    const pending = runtime.deleteMine(entry)
+    assert.equal(runtime.sequence(), 1); assert.equal(deletes, 0)
+    if (test === 'account') active = false
+    if (test === 'directory') page++
+    if (test === 'replaced guest') saved.value.A = { ...guestDeck }
+    if (test === 'other read') runtime.captureMineBodyCurrent(entry)
+    decision.resolve(test !== 'cancel')
+    await pending
+    const expected = test === 'confirm' ? 1 : 0
+    assert.equal(deletes, expected); assert.equal(reads, expected)
+    assert.equal(runtime.sequence(), test === 'other read' ? 2 : 1 + expected)
+    assert.equal(Boolean(notice.value), Boolean(expected))
+  })
+}
+for (const test of ['cancel', 'stale confirmation', 'stale success', 'stale failure', 'confirm', 'failure']) {
+  await check('public deletion stays with its original detail: ' + test, async () => {
+    const decision = deferred(), response = deferred(), notice = { value: '' }
+    const value = { id: 'P', source: 'public', canEdit: true, deck: { name: 'P' }, readToken: 'first' }
+    const entry = { value }
+    let calls = 0, navigations = 0
+    const runtime = functions('src/l12/site/PublicDeckDetailPage.vue', ['capturePinnedReadContext', 'deleteDeck'], {
+      platformState: { account: { id: 'A' } }, captureDeckAccountGuard: () => () => true,
+      detailMounted: true, detailDisposed: false, detailLoadGeneration: 1, counterDocumentEpoch: 1,
+      route: { name: 'public-deck-detail', fullPath: '/decks/P' }, entry, notice,
+      deleteDialog: { value: { ask: () => decision.promise } }, publicDeckReference: row => row.id,
+      publicDeckActionKey: id => id, runAction: (_key, action) => action(), backTo: { value: '/decks' },
+      publicDeckApi: { delete: async () => { calls++; await response.promise; if (test.includes('failure')) throw Error('blocked') } },
+      router: { replace: async () => { navigations++ } },
+    })
+    const pending = runtime.deleteDeck()
+    assert.equal(calls, 0)
+    if (test === 'stale confirmation') entry.value = { ...value, canEdit: false }
+    decision.resolve(test !== 'cancel')
+    await Promise.resolve()
+    if (test.startsWith('stale ')) entry.value = { ...value, readToken: 'new' }
+    response.resolve(); await pending
+    assert.equal(calls, ['cancel', 'stale confirmation'].includes(test) ? 0 : 1)
+    assert.equal(navigations, test === 'confirm' ? 1 : 0)
+    assert.equal(notice.value, test === 'failure' ? 'blocked' : '')
+  })
+}
 console.log(`Private metadata consumers: ${passed}/${passed}, failed=0, skipped=0`)

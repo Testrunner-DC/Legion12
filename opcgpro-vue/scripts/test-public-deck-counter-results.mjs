@@ -160,7 +160,7 @@ function pageRuntime(kind, helper, baseline = false) {
   const libraryContext = () => ({ epoch: libraryEpoch, id: platformState.account?.id, token: platformState.token, route: route.fullPath })
   const libraryContextCurrent = value => value.epoch === libraryEpoch && value.id === platformState.account?.id
     && value.token === platformState.token && value.route === route.fullPath
-  const dependencies = { ...helper, entry, published, notice, saved, route, platformState, publicDeckApi, runAction,
+  const dependencies = { ...helper, entry, published, notice, noticeKind: { value: 'info' }, saved, route, platformState, publicDeckApi, runAction,
     actionPending: key => active.has(key), captureDeckAccountGuard: actor.capture, libraryContext, libraryContextCurrent,
     publicDeckActionKey: (id, account = platformState.account?.id ?? 'anonymous') => `public-deck:${account}:${id}`,
     sessionStorage: { getItem: key => marker.get(key) ?? null, setItem: (key, value) => marker.set(key, value), removeItem: key => marker.delete(key) },
@@ -177,7 +177,7 @@ function pageRuntime(kind, helper, baseline = false) {
     loadOwnReferences: async () => {},
   }
   const names = ['publicDeckReference', 'captureCounterContext', 'recordInitialView', 'toggleLike', 'copyToMine',
-    ...(kind === 'library' ? ['mineDirectoryQuery', 'loadMineDirectory'] : [])].filter(name => declarations.has(name))
+    ...(kind === 'library' ? ['notify', 'mineDirectoryQuery', 'loadMineDirectory'] : [])].filter(name => declarations.has(name))
   // Mirror the component's request-sharing scope.  Without this Map the
   // extracted loadMineDirectory() sees an undefined identifier, catches its
   // own ReferenceError as an unavailable read, and the contract test falsely

@@ -36,7 +36,7 @@ function mountedCallback(dependencies) {
   const calls = file.statements.filter(statement => ts.isExpressionStatement(statement)
     && ts.isCallExpression(statement.expression) && statement.expression.expression.getText(file) === 'onMounted')
   assert.equal(calls.length, 1, 'DeckLibraryPage must register one mounted callback')
-  const output = ts.transpileModule(`export default ${calls[0].expression.arguments[0].getText(file)}`, {
+  const output = ts.transpileModule(`${functionSource('src/l12/site/DeckLibraryPage.vue','notify')}\nexport default ${calls[0].expression.arguments[0].getText(file)}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
   const exports = {}
@@ -393,7 +393,7 @@ function mountRuntime(account) {
     loadSummarySources: async () => {}, libraryContextCurrent: () => true,
     loadDeckCatalog: async () => [], loadMineDirectory: async () => { calls.summaries++ },
     ensureOfficialPrebuiltDecks: async () => { calls.full++; return { Guest: body('guest', 1, 'Guest') } },
-    alternateArtApi: { mine: async () => [] }, catalog, saved, ownedAlternateArts, operationsPolicy, notice,
+    alternateArtApi: { mine: async () => [] }, catalog, saved, ownedAlternateArts, operationsPolicy, notice, noticeKind: ref('info'),
     getEffectiveOperationsPolicy: async () => null, loadOwnReferences: () => {}, nextTick: async () => {},
     sessionStorage: { getItem: () => null }, route: { fullPath: '/decks?tab=mine' }, listScrollHost: () => null,
     deckErrorBelongsToCurrentAccount: () => true,

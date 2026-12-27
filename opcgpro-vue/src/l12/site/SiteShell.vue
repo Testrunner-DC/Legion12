@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { cancelMatchmaking, inviteFriend, l12State, setSpectateTarget, spectateRoom, tournamentNoticeTokenMatches } from '@/l12/net'
 import { authState, alternateArtApi, friendApi, login, platformState, register, telemetryApi, type AlternateArtGrantNotification, type PlatformFriend, type PlatformPresence } from '@/l12/platform'
 import SiteIcon from './SiteIcon.vue'
+import SiteFeedback from './SiteFeedback.vue'
 import SocialPopover from './SocialPopover.vue'
 import { chatResource } from '../chatResource'
 import { friendResource } from '../friendResource'
@@ -317,6 +318,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="site-shell" data-l12-ui-system="site-v1">
+    <SiteFeedback/>
     <header class="site-mobile-head ui-state-scope" :inert="Boolean(modal)">
       <router-link class="mobile-brand" to="/" title="返回主页"><img :src="siteBrandIcon" alt="十二军团"/></router-link>
       <button ref="mobileMenuButton" :aria-expanded="mobileOpen" aria-controls="site-mobile-drawer" :aria-label="mobileOpen ? '关闭导航' : '打开导航'" @click="toggleMobileNav">{{ mobileOpen ? '×' : '☰' }}</button>

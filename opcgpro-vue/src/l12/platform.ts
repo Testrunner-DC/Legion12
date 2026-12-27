@@ -1143,6 +1143,7 @@ export const platformState = reactive({
 })
 
 export const authState = reactive({
+  sessionExpired: false,
   initialized: false,
   verified: false,
   refreshing: false,
@@ -1371,7 +1372,10 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
             ? payload.currentRevision as number : undefined
           // 某些旧端点返回无 JSON body 的裸 401；只要本次确实携带当前 token，就必须失效本机会话。
           if (response.status === 401 && requestToken && platformState.token === requestToken
-            && platformSessionVersion === requestSessionVersion) forgetAccount(requestToken)
+            && platformSessionVersion === requestSessionVersion) {
+            forgetAccount(requestToken)
+            authState.sessionExpired = !(method === 'DELETE' && path === '/api/auth/sessions/current')
+          }
           // 403 代表会话仍可能有效但权限已变化。立即让权限 UI 失败关闭，并去重刷新权威账号。
           if (response.status === 403 && requestToken && platformState.token === requestToken
             && platformSessionVersion === requestSessionVersion
@@ -1423,6 +1427,7 @@ function remember(account: PlatformAccount, token: string) {
   platformState.account = account
   platformState.token = token
   authState.initialized = true
+  authState.sessionExpired = false
   authState.verified = true
   authState.refreshing = false
   l12State.nickname = account.username
@@ -1496,6 +1501,7 @@ function forgetAccount(expectedToken?: string, expectedSessionVersion?: number) 
   if (expectedToken !== undefined && platformState.token !== expectedToken) return
   if (expectedSessionVersion !== undefined && platformSessionVersion !== expectedSessionVersion) return
   const hadToken = Boolean(platformState.token)
+  authState.sessionExpired = false
   clearAuthRefreshRetry(true)
   disconnect()
   if (platformState.token) {

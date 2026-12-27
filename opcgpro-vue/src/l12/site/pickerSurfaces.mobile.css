@@ -1,0 +1,225 @@
+/* Only the picker and its own detail layer. Standalone card readers retain their layout. */
+@media (max-width:760px),(max-height:520px) {
+  body .single-card-picker .single-card-filters :is(input,select) {
+    min-height: 44px;
+  }
+  body .single-card-picker .single-card-filters input {
+    flex-basis: 200px; font-size: 15px;
+  }
+  body .single-card-picker .single-card-grid {
+    grid-template-columns: repeat(auto-fill,minmax(119px,1fr)); gap: 7px; padding: 6px;
+  }
+  body .single-card-grid .single-card-result-card {
+    padding: 6px; gap: 3px;
+  }
+  body .single-card-grid .single-card-result-card>b {
+    font-size: 15px;
+  }
+  body .single-card-grid .single-card-result-card>small {
+    font-size: 11px;
+  }
+  body .single-card-grid .single-card-actions button {
+    min-height: 44px; min-width: 44px; font-size: 14px;
+  }
+  body .single-card-picker .single-card-result {
+    padding-block: 4px; font-size: 12px;
+  }
+  body .single-card-picker .single-card-footer {
+    padding: 4px 8px;
+  }
+  body .single-card-picker .single-card-footer button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width:460px) and (min-height:520px) {
+  body .single-card-picker .single-card-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  body .single-card-picker .single-card-result-card .single-card-image {
+    height: clamp(116px,20dvh,186px);
+  }
+  body .single-card-picker .single-card-grid:has(>.horizontal):not(:has(>.single-card-result-card:not(.horizontal))) {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  body .single-card-picker .single-card-result-card.horizontal .single-card-image {
+    height: auto; aspect-ratio: 8/5;
+  }
+}
+
+@media (max-height:510px) {
+  body .single-card-picker-mask .single-card-picker {
+    height: 100%; max-height: 100%; width: 100%;
+  }
+  body .single-card-picker .single-card-grid {
+    grid-template-columns: repeat(auto-fill,minmax(138px,1fr)); gap: 6px;
+  }
+  body .single-card-picker .single-card-result-card .single-card-image {
+    height: clamp(64px,calc(100dvh - 276px),125px);
+  }
+  body .single-card-grid .single-card-result-card {
+    gap: 2px; padding: 5px 7px;
+  }
+  body .single-card-grid .single-card-result-card>b {
+    font-size: 14px;
+  }
+  body .single-card-grid .single-card-result-card>span {
+    margin-bottom: 1px; line-height: 1.2;
+  }
+}
+
+@media (max-width:950px),(max-height:520px) {
+  body .single-card-picker-mask .single-card-picker .single-card-filters {
+    display: flex; gap: 6px; overflow-x: auto; padding: 4px 7px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters input[type=search] {
+    flex: 1 0 206px; font-size: 16px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters select {
+    flex: 1 0 106px; min-width: 0; font-size: 14px; padding-inline: 6px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters select:last-child {
+    flex-basis: 136px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters :is(input,select) {
+    min-height: 44px;
+  }
+  body .single-card-picker-mask .single-card-grid .single-card-result-card .single-card-actions button {
+    min-height: 44px;
+  }
+  body .within-picker .catalog-detail-dialog .catalog-detail-body {
+    padding: 13px; gap: 15px;
+  }
+}
+
+@media (max-width:680px) and (min-height:521px) {
+  body .within-picker .catalog-detail-dialog .catalog-detail-body,body .within-picker .catalog-detail-dialog .catalog-detail-body:has(.horizontal) {
+    grid-template-columns: minmax(0,1fr); gap: 14px; grid-auto-rows: max-content;
+  }
+  body .catalog-detail-mask.within-picker .catalog-detail-dialog .archive-modal-image:not(.horizontal) {
+    width: min(65%,24dvh,245px); max-width: 100%; margin: 0 auto;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-number {
+    margin-top: 0;
+  }
+}
+
+@media (max-height:520px) {
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card .single-card-image {
+    height: clamp(65px,calc(100dvh - 248px),155px);
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card.horizontal .single-card-image {
+    height: clamp(60px,calc(100dvh - 247px),126px);
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card {
+    padding: 4px 6px; gap: 2px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card>span {
+    margin: 0;
+  }
+  body .catalog-detail-mask.within-picker {
+    padding: 6px 10px;
+  }
+  body .within-picker .catalog-detail-dialog .catalog-detail-body {
+    grid-template-columns: minmax(0,min(34%,calc((100dvh - 91px) * .714))) minmax(0,1fr); gap: 14px; padding: 10px 14px;
+  }
+  body .within-picker .catalog-detail-dialog .catalog-detail-body:has(.horizontal) {
+    grid-template-columns: minmax(0,min(43%,calc((100dvh - 90px)*1.4))) minmax(0,1fr);
+  }
+  body .within-picker .catalog-detail-dialog .archive-modal-image {
+    position: sticky; top: 0; align-self: start; margin: 0;
+  }
+  body .catalog-detail-mask.within-picker .catalog-detail-actions {
+    padding: 4px 10px;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-effect,body .catalog-detail-mask.within-picker .archive-modal-detail .archive-decks {
+    margin-top: 8px; padding-top: 8px;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-number {
+    margin: 0;
+  }
+}
+
+@media (max-height:355px) {
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card .single-card-image {
+    height: clamp(52px,calc(100dvh - 260px),90px);
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card>b {
+    margin-top: 0;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-grid .single-card-result-card>small {
+    font-size: 11px;
+  }
+}
+
+@media (max-width:505px) {
+  body .single-card-picker-mask .single-card-picker .single-card-filters[data-l12-native-scroll-arrows=true] input[type=search] {
+    flex: 0 0 100%; min-width: 0; padding-inline: 8px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters select {
+    flex: 0 0 max(110px,calc((100% - 6px)/2));
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters select:last-child {
+    flex-basis: max(132px,calc((100% - 6px)/2));
+  }
+}
+
+@media (min-width:506px) and (max-width:950px) {
+  body .single-card-picker-mask .single-card-picker .single-card-filters[data-l12-native-scroll-arrows=true] input[type=search] {
+    flex: 0 0 clamp(210px,calc(100% - 232px),272px);
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters[data-l12-native-scroll-arrows=true] select {
+    flex: 0 0 110px;
+  }
+  body .single-card-picker-mask .single-card-picker .single-card-filters[data-l12-native-scroll-arrows=true] select:last-child {
+    flex-basis: 132px;
+  }
+}
+
+@media (max-height:530px), (max-width:680px) {
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl:not(:empty) {
+    display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 10px 0 0;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl:not(:has(dt:nth-of-type(3))) {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl:not(:has(dt:nth-of-type(2))) {
+    grid-template-columns: 1fr;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl:has(dt:nth-of-type(4)) {
+    grid-template-columns: repeat(4,minmax(0,1fr));
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl dt {
+    grid-row: 1; padding: 6px 7px 0; font-size: 12px; line-height: 1.3;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail dl dd {
+    grid-row: 2; padding: 3px 7px 6px; font-size: 15px; line-height: 1.3; color: #ffebc0;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail h2 {
+    margin: 3px 0 8px; font-size: 21px;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-effect,body .catalog-detail-mask.within-picker .archive-modal-detail .archive-decks {
+    margin-top: 13px; padding-top: 11px;
+  }
+}
+
+@media (max-height:370px) {
+  body .single-card-picker .single-card-empty {
+    min-height: 110px;
+  }
+}
+
+@media (max-height:530px) and (min-height:375px) {
+  body .catalog-detail-mask.within-picker .catalog-detail-body .archive-modal-detail {
+    padding: 0; margin: 0; align-self: start;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail :is(.archive-decks,.archive-effect) {
+    margin-top: 9px; padding-top: 8px;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-effect p {
+    margin-bottom: 0;
+  }
+  body .catalog-detail-mask.within-picker .archive-modal-detail .archive-decks p {
+    margin-bottom: 0;
+  }
+}

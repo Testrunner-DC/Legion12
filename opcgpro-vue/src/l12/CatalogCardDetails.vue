@@ -7,6 +7,14 @@ import { landscapeTeleportTarget } from './mobileViewport'
 const props = withDefaults(defineProps<{ card: DeckCard; showCatalogOnly?: boolean; withinPicker?: boolean }>(), { showCatalogOnly: true, withinPicker: false })
 const emit = defineEmits<{ close: [] }>()
 const closeButton = ref<HTMLButtonElement>()
+const detailBody = ref<HTMLElement>()
+function tabWithinPicker(event: KeyboardEvent) {
+  if (!props.withinPicker) return
+  event.preventDefault()
+  const body = detailBody.value
+  if (body && body.scrollHeight > body.clientHeight && document.activeElement !== body) body.focus({ preventScroll: true })
+  else closeButton.value?.focus({ preventScroll: true })
+}
 let returnFocus: HTMLElement | null = null
 function keydown(event: KeyboardEvent) { if (event.key === 'Escape') { event.stopPropagation(); emit('close') } }
 onMounted(() => {
@@ -24,12 +32,12 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport :to="landscapeTeleportTarget()"><div class="catalog-detail-mask" :class="{ 'within-picker': withinPicker }" @click.self="emit('close')">
-    <section class="catalog-detail-dialog" @keydown.esc="keydown" @keydown.tab.stop="withinPicker && $event.preventDefault()" role="dialog" aria-modal="true" :aria-label="card.nameZh">
+    <section class="catalog-detail-dialog" @keydown.esc="keydown" @keydown.tab.stop="tabWithinPicker" role="dialog" aria-modal="true" :aria-label="card.nameZh">
       <!-- User decision 2026-12-03: a dialog's title row costs a whole line of board
            space, so the heading stays for screen readers only and the close control
            joins the action row at the bottom. -->
       <h2 class="visually-hidden">卡牌详情</h2>
-      <div class="catalog-detail-body"><CardDetailContent :card="card" layout="modal" :show-catalog-only="showCatalogOnly"/></div>
+      <div ref="detailBody" class="catalog-detail-body" :tabindex="withinPicker ? -1 : undefined"><CardDetailContent :card="card" layout="modal" :show-catalog-only="showCatalogOnly"/></div>
       <footer class="catalog-detail-actions"><button ref="closeButton" aria-label="关闭卡牌详情" autofocus @click="emit('close')">关闭</button></footer>
     </section>
   </div></Teleport>

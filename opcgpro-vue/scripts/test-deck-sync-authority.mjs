@@ -761,7 +761,8 @@ async function unavailablePrivateCacheDoesNotBlockPublicLibrary() {
   const mounted = script.statements.find(item => ts.isExpressionStatement(item) && ts.isCallExpression(item.expression)
     && item.expression.expression.getText(script) === 'onMounted')
   const callback = mounted.expression.arguments[0]
-  const code = ts.transpileModule('const initialize = ' + callback.getText(script), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const notify = script.statements.find(item => ts.isFunctionDeclaration(item) && item.name?.text === 'notify')
+  const code = ts.transpileModule(notify.getText(script) + '\nconst initialize = ' + callback.getText(script), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const catalog = { value: [] }, saved = { value: [] }, published = { value: [] }, notice = { value: '' }, arts = { value: [] }, policy = { value: null }
   // Only the public-init fixture changes: execute the real paged loader and
   // validator. Keep the original corrupt cache, zero private requests, retained
@@ -794,7 +795,7 @@ async function unavailablePrivateCacheDoesNotBlockPublicLibrary() {
     restoreFiltersFromRoute: () => {}, libraryContext: () => ({}), libraryContextCurrent: () => true,
     window: { addEventListener() {} }, initializeDeckCache: decksModule.initializeDeckCache,
     libraryMounted: false, libraryDisposed: false, loadSummarySources: () => { const task = loadSummarySources(); publicWork.push(task); return task }, loadOwnReferences: () => {},
-    catalog, saved, published, notice, ownedAlternateArts: arts, operationsPolicy: policy, platformState,
+    catalog, saved, published, notice, noticeKind: { value: 'info' }, ownedAlternateArts: arts, operationsPolicy: policy, platformState,
     privateLoadState: { value: 'loading' },
     loadDeckCatalog: async () => ['PUBLIC-CATALOG'], ensureOfficialPrebuiltDecks: decksModule.ensureOfficialPrebuiltDecks,
     alternateArtApi: { mine: async () => [] },
@@ -845,7 +846,8 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
   const script = actualScript('../src/l12/site/DeckLibraryPage.vue')
   const mounted = script.statements.find(item => ts.isExpressionStatement(item) && ts.isCallExpression(item.expression)
     && item.expression.expression.getText(script) === 'onMounted')
-  const body = ts.transpileModule('const initialize = ' + mounted.expression.arguments[0].getText(script),
+  const notify = script.statements.find(item => ts.isFunctionDeclaration(item) && item.name?.text === 'notify')
+  const body = ts.transpileModule(notify.getText(script) + '\nconst initialize = ' + mounted.expression.arguments[0].getText(script),
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   for (const scenario of ['same-context', 'actor-changed', 'disposed']) {
     const publicRead = deferred(), snapshot = { value: [] }, notice = { value: '' }
@@ -862,7 +864,7 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
       loadSavedDecksState: () => ({ status: 'available', decks: {} }),
       privateLoadState: { value: 'loading' },
       alternateArtApi: { mine: async () => { privateStarts++; return [] } },
-      catalog: snapshot, saved: { value: {} }, ownedAlternateArts: snapshot, operationsPolicy: snapshot, notice,
+      catalog: snapshot, saved: { value: {} }, ownedAlternateArts: snapshot, operationsPolicy: snapshot, notice, noticeKind: { value: 'info' },
       platformState: { account: { id: 'synthetic-owner' } }, deckErrorBelongsToCurrentAccount: () => true,
       getEffectiveOperationsPolicy: async () => null, nextTick: async () => {},
       sessionStorage: { getItem: () => null }, route: { fullPath: '/decks' },
@@ -897,9 +899,10 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
     let current = true, catalogStarts = 0, snapshots = 0
     const catalog = { value: [] }, arts = { value: [] }, pending = deferred()
     const variables = ['privateSummaryPage', 'privateLoadState', 'privateLoadError', 'deletingMine', 'publishName',
-      'showPublish', 'ownReferences', 'referenceState', 'referenceError', 'notice', 'saved']
+      'showPublish', 'ownReferences', 'referenceState', 'referenceError', 'noticeKind', 'saved']
     const env = {
       ...Object.fromEntries(variables.map(key => [key, { value: null }])),
+      notice: { value: 'previous account notice' },
       libraryAccountEpoch: 0, privateDirectorySequence: 0, privateDirectoryRequests: new Map(),
       mineBodyReadSequence: 0, publishRequestSequence: 0, pendingPublicDeckPublish: null,
       libraryMounted: true, libraryDisposed: false, platformState: { account: { id: 'synthetic' } },
@@ -919,7 +922,7 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
     await running
     assert.deepEqual(catalog.value, stale ? [] : ['synthetic-card'])
     assert.deepEqual(arts.value, stale ? [] : ['synthetic-art'])
-    assert.equal(env.notice.value, null)
+    assert.equal(env.notice.value, '', 'switch clears old notices and late responses cannot restore them')
   }
 }
 console.log('Deck authority/migration/Quota/unavailable, real queued public copies, authentication ABA, editor stage and public-init isolation passed')

@@ -121,7 +121,7 @@ const filtered = computed(() => {
 
 <template>
   <Teleport :to="landscapeTeleportTarget()">
-    <div class="single-card-picker-mask" @click.self="emit('close')">
+    <div class="single-card-picker-mask" :inert="!!detailCard" @click.self="emit('close')">
       <section ref="dialogRoot" class="single-card-picker" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1"
         @keydown="onDialogKeydown">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
@@ -254,3 +254,6 @@ const filtered = computed(() => {
   .single-card-picker .single-card-result-card { gap: 2px; padding-block: 1px }
 }
 </style>
+
+<style src="./site/pickerSurfaces.css"></style>
+<style src="./site/pickerSurfaces.mobile.css"></style>
