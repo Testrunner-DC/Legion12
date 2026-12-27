@@ -447,6 +447,11 @@ const fieldMenu = computed(() => {
   }
   return null
 })
+// Match the portal destination. Only menus rendered inside a cell need to
+// escape the stacking order of the other isolated cells.
+const inlineActionId = computed(() => mobileDock?.context ? null
+  : fieldMenu.value?.card.instanceId ?? (!props.controllable ? props.opposingInfiltratorId : null))
+
 function selectZoneCard(card: Card) {
   emit('focus', card)
   emit('selectCard', card)
@@ -678,6 +683,7 @@ onBeforeUnmount(() => {
               'prompt-selected': selectedTargetIds?.includes(player.field[row][slot]?.instanceId ?? ''),
               available: promptSlotIds?.includes(`${row}:${slot}`) || (placementMode && isPlacementDestination(row, player.field[row][slot])) || (controllable && isMoveTarget(row, slot)),
               source: isSelected(player.field[row][slot]?.instanceId),
+              'inline-actions': !!inlineActionId && inlineActionId === player.field[row][slot]?.instanceId,
               'menu-right': slot === 0 || (slot === 1 && player.field[row][0] && !player.field[row][2]),
               'combat-attacker': isCombatCard(player.field[row][slot], combatAttackerId),
               'combat-target': isCombatCard(player.field[row][slot], combatTargetId),
@@ -890,8 +896,8 @@ onBeforeUnmount(() => {
    Docked actions are teleported out of the slot and retain their touch layout. */
 /* The slot engraving isolates each cell. Raise only the cell owning the
    inline menu, so later siblings cannot paint or receive input over it. */
-.formation-slot:has(> .field-actions) { z-index: 2 }
-.formation-slot.source:has(> .field-actions) > .card-tile {
+.formation-slot.inline-actions { z-index: 2 }
+.formation-slot.source.inline-actions > .card-tile {
   outline:3px solid #78e6e1;outline-offset:2px;
 }
 .formation-slot.source > .field-actions {
@@ -1135,7 +1141,7 @@ onBeforeUnmount(() => {
 .trial-card.own-concealed .l12-card-image{filter:grayscale(.85) brightness(.52)}
 .trial-card .trial-progress{box-sizing:border-box;width:46px;min-width:46px;height:46px;min-height:46px;padding:0 7px;background:#102e17f2;font-size:max(20px,var(--l12-board-copy,13px));font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap;box-shadow:0 0 0 2px rgba(4,22,10,.7),0 0 14px rgba(49,135,63,.88)}
 .formation-slot.counter-dormant :deep(.card-tile),.formation-slot.hidden-dormant :deep(.card-tile){filter:brightness(.4) saturate(.55)}.formation-slot.counter-ready :deep(.card-tile){filter:brightness(1.08);box-shadow:0 0 0 2px #71e197,0 0 17px rgba(70,220,126,.7)}
-.formation-slot :deep(.battlefield-legion-card){border:1px solid transparent;border-radius:0}.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card:hover),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.selected),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.tapped.selected){border-color:transparent;box-shadow:none}.formation-slot.source:not(.combat-target):not(.payment-resource):not(.payment-selected):not(.prompt-selected):not(:has(> .field-actions)){border-color:#62c5cc;box-shadow:inset 0 0 0 2px rgba(70,185,195,.5)}.formation-slot:focus-visible{outline:2px solid #f4f0df;outline-offset:2px}
+.formation-slot :deep(.battlefield-legion-card){border:1px solid transparent;border-radius:0}.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card:hover),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.selected),.formation-slot:not(.counter-ready) :deep(.battlefield-legion-card.tapped.selected){border-color:transparent;box-shadow:none}.formation-slot.source:not(.combat-target):not(.payment-resource):not(.payment-selected):not(.prompt-selected):not(.inline-actions){border-color:#62c5cc;box-shadow:inset 0 0 0 2px rgba(70,185,195,.5)}.formation-slot:focus-visible{outline:2px solid #f4f0df;outline-offset:2px}
 .faction-effect-trigger{padding:3px 7px;border:1px solid rgba(238,238,228,.42);border-radius:1px;background:#111718;color:#e8e5dc;font-size:var(--l12-board-copy,13px);font-weight:900;white-space:nowrap}.faction-effect-trigger:hover{border-color:var(--cyan);color:#fff}
 .faction-effect-trigger.resource-faction-action{min-height:38px;padding:7px 10px;border-color:color-mix(in srgb,var(--resource-accent,#d2c8a5) 58%,#737b77);background:linear-gradient(120deg,color-mix(in srgb,var(--resource-accent,#d2c8a5) 22%,#101415),rgba(8,11,12,.82));box-shadow:inset 3px 0 var(--resource-accent,#d2c8a5);color:#f0eee7;letter-spacing:.06em;text-align:center}.faction-effect-trigger.resource-faction-action:hover{border-color:var(--resource-accent,#d2c8a5);background:linear-gradient(120deg,color-mix(in srgb,var(--resource-accent,#d2c8a5) 34%,#101415),#111718)}
 .faction-effect-overlay{position:fixed;z-index:1100;inset:0;display:grid;place-items:center;background:var(--l12-scrim-battle,rgba(2,4,5,.78));backdrop-filter:var(--l12-scrim-battle-blur,blur(7px))}

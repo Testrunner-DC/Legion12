@@ -4,6 +4,7 @@
 
 - 根因。原圣物复用固定牌面尺寸，在较矮容器内被截断，横置旋转后宽高未对调。对方手牌的透明区域遮住第二张试炼。小屏各列最小宽度合计超出可用宽度。多人主宰按钮裁掉位于卡面外的姓名血量。此前只测菜单和提示按钮，没检查上述容器。
 - 扫描与改动。沿 PlayerMat、tableArt、GameBoard.mobile / portrait / short、tableCompact 和 GamePage 检查正横置、底层圣物、双方试炼与圆图、短卡、变体和横竖屏入口。按实际容器尺寸排版，不触碰投影、敌方私区、操作条件和结算。
+- 追加复现。禁用 :has() 规则时，阵位的独立层叠上下文仍生效，左格菜单却不再抬高。中格截获左前、左后进攻按钮的全部 81 个采样点。改由 Vue 根据菜单及挂载位置标记唯一来源格，保留对方渗透者入口，关闭即撤销。verify-battle-dock-reachability 增加不支持 :has() 时的满场与悬停命中检查。玩家设备与版本未知。
 - 回归。verify-battle-zone-fit.mjs 在自动滚动前检查卡面边界和五点命中、正横置、叠放、公开试炼详情与圆图间隔。联跑 verify-battle-dock-reachability、verify-battle-inline-prompts、test-battle-card-display。原审阅和本批复测证据分别位于 battle-full-audit-1227、battle-fit-fix-1227。后续样式验收时必须同时覆盖普通局面和决策切换。
 
 ## UI-BATTLE-1227｜军团行动菜单遮挡和小屏决策入口过小

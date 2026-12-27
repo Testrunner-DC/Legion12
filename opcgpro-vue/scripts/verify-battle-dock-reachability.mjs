@@ -49,10 +49,34 @@ async function verify([mode,width,height]) {
       }
       game.revision++
     })
+    if (!mobile) {
+      // Simulate a WebView without :has(). Only this fixture document is
+      // changed, and the next load restores the real stylesheets.
+      await page.evaluate(() => {
+        function omitHas(sheet) {
+          for (let i=sheet.cssRules.length-1;i>=0;i--) {
+            const rule=sheet.cssRules[i]
+            if (rule.selectorText?.includes(':has(')) sheet.deleteRule(i)
+            else if (rule.cssRules) omitHas(rule)
+          }
+        }
+        for (const sheet of document.styleSheets) if (!sheet.href || new URL(sheet.href).origin===location.origin) omitHas(sheet)
+        const g=window.__l12State.game, field=g.players[0].field
+        field[1][0].hasRangeBonus=true
+        g.legalAttackTargets[field[1][0].instanceId]=[...g.legalAttackTargets[field[0][0].instanceId]]
+        g.revision++
+      })
+    }
     const tiles=page.locator('.my-half .formation-slot .card-tile')
     for (const i of [5,4,3,2,1,0]) {
       await act(tiles.nth(i))
       await reachable(menu)
+      if (!mobile && (i===0 || i===3)) {
+        const attack='.field-actions [data-tutorial-action="attack"]'
+        await reachable(attack)
+        await page.locator(attack).hover()
+        await reachable(attack)
+      }
     }
     await page.evaluate(()=>{
       const game=window.__l12State.game, field=game.players[0].field
@@ -70,6 +94,7 @@ async function verify([mode,width,height]) {
       await act(page.locator('.mobile-card-inspector header button').first())
     }
     await act(page.locator('.field-actions [data-tutorial-action="attack"]'))
+    assert.equal(await page.locator('.formation-slot.inline-actions').count(),0,label+' closed menu')
     await act(page.locator('.opponent-half .formation-slot.targetable').first())
     assert.equal(await page.evaluate(()=>window.__sentCommands?.at(-1)?.command?.type),'attack',label)
 
