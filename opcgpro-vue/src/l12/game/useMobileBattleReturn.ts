@@ -17,12 +17,14 @@ export function useMobileBattleReturn(enabled: () => boolean, dismiss: () => boo
   function key(event: KeyboardEvent) {
     if (!enabled() || event.key !== 'Escape' || event.defaultPrevented) return
     const target = event.target instanceof Element ? event.target : null
+    // The tools dialog owns Escape on non-editable mode selectors.
+    if (!event.isComposing && target?.matches('.tools-dialog input[type="radio"]')) return
     // Let the editor/IME handle Escape locally. Never pass it to a decision.
     if (event.isComposing || target?.closest('input,textarea,select,[contenteditable="true"]')) {
       event.stopPropagation()
       return
     }
-    const modal = target?.closest('[role="dialog"]')
+    const modal = target?.closest('dialog[open],[role="alertdialog"],[role="dialog"]')
     if (modal && !modal.matches('.hand-drawer,.mobile-card-inspector,.mobile-record-overlay,.prompt-panel')) return
     if (event.repeat || dismiss()) {
       event.preventDefault()

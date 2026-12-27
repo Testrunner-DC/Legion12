@@ -87,8 +87,8 @@ html body .mobile-morale-overlay .mobile-resource-row .mobile-morale-choice .mor
   border-color:#b9a074;box-shadow:0 10px 50px #020914bf,inset 0 0 0 4px #0b1a2c,inset 0 0 0 5px #b590564d;
 }
 html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports .mobile-record-overlay.mobile-morale-overlay.mobile-safe-overlay[data-viewing=true]:not(.minimized) {
-  container-type:inline-size;height:fit-content!important;max-height:80dvh!important;
-  min-height:0!important;bottom:auto!important;top:50%!important;transform:translate(-50%,-50%)!important;left:50%!important;
+  container-type:inline-size;height:fit-content!important;max-height:calc(var(--l12-viewport-height,100dvh) * .8)!important;
+  min-height:0!important;bottom:auto!important;top:50%!important;transform:translate(-50%,-50%)!important;
 }
 .mobile-morale-overlay[data-viewing=true] .mobile-morale-picker {flex:0 1 auto;overflow:auto}
 .mobile-morale-overlay h2 {color:#f6dfaf}

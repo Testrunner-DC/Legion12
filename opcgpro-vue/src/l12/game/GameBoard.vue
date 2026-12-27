@@ -1230,7 +1230,8 @@ const modalInspectorVisible = computed(() => Boolean(
   && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null
     // A library search presents full card faces across the board. Keep the
     // auto-focused source and previous hover in the underlying detail column.
-    || (visiblePromptModal.value && !['search', 'library-search'].includes(presentationPrompts.value[0]?.kind ?? '')))
+    || (visiblePromptModal.value && !promptOverlayRef.value?.libraryVisible
+      && !['search', 'library-search'].includes(presentationPrompts.value[0]?.kind ?? '')))
 ))
 const modalPresentationPaused = computed(() => Boolean(
   visibleBoardPromptId.value
@@ -2555,7 +2556,7 @@ function statusTexts(card: Card) {
           <small v-else>操作已暂停<span v-if="l12State.retryCount && !['snapshot-mismatch', 'snapshot-received', 'session-claimed'].includes(l12State.recoveryPhase)"> · 第 {{ l12State.retryCount }} 次重连</span></small>
         </div>
       </div>
-      <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '展开卡牌详情' }}</button>
+      <button v-if="mobileLandscapeViewport" type="button" class="mobile-card-inspector-handle mobile-card-inspector-handle-global" :class="{ open: mobileInspectorOpen }" :aria-expanded="mobileInspectorOpen" :aria-label="mobileInspectorOpen ? '收起详情' : '展开卡牌详情'" @click="mobileInspectorOpen = !mobileInspectorOpen">{{ mobileInspectorOpen ? '收起详情' : '卡牌详情' }}</button>
     </Teleport>
     <div v-bind="boardStageBindings">
       <div class="stage-layout" :inert="boardInteractionSuspended">

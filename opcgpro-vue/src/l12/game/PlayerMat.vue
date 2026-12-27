@@ -782,7 +782,7 @@ onBeforeUnmount(() => {
             v-if="moraleCountDelta !== null" :key="`morale-delta-${activeMorale}`" class="value-delta"
             :class="{ gain: moraleCountDelta > 0 }" aria-hidden="true">{{ moraleCountDelta > 0 ? `+${moraleCountDelta}` : moraleCountDelta }}</em></b>
       </component>
-      <div class="morale-stack resource-morale-stack" :style="{ '--resource-tint': getFactionPresentation(player.faction).color }" data-ui-contract="resource-morale-stack"
+      <div class="morale-stack resource-morale-stack" :style="{ '--resource-tint': getFactionPresentation(player.faction).color, '--morale-columns': Math.max(4, Math.ceil(visibleMoraleCount / 2)), '--morale-desktop-columns': Math.max(4, Math.ceil(visibleMoraleCount / 3)) }" data-ui-contract="resource-morale-stack"
         :class="{ 'choosing-morale': choosingMorale, 'morale-remainder-1': visibleMoraleCount % 3 === 1, 'morale-remainder-2': visibleMoraleCount % 3 === 2 }">
       <button v-for="index in visibleTemporaryMoraleCount" :key="`temporary-${index}`" type="button"
         class="morale-orb temporary-morale" data-ui-contract="temporary-morale-selectable-site-logo"

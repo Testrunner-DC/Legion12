@@ -520,11 +520,13 @@ html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports :is(
   overflow: auto !important;
   transform: translate(-50%, -50%) !important;
 }
-/* The record is a reading surface alongside the mobile battle dock.  Center it
+/* The record and landscape morale sheet share a reading lane. Center it
    between the reserved rails instead of across the entire logical canvas, so
    its frame cannot cover route controls, clocks or primary actions. */
 html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports
-  .mobile-record-overlay.mobile-safe-overlay:not(.mobile-morale-overlay):not(.minimized) {
+  .mobile-record-overlay.mobile-safe-overlay:not(.mobile-morale-overlay):not(.minimized),
+html[data-l12-mobile=true][data-l12-viewport=landscape] #l12-landscape-teleports
+  .mobile-record-overlay.mobile-safe-overlay.mobile-morale-overlay {
   left: calc((var(--l12-viewport-width) + var(--l12-mobile-left-rail-w,78px) - var(--l12-mobile-dock-width,108px)) / 2) !important;
   width: min(var(--l12-mobile-dialog-width), calc(var(--l12-viewport-width) - var(--l12-mobile-left-rail-w,78px) - var(--l12-mobile-dock-width,108px) - 8px)) !important;
   max-width: min(var(--l12-mobile-dialog-width), calc(var(--l12-viewport-width) - var(--l12-mobile-left-rail-w,78px) - var(--l12-mobile-dock-width,108px) - 8px)) !important;

@@ -43,7 +43,7 @@ html body :is(.prompt-choices > button:not(.selected, .decline-action, .primary,
     .faction-effect-actions button, .mobile-record-actions button, .mobile-trial-ability-actions button,
     .battle-social-popover > nav button:not([aria-pressed=true]),
     .gm-panel button:not(.primary, .active, .selected, .danger, [aria-pressed=true]),
-    .referee-controls button:not(.danger, .primary, .active), .team-actions .signal-panel button
+    .referee-controls button:not(.danger, .primary, .active)
   ):enabled {
   color: var(--battle-ink);
   border-color: #869994;
@@ -116,6 +116,13 @@ html body .graveyard-overlay .graveyard-window.sparse {
 html[data-l12-mobile=true][data-l12-viewport] .graveyard-overlay .graveyard-window.sparse {
   width: min(460px, var(--l12-mobile-dialog-width)) !important;
   height: min(342px, var(--l12-mobile-dialog-height)) !important;
+}
+/* Leave the global detail handle outside the graveyard action row. */
+html[data-l12-mobile=true][data-l12-viewport=landscape] .graveyard-overlay .graveyard-window {
+  max-width:min(var(--l12-mobile-dialog-width), calc(var(--l12-viewport-width) - 2 * (var(--l12-mobile-left-rail-w,78px) + 4px))) !important;
+}
+html[data-l12-mobile=true][data-l12-viewport=landscape] .graveyard-window .graveyard-cards {
+  --l12-dialog-card-w: clamp(46px, calc((100cqh - 139px) * .71), 130px);
 }
 html body .graveyard-window.sparse .graveyard-columns article { justify-content: flex-start }
 html body .graveyard-window.sparse .graveyard-cards:has(> p:only-child) { display: grid; place-items: center }
@@ -203,3 +210,86 @@ html[data-l12-mobile=true] .battle-dialog.tools-dialog form > footer button {
 }
 html[data-l12-mobile=true] .tools-dialog .response-settings-form fieldset { min-width: 0; gap: 5px }
 html[data-l12-mobile=true] .tools-dialog .response-settings-form fieldset > label { padding: 6px; min-height: 44px }
+
+/* Only the active choice gets the accent. Keep native controls and disabled states. */
+html body .tools-dialog .response-settings-form fieldset > label:has(input:checked) {
+  background: linear-gradient(105deg,#1a525d,#16323f);
+  border-color: #8dd9ce;
+  box-shadow: inset 3px 0 #98e9dc;
+}
+html body .tools-dialog .response-settings-form :is(label:has(input:checked) b, legend) { color: #ffe4a6 }
+html body .tools-dialog .response-settings-form label small { color: #bdcfda }
+html body .tools-dialog .response-settings-form input { accent-color: #9ce5d7; flex: none }
+html[data-l12-mobile=true][data-l12-viewport] .battle-dialog.tools-dialog:has(.response-settings-form) {
+  container-type: inline-size;
+  height: auto !important;
+}
+html body .library-stage .library-layout {
+  background: radial-gradient(ellipse at 50% 20%,#28496066,#081929b8 80%);
+}
+html body .library-stage .library-fold, html body .grave-stage .grave-fold {
+  background: linear-gradient(115deg,#234053,#132735);
+  border-color: #af9b72;
+  color: #f4dfb7;
+}
+html body .library-stage .library-rail .library-card[aria-pressed=false]:enabled {
+  border-color: #b19161;
+  box-shadow: 0 10px 24px #020815ae;
+}
+html body .library-stage .library-card[aria-pressed=true] {
+  outline: 3px solid #a1eadc;
+  outline-offset: 2px;
+}
+html body .library-stage .library-confirm:disabled {
+  background: #162837;
+  border-color: #718589;
+  color: #bbcad2;
+  opacity: 1;
+}
+html body .variant-bar .comm-layer .signal-panel {
+  background: linear-gradient(130deg,#153247,#0b1828);
+  border-color: #bfa375;
+}
+html body .variant-bar .signal-panel .signal-hint { color: #c0d5e1 }
+html body .variant-bar .team-actions .signal-button:enabled {
+  background: linear-gradient(130deg,#1a4651,#132a3b);
+  border-color: #6baba8;
+  box-shadow: inset 0 -2px #7cc7bd55;
+  color: #cdf7f1;
+}
+html body .variant-bar .team-actions .signal-button:enabled:hover { border-color: var(--battle-gold) }
+html body .variant-bar .team-actions .signal-button:enabled:active { background: #0a2428 }
+html body .variant-bar .comm-layer .signal-toggle[aria-expanded=true] {
+  background: #524329;
+  color: #ffe8af;
+  border-color: #d8b87b;
+}
+
+/* Paired controls share a track. Do not resize standalone actions or card buttons. */
+html body :is(.battle-window-actions:not(.battle-window-actions--corner),.mobile-morale-header-actions) {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:1fr;
+  align-items:stretch;
+  gap:6px;
+}
+html body :is(.battle-window-actions,.mobile-morale-header-actions) > button {
+  margin:0;
+  box-sizing:border-box;
+  line-height:1.2;
+}
+body:has(.variant-bar,.variant-width-note) .battle-route-controls > button {
+  width:5.75em;
+  box-sizing:border-box;
+  padding-inline:3px !important;
+}
+html body .variant-bar .comm-wrap {display:grid;grid-template-columns:repeat(2,1fr);align-items:stretch}
+html body .variant-bar .comm-wrap > button {margin:0;min-width:0}
+html body .battle-report .report-actions > button {height:auto;align-self:stretch;box-sizing:border-box}
+html:not([data-l12-mobile=true]) .prompt-panel .prompt-action-footer > .prompt-minimize--footer {
+  height:48px!important;max-height:48px!important;
+}
+html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-action-footer > [data-ui-contract="trigger-order-lifo-hint"] + .prompt-confirm-choice {
+  flex-basis:max(8em,var(--l12-dialog-action-w));
+  width:max(8em,var(--l12-dialog-action-w));
+}

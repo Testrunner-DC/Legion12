@@ -97,7 +97,7 @@ dd { margin:.18em 0 0; font-weight:600; line-height:1.15; font-size:min(2.64cqw,
 footer { display:grid; gap:1em; min-height:15%; border-top:1px solid #9dbaca35; align-content:end; padding-top:.7em; position:relative }
 .report-actions {
   display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
-  align-items:center; gap:clamp(4px,.8em,14px);
+  align-items:stretch; gap:clamp(4px,.8em,14px);
 }
 .report-actions button {
   margin:0; min-height:clamp(42px,6.5cqh,72px); padding:0 .65em; letter-spacing:.12em;

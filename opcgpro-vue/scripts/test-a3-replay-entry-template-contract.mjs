@@ -203,6 +203,10 @@ reject('controls class borrowed by sibling', 'replayControlTeleport', changed('r
   'class="replay-controls" aria-label="回放控制"',
   'class="replay-controls-copy" aria-label="回放控制"><span class="replay-controls"></span'))
 
+reject('inspector handle wrong label', 'boardInspectorHandle', changed('gameBoard',
+  "mobileInspectorOpen ? '收起详情' : '展开卡牌详情'", "'返回大厅'"))
+reject('inspector handle wrong text', 'boardInspectorHandle', changed('gameBoard',
+  "{{ mobileInspectorOpen ? '收起详情' : '卡牌详情' }}", "按钮"))
 reject('inspector handle wrong handler', 'boardInspectorHandle', changed('gameBoard',
   '@click="mobileInspectorOpen = !mobileInspectorOpen"', '@click="mobileInspectorOpen = false"'))
 reject('inspector handle wrong model', 'boardInspectorHandle', changed('gameBoard',

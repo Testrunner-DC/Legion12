@@ -1074,6 +1074,11 @@ try {
     assert(!await sentChoice(page))
     passed++
   }
+  await page.addInitScript(() => {
+    window.addEventListener('error', event => {
+      if (event.message?.includes('ResizeObserver')) window.__counterResizeError = event.message
+    })
+  })
   for (const [width,height] of [[1440,810],[844,390],[568,320],[390,844]]) {
     const mobile = width < 1000
     await page.setViewportSize({width,height})
@@ -1173,6 +1178,22 @@ try {
     assert.match(await dock.innerText(),/落穴陷阱/)
     await page.evaluate(() => {window.__l12State.game.players[0].field[1][1].identityKnown=false})
     await dock.waitFor({state:'detached'})
+    const samples=await page.evaluate(async mobile=>{
+      const frames=[]
+      for(let i=0;i<(mobile?2:6);i++){
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+        if(mobile)continue
+        const {x,y,width,height}=document.querySelector('.right-rail .record-log').getBoundingClientRect()
+        frames.push([x,y,width,height])
+      }
+      return frames
+    },mobile)
+    if(!mobile){
+      const last=samples.slice(-3)
+      assert(last.every(row=>row[2]>0&&row[3]>0&&row.every((n,i)=>Math.abs(n-last[0][i])<=1)),
+        'record panel did not settle after response '+JSON.stringify(samples))
+    }
+    assert.equal(await page.evaluate(()=>window.__counterResizeError),undefined,'response changed its own resize target')
     assert(!await sentChoice(page))
     passed++
   }

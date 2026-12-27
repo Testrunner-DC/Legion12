@@ -1212,14 +1212,28 @@ watch([dockActive, choicePanel, dockOptions, () => prompt.value?.promptId], (_, 
   observer.observe(panel)
   cleanup(() => observer.disconnect())
 }, { flush:'post' })
-defineExpose({ measurePromptDock, counter, pickCounter })
+const libraryVisible = computed(() => !!librarySearch.value && !minimized.value)
+defineExpose({ measurePromptDock, counter, pickCounter, libraryVisible })
 watch([prompt, topReveal, visible, minimized, () => props.mobileLayout, () => props.inspectorVisible, () => props.dockHost],
   measurePromptDock, { flush: 'post', immediate: true })
 watch(() => props.dockHost, (host, _, cleanup) => {
   if (!host || !promptDockPrototype || typeof ResizeObserver === 'undefined') return
-  const observer = new ResizeObserver(measurePromptDock)
+  // Moving a response between the modal and the log changes the measured
+  // host. Coalesce resize notifications outside the current layout pass.
+  let frame: number | undefined
+  function schedulePromptDock() {
+    if (frame !== undefined) return
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      if (host === props.dockHost && host?.isConnected) measurePromptDock()
+    })
+  }
+  const observer = new ResizeObserver(schedulePromptDock)
   observer.observe(host)
-  cleanup(() => observer.disconnect())
+  cleanup(() => {
+    observer.disconnect()
+    if (frame !== undefined) cancelAnimationFrame(frame)
+  })
 }, { immediate: true, flush: 'post' })
 onMounted(measurePromptDock)
 const minimizedTask = computed(() => {
@@ -1522,7 +1536,7 @@ function kindLabel() {
         <LibrarySearch v-if="librarySearch && prompt" v-show="!minimized" :key="decisionKey(prompt)"
           ref="libraryView" :search="librarySearch" :selected="activeSelected" :busy="busy || l12State.pendingAction"
           :ready="isPromptSelectionSubmittable(prompt, activeSelected)"
-          @minimize="minimizePrompt" @pick="toggle" @confirm="confirm" @skip="resolveChoice('skip')" />
+          @minimize="minimizePrompt" @pick="id => { if (mobileLayout) focusChoice(id); toggle(id) }" @confirm="confirm" @skip="resolveChoice('skip')" />
         <section v-if="minimized && !passiveWaiting" class="prompt-minimized-bar" role="status">
           <button :aria-label="`展开：${overlayTitle}`" ref="expandButton" aria-describedby="prompt-minimized-task" :title="minimizedTask" @click="expandPrompt">{{ minimizedButtonText }}</button>
           <span id="prompt-minimized-task" class="prompt-minimized-task">{{ minimizedTask }}</span>
@@ -1901,17 +1915,30 @@ function kindLabel() {
 /* The candidate width is driven by --l12-dialog-card-w through a contract-owned
    !important rule, so six-per-row is achieved by resizing the variable rather than by
    fighting that rule: the strip divides its own width into six equal tracks. */
-@media (max-height: 520px) {
-.prompt-card-strip{
+@container (max-height: 340px) {
+.prompt-choice-body > .prompt-choices.prompt-card-strip{
   /* User decision 2026-12-03: five candidates per row on a phone; six made the art
      too small to identify.  Four 8px gaps sit between five tracks. */
-  --l12-dialog-card-w:calc((100% - 32px) / 5);
+  --l12-dialog-card-w:max(76px,calc((100% - 32px) / 5));
   --l12-dialog-copy:11px;
   /* The candidate height is --l12-contained-card-h, derived from --l12-dialog-card-h and
      the body height (100cqh).  The body also carries the instruction lines, so the card
      has to leave that room: otherwise the whole dialog scrolls vertically. */
   --l12-dialog-card-h:calc(100cqh - 104px);
 }
+}
+/* Five tracks only when they fit. Keep the existing sideways paging and
+   allow short choice bodies to show art beside the name, above the footer. */
+@container (max-height: 178px) {
+  .prompt-choice-body > .prompt-choices.prompt-card-strip:not(.placement-row):not(.all-placement-row) {
+    --l12-dialog-card-w:132px;
+  }
+  :global(html[data-l12-mobile=true][data-l12-viewport=landscape] .l12-prompt-overlay.mobile-safe-overlay .prompt-panel.prompt-choice-panel .prompt-choices.prompt-card-strip:not(.placement-row):not(.all-placement-row) > .prompt-card-candidate:not(.size-featured):not(.has-battlefield-position)) {
+    --l12-contained-card-h:clamp(54px,calc(100cqh - 84px),98px);
+    grid-template-columns: minmax(0, 43%) minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0,1fr) !important;
+    align-items:center;
+  }
 }
 /* The title row is gone (its heading stays for screen readers only), so the panel's
    first row is the prompt body and the minimize sits at the end of the action row. */
@@ -1920,8 +1947,8 @@ function kindLabel() {
 /* The whole card — art, name and state — must fit the dialog without vertical
    scrolling; only sideways scrolling is allowed.  The art is therefore sized from the
    viewport height so the card column always ends above the footer. */
-@media (max-height: 520px) {
-.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important;grid-template-rows:minmax(0,1fr) auto!important}
+@container (max-height: 340px) {
+.prompt-choices.prompt-card-strip :deep(.prompt-card-candidate){height:auto!important;min-height:0!important;max-height:none!important;grid-template-rows:minmax(0,1fr) auto!important}
 .prompt-card-strip :deep(.prompt-card-candidate .l12-card-image){width:calc(100% - 6px)!important;height:auto!important;aspect-ratio:5 / 7}
 }
 /* User decision 2026-12-03: below the art only the card name is needed; the meta and

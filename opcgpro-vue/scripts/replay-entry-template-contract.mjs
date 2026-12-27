@@ -355,9 +355,9 @@ export function replayEntryTemplateContract(sources) {
       && hasClass(child, 'mobile-card-inspector-handle-global'))))
   const inspectorHandle = handleTeleport && unique(renderedChildren(handleTeleport), node => node.tag === 'button'
     && hasClass(node, 'mobile-card-inspector-handle') && hasClass(node, 'mobile-card-inspector-handle-global')
-    && singleInterpolation(node, "mobileInspectorOpen ? '收起详情' : '展开卡牌详情'")
+    && singleInterpolation(node, "mobileInspectorOpen ? '收起详情' : '卡牌详情'")
     && exactNode(node, {
-      bindings: { class: '{ open: mobileInspectorOpen }', 'aria-expanded': 'mobileInspectorOpen' },
+      bindings: { class: '{ open: mobileInspectorOpen }', 'aria-expanded': 'mobileInspectorOpen', 'aria-label': "mobileInspectorOpen ? '收起详情' : '展开卡牌详情'" },
       statics: { type: 'button' }, events: { click: 'mobileInspectorOpen = !mobileInspectorOpen' },
       visibility: { name: 'if', expected: 'mobileLandscapeViewport' },
     }))

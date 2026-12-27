@@ -107,7 +107,7 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
 .progress {display:flex;gap:4px;justify-content:space-between;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums}
 .progress b {color:#efc780}
 .progress span+span {color:#c9d6d3;font-size:13px}
-.actions {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:6px}
+.actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .morale-layout button {
   box-sizing:border-box;min-width:0;min-height:40px;padding:3px;
   color:#f4f3ec;cursor:pointer;border:1px solid #547373;background:#132021;font-size:14px;line-height:1.25;font-weight:700;
@@ -124,14 +124,14 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
 .morale-record .heading strong:only-child {padding-right:26px}
 @container (max-width:170px) {
   .morale-layout {gap:7px;padding:7px}
-  .actions {gap:4px;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr)}
+  .actions {gap:4px}
   .actions button {font-size:13px}
 }
 </style>
 
 <style scoped>
 /* Share the existing hand track even when the logical canvas is rotated. */
-.morale-strip {position:relative;grid-column:1;grid-row:-2/-1;z-index:48;align-self:stretch;width:100%}
+.morale-strip {position:relative;min-height:64px;grid-column:1;grid-row:-2/-1;z-index:48;align-self:stretch;width:100%}
 .morale-strip .morale-layout {
   grid-template-columns: minmax(100px,19%) minmax(0,1fr) auto 36px;
   grid-template-rows: minmax(16px,1fr) 42px;height:100%;box-sizing:border-box;padding:0 3px 1px 10px;
@@ -142,7 +142,7 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
 .morale-strip .heading strong {font-size:clamp(14px,2.55cqw,18px)}
 .morale-strip .progress {grid-area:status;column-gap:12px;line-height:1.1;font-size:13px}
 .morale-strip .actions {grid-area:buttons;display:flex;gap:4px}
-.morale-strip .actions button {flex:auto;padding:1px 5px;white-space:nowrap}
+.morale-strip .actions button {flex:1 1 0;padding:1px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
 .morale-strip .fold {grid-area:fold;height:80%;border-left:1px solid #88aaa438}
 .choices {
   grid-area:tokens;display:flex;align-items:center;justify-content:safe center;min-width:0;gap:8px;
@@ -180,11 +180,13 @@ const choices = computed(() => props.decision.choices.map((card, index) => {
   .morale-strip .heading strong {font-size:13px;white-space:nowrap}
   .morale-strip .heading span {font-size:12px;margin:0}
   .morale-strip .progress {column-gap:8px;justify-self:end}
-  .morale-strip .actions button {font-size:13px;padding-inline:4px}
   .morale-strip .fold {width:32px}
   .choices {scrollbar-width:none;gap:8px}
   .choices button {width:40px;height:40px}
   .choices .chosen::after,.choices button .rest {bottom:0}
   .choices button .lock {top:5px}
+}
+@container (max-width:280px) {
+  .morale-strip .returning .heading span {position:absolute;clip-path:inset(50%);width:1px;height:1px}
 }
 </style>

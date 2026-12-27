@@ -31,7 +31,6 @@ p{color:#bccac8;margin:0;font-size:.94em}
 .actions{margin-top:.6em}
 .actions button,.resume{flex:1;min-width:0;padding:0 .12em}
 .actions button {font-size:.9em}
-.actions button:first-child:not(.continue){flex-grow:1.55}
 .continue {background:linear-gradient(#97e5df,#64c7c6);color:#0c292c;border-color:#a6ece7}
 .no-target.compact{position:relative;inset:auto;align-self:stretch;font-size:13px;padding:5px 6px;width:100%;max-height:100%;overflow:auto;flex:none}
 .compact .actions{flex-wrap:wrap;margin-top:4px}

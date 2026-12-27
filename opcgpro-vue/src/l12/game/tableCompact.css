@@ -29,7 +29,7 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
   & .mobile-turn-status {flex-direction:column!important;overflow:visible!important;padding:1px!important;gap:1px!important}
   & .mobile-turn-status>span {line-height:1.1!important;font-size:10px!important;min-height:12px}
   & .left-rail:has(.mobile-turn-status) .phase-owner {visibility:hidden}
-  & .left-rail>.left-disaster-row {max-width:100%;display:flex!important;flex-direction:column!important;order:-1!important;width:100%!important;gap:3px!important;align-items:stretch;min-height:0!important;overflow:visible!important}
+  & .left-rail>.left-disaster-row {min-width:0!important;max-width:100%;display:flex!important;flex-direction:column!important;order:-1!important;width:100%!important;gap:3px!important;align-items:stretch;min-height:0!important;overflow:visible!important}
   & .left-disaster-row>.grand-panel {width:100%!important;max-width:100%!important;margin:0!important;box-sizing:border-box!important;padding:0!important;min-width:0!important;background:#07121d80}
   & .mobile-current-disaster-value {order:-2;display:flex!important;justify-content:center;align-items:center;flex-wrap:wrap;height:clamp(46px,calc(var(--l12-viewport-height,100vh)*.17),88px)!important;gap:1px;padding:2px!important;width:100%!important;min-height:0!important}
   & .mobile-current-disaster-value img {height:13px;width:auto}
@@ -46,7 +46,7 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
   & .left-rail:has(.mobile-extra-zone,.mobile-marker-rail) .mobile-current-disaster-value {height:29px!important;flex-wrap:nowrap}
   & .left-rail:has(.mobile-extra-zone,.mobile-marker-rail) .mobile-current-disaster-value b {margin:0;height:24px!important;font-size:16px!important;line-height:1!important}
   & .battlefield-half .master-column {overflow:visible!important;transform:translateY(-9px)}
-  & .battlefield-half .resource-zone .morale-stack:not(:has(.morale-orb:nth-child(9))) {order:1!important}
+  & .battlefield-half .resource-zone .morale-stack {order:1!important}
   & .battlefield-half .resource-zone .resource-faction-action {order:2!important}
   & .battlefield-half .resource-zone .resource-morale-summary {order:0!important}
   & .l12-hand.mobile-primary-hand {justify-content:safe center!important}
@@ -63,7 +63,8 @@ html:not([data-l12-battle-portrait]):has(#app .board-viewport.mobile-landscape-b
 /* Keep the lower decision row for an actual payment/response instead of using
    it for the phase track. Match controls keep their own docking targets. */
 html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
-  --portrait-head:105px;
+  --portrait-head:clamp(101px,calc(var(--portrait-h) * .05 + 77px),105px);
+  --portrait-foot:clamp(62px,calc(var(--portrait-h) * .32 - 91.6px),112px);
   /* Recompute here, after the special-zone rail has changed both row heights.
      Inheriting the value calculated on html makes tablet cards overrun their slots. */
   --portrait-field:calc((var(--portrait-h) - var(--portrait-head) - var(--portrait-foot) - var(--portrait-hand) - 12px) / 2 - var(--portrait-band) - 10px);
@@ -115,11 +116,12 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
     width:100%!important;max-width:100%!important;margin:0!important;
     display:grid!important;place-items:center;grid-template:100% / 100%;padding:0!important;
   }
-  & .battlefield-half .mat-piles .pile {max-width:12vw!important;min-width:0!important;min-height:0!important;width:auto!important;aspect-ratio:5/7;height:min(14.5vw,calc(var(--portrait-field) * .44))!important}
-  & .battlefield-half .resource-zone .resource-morale-stack:not(.choosing-morale):not(:has(.morale-orb:nth-child(9))) {
-    max-width:36%!important;width:36%!important;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  & .battlefield-half .mat-piles .pile {max-width:12vw!important;min-width:0!important;min-height:0!important;width:auto!important;aspect-ratio:5/7;height:min(14.5vw,calc(var(--portrait-card) * .8))!important}
+  & .battlefield-half .resource-zone .resource-morale-stack {
+    max-width:40%!important;width:40%!important;display:grid!important;grid-template-columns:repeat(var(--morale-columns,4),minmax(0,1fr))!important;
+    align-content:start!important;box-sizing:border-box!important;padding:0!important;
     grid-template-rows:repeat(2,minmax(0,1fr))!important;align-items:center!important;justify-items:center!important;
-    & .morale-orb {grid-column:auto!important;grid-row:auto!important;margin:0!important}
+    & .morale-orb {grid-column:auto!important;grid-row:auto!important;margin:0!important;min-height:0!important;min-width:0!important;max-width:100%!important;max-height:100%!important}
   }
   & .mobile-primary-hand {justify-content:safe center!important;overflow-x:auto!important}
   & .mobile-primary-hand .hand-card-wrap:not(:last-child) {margin-right:-3.4vw!important}
@@ -135,6 +137,10 @@ html:not([data-l12-battle-portrait]) #app .board-viewport[data-table].mobile-lan
     & .mobile-current-disaster-value img {display:none}
     & .mobile-current-disaster-value b {min-height:22px!important}
     & .mobile-marker-rail {margin:0!important}
+    /* Keep the two trial rows together and ahead of the scrollable markers. */
+    & .mobile-extra-zone {order:1}
+    & .mobile-marker-rail {order:2}
+    & .phase-column {order:3}
   }
 }
 html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
@@ -142,8 +148,8 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   & .left-rail .mobile-current-disaster-value {min-width:0!important;min-height:0!important;justify-items:center!important}
   & .left-rail .mobile-current-disaster-value b {max-width:50px!important;justify-self:center!important;position:static!important;transform:none!important}
   &:has(.mobile-marker-rail,.mobile-extra-zone) {
-    --portrait-band:clamp(55px,calc(var(--portrait-h) * .089),82px);
-    --portrait-hand:clamp(58px,calc(var(--portrait-h) * .105),105px);
+    --portrait-band:clamp(48px,calc(var(--portrait-h) * .089),82px);
+    --portrait-hand:clamp(64px,calc(var(--portrait-h) * .105),105px);
     --track-height:clamp(23px,calc(var(--portrait-h) * .035),33px);
     & .battlefield-half {padding-block:2px!important}
     & .battlefield-half .resource-zone {
@@ -158,8 +164,8 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   }
 }
 /* At low heights, put a seat on one line to retain two 44px decision rows. */
-@media(max-height:360px) {
-  html:not([data-l12-battle-portrait]):has(#app .board-viewport[data-table]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls,.combat-resolution-panel) {
+@media(max-height:360px), (max-width:360px) and (orientation:portrait) {
+  html:not([data-l12-battle-portrait]):has(#app .board-viewport[data-table]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls,.combat-resolution-panel,[data-tutorial-action="end-turn"]) {
     & .mobile-battle-dock__tools {gap:1px!important}
     & .player-panel {height:32px!important;min-height:0!important;padding:0!important}
     & .mobile-roster {min-height:0;height:32px}
@@ -178,15 +184,18 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
     & .left-disaster-row>.current-disaster-panel {height:36px!important}
     & .phase-column {min-height:45px!important;height:45px!important}
     & .mobile-marker-rail {max-height:36px!important}
+    & .left-disaster-row {gap:1px!important}
+    & .mobile-turn-status {padding-block:0!important}
   }
 }
 @media(max-height:700px) {
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
+    & .formation-slot .battlefield-legion-card.short-card .card-name {bottom:max(12px,23% + 2px)!important}
     & .battlefield-half .commander-zone {grid-template-rows:70% 30%!important}
     & .battlefield-half .commander-zone .master-column {align-self:center!important;transform:translateY(0)!important;height:calc(var(--portrait-field) * .45)!important;min-height:0!important}
-    & .battlefield-half .commander-zone .mini-master {width:min(13vw,calc(var(--portrait-field) * .29))!important;height:auto!important;max-height:none!important}
+    & .battlefield-half .commander-zone .mini-master {width:min(13vw,calc(var(--portrait-card) * .63),calc((var(--portrait-field) - 40px) / 1.4))!important;height:auto!important;max-height:none!important}
     & .battlefield-half .mobile-hand-count {inset:0 auto auto 4px!important;height:13px!important;font-size:10px!important}
-    & .battlefield-half .commander-zone .mini-master .master-name {inset:calc(100% - 1px) -48% auto!important}
+    & .battlefield-half .commander-zone .mini-master .master-name {inset:calc(100% - 1px) -48% auto!important;margin-top:.8em!important}
     & .battlefield-half .commander-zone .mini-master .master-name {font-size:9px!important}
     & .battlefield-half .commander-zone .mini-master .master-health {font-size:10px!important}
     & .battlefield-half .commander-zone .relic-zone {min-height:0!important;height:94%!important;align-self:end!important;font-size:10px!important}
@@ -197,7 +206,6 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
 
 @media(max-height:602px) {
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .master-column {transform:translateY(2px)!important}
-  html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .mini-master {width:calc(var(--portrait-field) * .24)!important}
 }
 html:not([data-l12-battle-portrait]) #app .board-viewport[data-table].mobile-landscape-board .commander-zone:has(.master-marker-track.compact:not(.relocated)) .mini-master .master-name {
   inset:auto -3px 1.2em!important; margin:0!important; background:#07131de6!important;
@@ -232,14 +240,10 @@ html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-t
    Keep the battlefield anchored when a choice opens. */
 @media (max-width:556px) and (max-height:556px) {
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board {
-    --portrait-foot:76px;
-    --portrait-head:101px;
-    --portrait-band:48px!important;
-    --portrait-hand:50px!important;
+    & .battlefield-half .mobile-hand-count {top:-3px!important;line-height:10px!important;height:10px!important}
     & .battlefield-half .commander-zone .mini-master .master-name {
       width:46px!important; inset:calc(100% - 1px) auto auto 50%!important; transform:translateX(-50%);
     }
-    & .formation-slot .battlefield-legion-card.short-card .card-name {bottom:max(11px,23% + 1px)!important}
     & .left-rail .mobile-current-disaster-value b {max-width:36px!important}
     & .battlefield-half .commander-zone .master-column {transform:none!important}
     & .mobile-primary-hand .hand-card-wrap:not(:last-child) {margin-right:-1.5vw!important}
@@ -248,4 +252,39 @@ html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-t
       width:100%!important;max-width:100%!important;left:0!important;padding:0!important;border-block:0!important;
     }
   }
+}
+
+/* The phone opens a single picker from the resource strip. Give each symbol
+   its own cell but let the artwork lap at the edges in a crowded row. */
+html[data-l12-mobile=true] #app .board-viewport.mobile-landscape-board[data-table] {
+  & .battlefield-half .resource-zone .resource-morale-stack:has(.morale-orb:nth-child(9)) {
+    display:grid!important;
+    grid-template-columns:repeat(var(--morale-columns,4),minmax(0,1fr))!important;
+    grid-template-rows:repeat(2,minmax(0,1fr))!important;
+    align-items:center!important;justify-items:center!important;
+    min-height:0!important;gap:0!important;padding:0 2px!important;
+    & .morale-orb {
+      grid-column:auto!important;grid-row:auto!important;margin:0!important;
+      height:100%!important;width:100%!important;min-width:0!important;min-height:0!important;
+      container-type:size;overflow:visible;
+    }
+    & .morale-orb .morale-token {
+      width:min(134cqw,100cqh,22px);height:min(134cqw,100cqh,22px);
+      justify-self:center;align-self:center;
+    }
+  }
+}
+html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board[data-table] {
+  & .battlefield-half .resource-zone .resource-morale-stack:has(.morale-orb:nth-child(9)) {
+    grid-template-rows:repeat(2,var(--l12-mobile-morale-orb))!important;
+    gap:2px 0!important;padding-block:2px!important;
+  }
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports {
+  & .mobile-battle-dock__utility .battle-utility-dock { height:100%;padding:0 }
+  & .mobile-battle-dock .mobile-battle-dock__context > .mobile-record-trigger {
+    top:auto!important;bottom:0!important;margin:0!important;box-sizing:border-box
+  }
+  & .mobile-battle-dock__primary .action-panel:has([data-tutorial-action="end-turn"]) {border:none!important}
+  & .mobile-battle-dock__primary .l12-actions:has(> [data-tutorial-action="end-turn"]) {padding:0!important;border:0!important}
 }

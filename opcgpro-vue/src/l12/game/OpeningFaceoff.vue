@@ -117,9 +117,11 @@ watch(() => props.loading, () => {
 }, { flush: 'post' })
 // Keep the real target mounted for measurement. The two flights are staggered,
 // and a route transfer can seek them, so use each animation's own timeline.
-watch([openingStage, masterTargetOffsets, ready, () => props.loading, () => props.skipped,
-  () => props.settled, () => audioPreferences.animation], ([stage, offsets, loaded, loading, skipped, settled, motion], _, cleanup) => {
-  if (!stage || !loaded || loading || skipped || settled || motion === 'off') return
+// Direct entry can have only one portrait decoded. Reserve both targets
+// from the start of the flights; late images never extend the dice clock.
+watch([openingStage, masterTargetOffsets, () => props.loading, () => props.skipped,
+  () => props.settled, () => audioPreferences.animation], ([stage, offsets, loading, skipped, settled, motion], _, cleanup) => {
+  if (!stage || loading || skipped || settled || motion === 'off') return
   const flights = new Map<HTMLElement, { flight: Animation; release: () => void }>()
   for (const id of Object.keys(offsets)) {
     const face = stage.querySelector<HTMLElement>(`[data-opening-player="${id}"]`)
@@ -218,6 +220,7 @@ onBeforeUnmount(releaseStem)
 .opening-faceoff:not(.ready),.opening-faceoff:has([data-source="placeholder"]){visibility:hidden}
 /* Only the route bridge can wait. On a direct entry the dice clock already
    runs, so late art joins the current frame instead of restarting a flight. */
+.opening-faceoff:not(.ready,.loading,.settled,.skipped) .opening-landscape{visibility:visible}
 .opening-faceoff.loading:not(.ready) *{animation-play-state:paused!important}
 .opening-landscape,.opening-landscape i,.opening-landscape:after{position:absolute;inset:-24px;pointer-events:none}
 .opening-landscape{background:#132635;overflow:hidden;animation:opening-sky var(--time) linear both}
@@ -242,7 +245,7 @@ onBeforeUnmount(releaseStem)
 .opening-versus-player.opponent small{color:#ffd0bc}
 .opening-versus-player strong{font-size:clamp(16px,3.4cqh,39px)}
 .opening-versus{color:#fff2cc;font-size:clamp(34px,8.6cqh,92px);letter-spacing:.14em}
-.opening-versus:after{display:block;content:'FACE OFF';font:600 .21em Georgia;letter-spacing:.43em;padding-top:.4em;border-top:1px solid #f4dc98bf}
+.opening-versus:after{display:block;content:'FACE OFF';font-weight:600;font-size:.21em;letter-spacing:.43em;padding-top:.4em;border-top:1px solid #f4dc98bf}
 .opening-faceoff.loading .opening-master-card{animation-name:opening-master-sequence-hold}
 .opening-faceoff.loading .opening-landscape,.opening-faceoff.loading .opening-versus,.opening-faceoff.loading .opening-versus-player{animation-duration:var(--time);animation-iteration-count:1}
 .opening-faceoff.loading .opening-landscape{animation:none}
@@ -258,7 +261,8 @@ onBeforeUnmount(releaseStem)
 @container (orientation:portrait){
  .opening-master-card{--side-x:calc(var(--s) * 27cqw);--side-y:calc(var(--s) * 14cqh)}
  .opening-versus{font-size:9cqw}
- .opening-versus-player{max-width:76%}
+ .opening-versus-player{width:76%;max-width:76%}
+ .opening-versus-player strong{font-size:min(8cqw,3.4cqh,39px)}
  .opening-versus-player.opponent{top:10%}
  .opening-versus-player.mine{top:84%}
 }

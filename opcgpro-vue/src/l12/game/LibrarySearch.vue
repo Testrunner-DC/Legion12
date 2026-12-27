@@ -138,6 +138,12 @@ function wheel(event: WheelEvent) {
 .library-card :deep(.l12-card-image),.library-card :deep(img) {
   display:block;width:100%;height:100%;border-radius:inherit;object-fit:contain;pointer-events:none;
 }
+.library-actions:has(> :nth-child(2)) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  width:min(96cqw,24em);
+}
+.library-actions:has(> :nth-child(2)) button {min-width:0;padding-inline:.45em}
 .library-card[aria-pressed=true] {
   transform:translateY(-3%);border-color:var(--gold);box-shadow:0 0 20px #e8b14c75;
 }
@@ -175,6 +181,27 @@ function wheel(event: WheelEvent) {
   .library-header .library-fold {bottom:4px}
   .library-source {max-width:60%}
   .library-note {font-size:12px;max-height:2.85em}
+}
+/* Two actions and the copies toggle must not compete with the fold button. */
+@container (max-width:620px) {
+  .library-layout {grid-template-columns:minmax(0,1fr)}
+  .library-header,.library-footer {min-width:0}
+  .library-actions {max-width:96cqw;gap:6px}
+  .library-actions button {font-size:clamp(14px,4.4cqw,18px);min-width:0;padding-inline:.55em;min-height:44px}
+  .library-actions .library-confirm:only-child {min-width:7.5em}
+  .library-meta {font-size:12px;gap:6px}
+  .library-header .library-fold {font-size:14px;padding-inline:.6em}
+}
+@container (max-width:620px) and ((min-height:551px) or (orientation:portrait)) {
+  .library-layout {padding-top:max(54px,8cqh);padding-bottom:12px}
+  .library-footer {padding-bottom:52px}
+  .library-meta {position:static;display:flex;gap:6px}
+  .library-header .library-fold {bottom:8px;left:50%;transform:translateX(-50%)}
+}
+@container (max-width:620px) and (max-height:550px) and (orientation:landscape) {
+  .library-meta {gap:0}
+  .library-actions {max-width:calc(100cqw - 184px)}
+  .library-actions button {font-size:14px}
 }
 @media (prefers-reduced-motion:reduce) {.library-stage .library-card {transition:none}}
 :global(html[data-l12-animation="off"] .library-stage .library-card) {transition:none}

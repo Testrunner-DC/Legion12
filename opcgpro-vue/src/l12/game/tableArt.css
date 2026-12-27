@@ -194,20 +194,63 @@
   & .card-inspector .archive-detail-image {height:auto!important;width:100%!important;max-width:none;max-height:none;aspect-ratio:5/7;margin:0 auto 12px}
   & .card-inspector .archive-detail-image img {height:100%;width:100%;object-fit:contain}
   & .battle-utility-dock {border-top:1px solid var(--rule)}
-  & .right-rail .player-panel {padding:0;gap:16px;align-content:start}
+}
+#app .board-viewport:not(.mobile-landscape-board) {
+  /* Player facts use the same three baselines on both sides. The shared
+     badges keep their data and accessible titles, without the lobby frames. */
+  & .right-rail .player-panel {
+    padding:0;gap:12px;align-content:start;grid-auto-rows:1fr;grid-template-rows:repeat(2,1fr);
+  }
   & .player-panel>hr {display:none}
-  & .player-panel .battle-player-identity {display:flex;position:relative;flex-direction:column;padding:14px 14px 12px 62px;gap:4px;border-left-width:3px;background:linear-gradient(110deg,rgb(var(--side)/.19),transparent)}
-  & .battle-player-identity::before {content:'';position:absolute;top:40%;left:18px;width:27px;height:27px;background:url('../../assets/l12/scenes/crown.svg') center/contain no-repeat}
-  & .battle-player-identity__name {display:contents!important}
-  & .battle-player-identity__name b {position:absolute;top:13px;left:62px;font-size:17px!important}
-  & .battle-player-identity__name strong {order:2;max-width:86%;font-size:23px!important}
-  & .battle-player-identity__facts {padding:0;margin:0 0 0 57px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-height:24px}
-  & .identity-tier-row dt,& .identity-connection-row dt {display:none}
-  & .identity-tier-row dd {margin:0}
-  & .identity-tier-row .ranked-identity-badge {border:0;background:transparent;font-size:16px!important;padding:0}
-  & .identity-connection-row:has(.online) {position:absolute;right:12px;top:8px}
-  & .identity-connection-row .online {font-size:0!important}
-  & .identity-hand {position:absolute;right:16px;top:38%;font-size:22px!important}
+  & .player-panel .battle-player-identity {
+    display:grid;position:relative;box-sizing:border-box;align-content:start;
+    grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 16px;
+    background:linear-gradient(100deg,rgb(var(--side)/.17),rgb(var(--side)/.035));
+    border-left-width:3px;
+  }
+  & .player-panel .battle-player-identity__name {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:22px 32px;
+    align-items:center;gap:3px 8px;
+    & b {grid-area:1/1;justify-self:start;font-size:17px!important;line-height:22px}
+    & strong {
+      grid-area:2/1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+      font-size:23px!important;line-height:32px;
+    }
+    & .identity-hand {grid-area:2/2;justify-self:end;font-size:22px!important;line-height:1;white-space:nowrap}
+  }
+  & .player-panel .battle-player-identity__facts {
+    display:flex;align-items:center;gap:4px 12px;padding:0;margin:0;min-width:0;flex-wrap:wrap;
+    & dt {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    & > div {display:flex;align-items:center;gap:0;max-width:100%;flex:none}
+    & dd {margin:0;white-space:nowrap;line-height:22px;font-size:16px}
+    & .identity-connection-row {position:absolute;top:12px;left:63px}
+    & .connection-state {gap:6px;font-size:14px;font-weight:500;line-height:22px}
+    & .connection-state.online {color:#a9c8c4!important}
+    & .connection-state.online i {color:#66dbb1}
+    & .identity-rank-row {position:absolute;top:12px;right:16px;gap:6px}
+    & .identity-rank-row::before {
+      content:'';width:20px;height:20px;
+      background:url('../../assets/l12/scenes/crown.svg') center/contain no-repeat;
+    }
+    & .identity-rank-row dd {color:#efd397;font-variant-numeric:tabular-nums}
+    & .identity-tier-row + .identity-master-title-row {border-left:1px solid var(--rule);padding-left:12px}
+    & .ranked-identity-badge.compact {
+      min-width:0;padding:0!important;border:0!important;background:none!important;
+      box-shadow:none;letter-spacing:0;font-size:16px!important;line-height:22px;
+      color:#c7d4de!important;text-shadow:0 1px 2px #111a24;
+      &.is-master-title {color:#f1d28f!important}
+      & > :is(i,img) {display:none}
+      & > span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px}
+    }
+  }
+  &:not([data-table]) .player-panel .battle-player-identity {
+    padding-inline:10px;
+    & .identity-rank-row {right:10px}
+    & .identity-connection-row {left:54px}
+    & .identity-tier-row + .identity-master-title-row {padding-left:0;border:0}
+  }
+}
+#app .board-viewport[data-table]:not(.mobile-landscape-board) {
   & .right-rail .record-log {padding:19px 6px 4px;border-top:1px solid var(--rule)}
   & .record-log h3 {font-size:22px;color:#f2d8a2}
   & .record-log h3::after {content:'  BATTLE LOG';font-size:13px;letter-spacing:.12em}
@@ -281,6 +324,15 @@
   & .battlefield-half .resource-zone :is(.resource-faction-action,.resource-morale-stack,.resource-morale-summary){margin:0!important;width:100%!important;max-width:none!important}
   & .battlefield-half .resource-zone .resource-faction-action {font-size:18px!important}
   & .battlefield-half .resource-zone .resource-morale-stack {min-height:0;height:auto!important}
+  /* Use the normal eight-resource footprint in board coordinates. Dense
+     desktop resources remain individual targets, never overlapping. */
+  & .battlefield-half .resource-zone .resource-morale-stack:has(.morale-orb:nth-child(9)) {
+    height:142px!important;display:grid;align-content:center;justify-items:center;
+    grid-template-columns:repeat(var(--morale-desktop-columns,4),minmax(0,1fr));
+    grid-template-rows:repeat(3,minmax(0,1fr));gap:2px;padding:6px 2px;
+    &::after {display:none}
+    & .morale-orb {width:min(38px,100%);height:auto;aspect-ratio:1;min-width:0;min-height:0;margin:0}
+  }
   & .right-rail .player-panel {margin-left:-10px;margin-right:-8px}
 }
 body:has(#app .board-viewport[data-table]:not(.mobile-landscape-board)) .battle-route-controls {
@@ -290,7 +342,8 @@ body:has(#app .board-viewport[data-table]:not(.mobile-landscape-board)) .battle-
   &>span:not(.online){position:absolute;top:100%;right:0;color:#ffd0c1;background:#471e27}
   &>button {flex:1;height:100%;min-height:0!important;min-width:0;padding:0;font-size:clamp(12px,.94vw,20px)!important;white-space:nowrap}
 }
-body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls {visibility:hidden}
+body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls,
+body:has(.opening-faceoff:not(.skipped,.settled)) .mobile-card-inspector-handle-global {visibility:hidden}
 
 /* The team board uses the original grid, including the labels below the art. */
 #app .board-viewport:not(.mobile-landscape-board) .battlefield-half .commander-zone .mini-master {overflow:visible}
@@ -298,6 +351,10 @@ body:has(.opening-faceoff:not(.skipped,.settled)) .battle-route-controls {visibi
 #app .board-viewport:not([data-table],.mobile-landscape-board) .commander-zone .master-marker-track:not(.compact) {
   --marker-step:44px;--marker-hit:44px;--marker-size:38px;
   &.canopic {--marker-step:50px}
+}
+
+#app .board-viewport:not([data-table],.mobile-landscape-board) .opponent-half .commander-zone .master-marker-track:not(.compact) {
+  bottom:-96px;
 }
 
 /* A quarter of a small relic can be narrower than a single digit. */

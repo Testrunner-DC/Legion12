@@ -108,6 +108,7 @@ const declaration = computed(() => current.value ? props.prompt.data[current.val
 .counter-dock header,.counter-dock footer {display:flex;flex:none;align-items:stretch;justify-content:space-between;gap:.3em}
 .counter-dock header {border-bottom:1px solid #315055}
 .counter-dock header button,.counter-title button {color:#f1ce8e;background:none;border:0;padding:.55em .35em;white-space:nowrap}
+.counter-dock header:has(button + button) button {flex:1;min-width:0}
 .counter-dock header .counter-fold {color:#bcced1}
 .counter-list,.counter-choices {overflow:auto;overscroll-behavior:contain;min-height:4em;scrollbar-width:thin}
 .counter-list {max-height:17em}

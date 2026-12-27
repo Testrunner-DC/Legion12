@@ -33,7 +33,12 @@ function toggleArmor(side: number) {
   closeLayers()
   if (next) openArmor.value = side
 }
-watch(() => [props.seat, props.game.matchId], () => closeLayers())
+function toggleComm() {
+  const next = !openComm.value
+  closeLayers()
+  openComm.value = next
+}
+watch([() => props.seat, () => props.game.matchId, () => props.readOnly], closeLayers)
 const openComm = ref(false)
 const variant = computed(() => props.game.variant)
 const teams = computed(() => {
@@ -81,7 +86,7 @@ function closeLayers() {
   openComm.value = false
 }
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeLayers()
+  if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) closeLayers()
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -162,7 +167,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
     <div v-if="team && !readOnly" class="comm-wrap">
-      <button type="button" class="comm-btn" :aria-expanded="openComm" @click="openComm = !openComm">
+      <button type="button" class="comm-btn" :aria-expanded="openComm" @click="toggleComm">
         队内沟通<span v-if="team.state.notice" class="new-msg" title="有新消息">新消息</span>
       </button>
       <button type="button" class="action-btn" :disabled="primaryDisabled" :title="primaryLabel" @click="primaryClick">{{ primaryLabel }}<span v-if="seconds"> {{ seconds }}s</span></button>

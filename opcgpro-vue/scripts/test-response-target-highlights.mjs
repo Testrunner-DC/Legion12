@@ -99,7 +99,7 @@ assert.match(board, /:inspection-only="hasBlockingPrompt"/,
   assert(start > 0 && end > start)
   const state = {
     computed, mobileLandscapeViewport: ref(false), inspectorFocusCard: ref({}), activeCounter: ref(null),
-    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), visiblePromptModal: ref(false), presentationPrompts: ref([]),
+    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), visiblePromptModal: ref(false), presentationPrompts: ref([]), promptOverlayRef: ref(null),
   }
   const inspect = new Function(...Object.keys(state),
     ts.transpile(board.slice(start,end),{target:ts.ScriptTarget.ES2022}) + '\nreturn modalInspectorVisible')(...Object.values(state))
@@ -109,6 +109,13 @@ assert.match(board, /:inspection-only="hasBlockingPrompt"/,
     state.presentationPrompts.value = [{kind}]
     assert.equal(inspect.value, kind === 'response', 'keep the library grid clear of the prior hover')
   }
+  state.presentationPrompts.value = [{kind:'optional-card'}]
+  state.promptOverlayRef.value = {libraryVisible:true}
+  assert.equal(inspect.value, false, 'optional library selection owns the full board')
+  state.promptOverlayRef.value.libraryVisible = false
+  assert.equal(inspect.value, true, 'ordinary optional-card prompts retain the inspector')
+  state.promptOverlayRef.value = null
+  state.presentationPrompts.value = [{kind:'library-search'}]
   for (const dialog of [state.graveyardPlayer, state.masterPlayerIndex]) {
     dialog.value = 0
     assert.equal(inspect.value, true, 'opening a separate inspection dialog must still show card details')

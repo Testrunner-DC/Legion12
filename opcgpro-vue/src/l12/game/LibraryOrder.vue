@@ -136,7 +136,7 @@ header h2 {margin:1cqh 0 0;font-size:min(5cqh,3.2cqw);line-height:1.25;font-weig
 .face :deep(.l12-card-image),.face :deep(img) {display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:5%}
 .face.horizontal {box-shadow:none;background:none}
 .prompt-card-candidate__name {position:absolute;inset:0;display:grid;place-items:center;text-shadow:0 1px 3px black;z-index:0;overflow-wrap:anywhere}
-.face :deep(.l12-card-image) {z-index:1}
+.face :deep(.l12-card-image) {z-index:1;transform:translateZ(0)}
 .prompt-card-candidate__name:not(.fallback){clip-path:inset(100%)}
 [aria-pressed=true] .face,.over .face {outline:2px solid var(--gold);outline-offset:2px;transform:translateY(-.6cqh)}
 [aria-pressed=true] .prompt-card-candidate__order {background:var(--gold);color:#19201a}
@@ -158,5 +158,26 @@ header h2 {margin:1cqh 0 0;font-size:min(5cqh,3.2cqw);line-height:1.25;font-weig
 }
 @container order (max-height:355px){.order-stage .prompt-card-candidate{width:min(15.9cqw,29cqh)}.order-layout{padding-block:2.8cqh;gap:1.6cqh}}
 @container order (min-aspect-ratio: 24/10){.order-stage .prompt-card-candidate{width:28cqh}}
+/* Keep the fold control in the top action lane. Reserve touch targets
+   outside the draggable row, including in a rotated logical viewport. */
+@container order (max-width:560px) and (min-height:356px) {
+  .order-layout {padding-top:54px}
+  .fold.prompt-minimize {top:4px}
+  .order-stage footer button {min-width:0;flex:0 1 10em;min-height:44px;padding-inline:4px}
+  .order-stage .prompt-action-footer {gap:6px}
+}
+@container order (max-width:560px) and (max-height:355px) {
+  .fold.prompt-minimize {left:18cqw;right:auto;top:4px}
+}
+@container order (max-width:960px) {
+  .all-placement-workspace:has(.next) {margin-inline:max(0px,calc(44px - 4.9cqw))}
+  .prev,.next {width:44px}
+}
+@container order (orientation:portrait) {
+  .order-stage .prompt-card-candidate {width: min(16cqw,29cqh)}
+  .all-placement-row:has(> :nth-child(4):last-child) .prompt-card-candidate {width:20.5cqw}
+  .all-placement-row:not(:has(> :nth-child(4))) .prompt-card-candidate {width:28cqw}
+  .all-placement-row:has(> :nth-child(6)) .prompt-card-candidate {width:29cqw}
+}
 @media (prefers-reduced-motion:reduce){.face{transition:none}}
 </style>
