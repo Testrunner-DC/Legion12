@@ -156,9 +156,9 @@
 #app .sandbox-page .variant-roster .seat-deck {
   display: grid;
   grid-template-columns: minmax(0,1fr) fit-content(54%);
-  align-items: center;
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
   gap: 6px;
-  align-content: end;
   flex: auto;
   margin: 0;
   padding: 8px 0 0;
@@ -176,6 +176,19 @@
   border-color: #ac97706e;
 }
 #app .sandbox-page .variant-roster .variant-deck-name { font-size: 13px; color: #dbe4eb; overflow-wrap: anywhere; }
+/* Align cover tops and action rows even when a seat is empty or has an error. */
+#app .sandbox-page .variant-roster .seat-deck:has(.invalid) {
+  grid-template-rows: auto auto 1fr auto;
+}
+#app .sandbox-page .variant-roster .variant-deck-empty {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 12/5;
+  border: 1px dashed #709cb875;
+  background: #0c203280;
+}
 /* Validation errors should wrap below the name, including at four seats. */
 #app .sandbox-page .variant-roster .variant-deck-status.invalid,
 #app .sandbox-page .variant-roster .variant-deck-empty,
@@ -191,8 +204,20 @@
   #app .sandbox-page .variant-roster .seat-card { padding: 6px 9px; }
   #app .sandbox-page .variant-roster .seat-status { margin-block: 3px; }
   #app .sandbox-page .variant-roster .seat-meta { margin-bottom: 4px; }
-  #app .sandbox-page .variant-roster .seat-deck .deck-cover { max-height: 145px; }
+  #app .sandbox-page .variant-roster .seat-deck :is(.deck-cover,.variant-deck-empty) { max-height: 145px; }
   #app .sandbox-page .variant-roster .seat-deck .deck-cover__cards { max-width: 176px; }
   #app .sandbox-page .sandbox-help summary { padding-block: 8px; }
   #app .sandbox-page footer { padding-top: 9px; }
+}
+@media (min-width: 1200px) and (max-height: 750px) {
+  #app .sandbox-page:has(.variant-roster) { padding-block: 6px; }
+  #app .sandbox-page > section:has(.variant-roster) { padding-block: 9px; }
+  #app .sandbox-page .sandbox-grid:has(.variant-roster) {
+    margin-block: 6px;
+    row-gap: 6px;
+  }
+  #app .sandbox-page .sandbox-grid:has(.variant-roster) :is(.sandbox-account,label) {
+    min-height: 36px;
+    padding-top: 6px;
+  }
 }
