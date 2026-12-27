@@ -152,7 +152,19 @@ export async function checkHandDrawer({page,width,height,wait,snap,requests}) {
       for(const x of [.7,.6,.5,.4,.3,.2]){await send('touchMove',x);await wait()}
       await send('touchEnd')
       await page.waitForFunction(node=>node.scrollLeft>0,await el.elementHandle())
-      await page.waitForTimeout(450)
+      // A tap while the strip is still decelerating stops the swipe.
+      await el.evaluate(node => new Promise(resolve => {
+        let quiet
+        const onScroll = () => {
+          clearTimeout(quiet)
+          quiet = setTimeout(() => {
+            node.removeEventListener('scroll',onScroll)
+            resolve()
+          }, 160)
+        }
+        node.addEventListener('scroll',onScroll)
+        onScroll()
+      }))
     }
     await swipe(hand)
     assert.equal(await hand.locator('.selected').count(),0)
@@ -161,6 +173,7 @@ export async function checkHandDrawer({page,width,height,wait,snap,requests}) {
     await swipe(strip)
     assert(!await inspect.isVisible())
     await drawer.locator('.hand-close').tap()
+    await drawer.waitFor({state:'hidden'})
     assert(Math.abs(await hand.evaluate(el=>el.scrollLeft)-offset)<2)
     await hand.evaluate(el=>el.scrollLeft=0)
     await cdp.detach()
@@ -229,6 +242,14 @@ export async function checkHandDrawer({page,width,height,wait,snap,requests}) {
   assert(await body.evaluate(el=>el.querySelector('li:last-child').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom+1))
   const status=await inspect.innerText()
   assert(status.includes('当前无法支援')&&status.includes('叠放 2')&&!status.includes('密牌'),status)
+  await inspect.getByRole('button',{name:'收起',exact:true}).tap()
+  await inspect.waitFor({state:'hidden'})
+  // A tap on the attachment itself must still open that card, even on a 30px tile.
+  await unit.locator('.attached-card-orb').tap()
+  await page.locator('.mobile-card-inspector-handle-global').tap()
+  await inspect.waitFor()
+  const attachment=await inspect.innerText()
+  assert(attachment.includes('山河社稷图')&&!attachment.includes('密牌'),attachment)
   await inspect.getByRole('button',{name:'收起',exact:true}).tap()
   await inspect.waitFor({state:'hidden'})
   // Other inspection sources retain the same board-only reader.

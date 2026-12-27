@@ -578,3 +578,112 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__pri
   height:48px !important;
   font-size:12px !important;
 }
+
+/* Direct decisions replace the shortcut row, never resize the field. */
+html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
+  &:has(.counter-dock :is(.counter-choices,button.layer,.declaration,.layer ~ .layer,.layer small + small)) {
+    --portrait-response-height:min(218px, 111px + var(--portrait-hand));
+  }
+  & .mobile-battle-dock__context:has(> :is(.counter-dock,.no-target):not(.folded)) {
+    inset:auto 5px 3px !important;
+    width:auto !important;
+    height:var(--portrait-response-height,114px) !important;
+    overflow:hidden;
+  }
+  &:has(.mobile-battle-dock__context > :is(.counter-dock,.no-target):not(.folded))
+    :is(.mobile-battle-dock__primary,.mobile-battle-dock__utility,.mobile-card-inspector-handle-global) {
+    visibility:hidden !important;
+  }
+  & .mobile-battle-dock__context:has(.passive-waiting) {
+    inset:auto 5px 49px !important;
+    width:auto !important;
+    height:66px !important;
+    & .passive-wait-slot { margin:0; height:100% }
+    & .mobile-record-trigger { display:none !important }
+    & .passive-wait-notice { padding:5px 10px; grid-template-columns:1fr auto; gap:3px; align-items:center }
+    & .passive-wait-title { font-size:15px }
+    & .passive-wait-source { font-size:13px; flex-direction:row }
+    & .passive-wait-progress { grid-column:1/-1; padding-top:2px }
+  }
+
+  & .mobile-battle-dock__context > :is(.counter-dock,.no-target) button {
+    min-height:44px; min-width:44px; font-size:14px !important;
+  }
+  & .counter-dock:not(.folded) {
+    display:grid; height:100%; padding:0 6px 3px;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:44px minmax(0,1fr) 44px;
+    font-size:15px; overflow:hidden;
+    & header { grid-area:1/1; border-bottom:1px solid #38484b }
+    & header button { min-width:56px }
+    & .counter-title, & .pass-source {
+      grid-area:1/1; align-self:center; justify-self:center;
+      max-width:calc(100% - 128px); padding:0;
+    }
+    & .counter-title .counter-detail {
+      color:#8ae3db; font-size:16px !important; text-align:center;
+      white-space:nowrap; text-overflow:ellipsis;
+    }
+    & .counter-title strong { font-size:13px; text-align:center }
+    & .counter-title:has(strong) {
+      display:grid; align-items:end;
+      & > * { grid-area:1/1 }
+      & .counter-detail { padding-bottom:16px }
+      & strong { pointer-events:none }
+    }
+    & .counter-list {
+      grid-area:2/1; min-height:0; max-height:none; container-type:normal;
+      display:flex; flex-direction:column; justify-content:safe center;
+    }
+    & .counter-preview { display:none }
+    & .layer {
+      flex:none; gap:5px; padding:0 5px; line-height:1.2;
+      & > div { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; width:100% }
+      & b { font-size:14px }
+      & small { margin-left:auto; font-size:13px }
+    }
+    & .counter-list:has(.layer ~ .layer,button.layer) {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px;
+      & .layer > div { display:block }
+    }
+    & .counter-choices {
+      grid-area:3/1; gap:4px; height:auto; padding:0 0 4px;
+      overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
+      & button {
+        width:calc((100% - 8px) / 3); display:flex; align-items:center; gap:4px;
+        text-align:left; line-height:1.1; font-size:12px !important;
+      }
+      & .l12-card-image { flex:none; width:30%; max-height:100%; object-fit:contain }
+      & .counter-choice-label { display:block }
+      & .counter-choice-label small { display:block; color:#c0ccce; font-size:11px }
+    }
+    &:has(.counter-choices) {
+      grid-template-rows:44px minmax(0,1fr) clamp(48px, var(--portrait-hand) * .6, 62px) 44px;
+      & .layer small { font-size:12px }
+    }
+    & footer { grid-area:-2/1; gap:6px; padding:0 }
+    & footer button { font-size:16px !important }
+  }
+
+  & .no-target:not(.folded) {
+    display:grid; height:100%; grid-template-columns:minmax(0,max-content) 1fr;
+    grid-template-rows:minmax(0,1fr) 44px; align-items:center;
+    gap:0 10px; padding:2px 8px 5px; font-size:15px;
+    & header { display:contents }
+    & header b { max-width:6em }
+    & header button { position:absolute; right:6px; top:9px }
+    & [role=status] { margin-right:44px; max-height:100%; overflow:auto }
+    & .actions { grid-column:1/-1; margin:0; gap:8px }
+    & .actions span { display:inline; margin-left:6px; font-size:12px }
+  }
+
+  /* Give the restore control a full row above the shortcut bar. */
+  & .mobile-battle-dock__context:has(> :is(.board-control-restore,.mobile-record-restore,.mobile-morale-restore,.combat-decision-restore,.minimized,.folded)):not(:has(.card-context-actions)) {
+    inset:auto 4px 50px !important; width:auto !important; height:44px !important;
+    flex-flow:row; justify-content:safe center; overflow:auto;
+    & > .mobile-record-trigger { display:none !important }
+    & > :is(.folded,.minimized) { width:auto !important; height:44px !important; border:0; margin:0; padding:0 }
+    & button { min-height:44px !important; min-width:80px; height:44px !important; font-size:13px !important }
+    & .prompt-minimized-bar > button { flex-basis:80px }
+  }
+}

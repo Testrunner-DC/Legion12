@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "20261227-battle-actions",
+  "date": "2026-12-27",
+  "audience": "players",
+  "title": "对战操作与小屏显示优化",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "军团行动菜单不再被相邻军团遮挡。手机竖屏下，反击卡和目标更容易点选。小屏下可分别点选军团和叠放卡，支付、抵挡、天灾禁选和结算按钮也更容易找到。",
+      "paths": [
+        "opcgpro-vue/src/l12/CardTile.vue",
+        "opcgpro-vue/src/l12/game/CounterDock.vue",
+        "opcgpro-vue/src/l12/game/DisasterDraft.css",
+        "opcgpro-vue/src/l12/game/GameBoard.detail.css",
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css",
+        "opcgpro-vue/src/l12/game/GameBoard.short.css",
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.css",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/battleResult.css"
+      ]
+    }
+  ]
+}

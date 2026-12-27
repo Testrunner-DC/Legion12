@@ -888,6 +888,9 @@ onBeforeUnmount(() => {
 /* Desktop keeps the same formation scale across resolutions and column counts.
    Open inwards at the edges and prefer an empty neighbouring slot in the middle.
    Docked actions are teleported out of the slot and retain their touch layout. */
+/* The slot engraving isolates each cell. Raise only the cell owning the
+   inline menu, so later siblings cannot paint or receive input over it. */
+.formation-slot:has(> .field-actions) { z-index: 2 }
 .formation-slot.source:has(> .field-actions) > .card-tile {
   outline:3px solid #78e6e1;outline-offset:2px;
 }

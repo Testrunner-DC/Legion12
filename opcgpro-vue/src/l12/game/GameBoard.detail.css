@@ -6,8 +6,8 @@ html #l12-landscape-teleports .mobile-card-inspector.mobile-safe-overlay {
   padding:12px!important;gap:10px;background:#10252b;border:1px solid #54777a;border-radius:0;
   box-shadow:0 6px 24px #0009;
 }
-/* Keep the selected legion's controls reachable while reading its details. */
-html:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.mobile-battle-dock__context .field-actions) .mobile-card-inspector.mobile-safe-overlay {
+/* Keep direct actions reachable while reading card details. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports:has(.mobile-battle-dock__context > :is(.card-context-actions,.board-target-controls,.counter-dock:not(.folded)),.mobile-battle-dock__primary .combat-resolution-panel) .mobile-card-inspector.mobile-safe-overlay {
   --reading-width:calc(var(--l12-viewport-width) - var(--l12-mobile-dock-width,108px));
   left:calc(var(--reading-width) / 2)!important;
   width:min(585px,var(--reading-width) - 24px)!important;
@@ -33,6 +33,12 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-inspector.m
   --art:min(42vw,170px);width:min(440px,var(--l12-viewport-width) - 20px)!important;
   inset:50% auto auto 50%!important;transform:translate(-50%,-50%)!important;
   max-height:calc(var(--l12-viewport-height) - 32px)!important;height:fit-content!important;
+}
+/* Center the non-modal inspector in the space above the current decision. */
+html[data-l12-battle-portrait] #l12-landscape-teleports:has(.mobile-battle-dock__context > :is(.card-context-actions,.board-target-controls,.counter-dock:not(.folded))) .mobile-card-inspector.mobile-safe-overlay {
+  --decision-space:calc(var(--portrait-response-height,114px) + 4px);
+  top:calc((100% - var(--decision-space) + 44px) / 2)!important;
+  max-height:calc(100% - var(--decision-space) - 56px)!important;
 }
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body {grid-template-rows: max-content max-content max-content max-content auto;gap:9px 12px}
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body .card-detail-copy {display:contents}

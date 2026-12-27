@@ -8,7 +8,27 @@ import CardImage from './CardImage.vue'
 import { CARD_IMAGE_PLACEHOLDER } from './cardAssets'
 import RoundCardImage from './RoundCardImage.vue'
 const props = defineProps<{ card: Card; selected?: boolean; compact?: boolean; handThumbnail?: boolean; short?: boolean }>()
-defineEmits<{ select: []; focusCard: [card: Card] }>()
+const emit = defineEmits<{ select: []; focusCard: [card: Card] }>()
+// Touch hit adjustment can snap a tap on a small legion to a nearby attachment.
+// Keep the original contact point so the card and its badge remain independently usable.
+let snappedTouch = false
+function trackAttachment(event: PointerEvent) {
+  const orb = event.currentTarget as HTMLElement
+  snappedTouch = !!props.short && event.pointerType === 'touch' &&
+    ![orb, orb.querySelector('b')].some(el => {
+      if (!el) return false
+      const box = el.getBoundingClientRect()
+      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom
+    })
+}
+function selectAttachment(event: MouseEvent, card: Card) {
+  if (snappedTouch) {
+    snappedTouch = false
+    return // Bubble to the tile and the formation slot just like a direct tap.
+  }
+  event.stopPropagation()
+  emit('focusCard', card)
+}
 const displayCost = computed(() => Math.max(0, props.card.playCost ?? props.card.currentCost ?? props.card.cost))
 const displayTroops = computed(() => Math.max(0, props.card.troops))
 const costState = computed(() => displayCost.value < props.card.cost ? 'discounted' : displayCost.value > props.card.cost ? 'increased' : '')
@@ -166,8 +186,9 @@ const fieldNotes = computed(() => {
         :data-attached-card-instance-ids="(card.attachedCards ?? []).filter(item => canShowCardFace(item) && item.cardId === group.card.cardId).map(item => item.instanceId).join(' ')"
         :aria-label="`${group.card.name}${group.count > 1 ? ` ×${group.count}` : ''}`"
         :title="`${group.card.name}${group.count > 1 ? ` ×${group.count}` : ''}`"
-        @mouseenter.stop="$emit('focusCard', group.card)" @focus.stop="$emit('focusCard', group.card)"
-        @click.stop="$emit('focusCard', group.card)" @keyup.enter.stop="$emit('focusCard', group.card)">
+        @mouseenter.stop="!snappedTouch && emit('focusCard', group.card)" @focus.stop="!snappedTouch && emit('focusCard', group.card)"
+        @pointerdown="trackAttachment" @pointercancel="snappedTouch = false"
+        @click="selectAttachment($event, group.card)" @keyup.enter.stop="$emit('focusCard', group.card)">
         <RoundCardImage :card-id="group.card.cardId" :legacy-url="group.card.imageUrl" />
         <b v-if="group.count > 1">{{ group.count }}</b>
       </span>

@@ -2046,9 +2046,15 @@ function kindLabel() {
 .l12-prompt-overlay.mobile-safe-overlay .mulligan-stage .mulligan-card-row {max-height:100%;margin:0}
 .mobile-safe-overlay .mulligan-stage .prompt-minimize {right:clamp(126px,16.5cqw,170px)}
 /* Keep the normal action and hand accessible below the desktop log. */
-.l12-prompt-overlay.minimized.mulligan-folded {bottom:10px}
-.mulligan-folded .prompt-minimized-bar {display:flex;align-items:center}
-.mulligan-folded .prompt-minimized-bar button {width:auto;min-height:42px;white-space:nowrap}
+@container (max-width:520px) and (max-height:360px) {
+  .mobile-safe-overlay .mulligan-stage header { padding-right:32px; box-sizing:border-box }
+}
+.l12-prompt-overlay.minimized.mulligan-folded {
+  right:calc(max(0px,(100vw - 177.7778vh) / 2) + 16px);
+  bottom:calc(max(0px,(100vh - 56.25vw) / 2) + clamp(90px,11vh,132px));
+}
+.mulligan-folded .prompt-minimized-bar {display:flex;align-items:center;max-width:min(360px,15vw,27vh)}
+.mulligan-folded .prompt-minimized-bar button {width:auto;min-width:0;min-height:42px;padding:6px;white-space:normal;text-wrap:balance}
 .mulligan-folded .prompt-minimized-task,.mulligan-folded :deep(.setup-clock-entry span) {display:none}
 .mulligan-folded :deep(.setup-decision-clock) {margin:0;min-height:42px;gap:2px}
 .mulligan-card-row :deep(.mulligan-card:not(:has(.l12-card-image)) .prompt-card-candidate__name),

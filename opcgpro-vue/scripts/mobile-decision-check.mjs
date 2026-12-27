@@ -35,7 +35,9 @@ export async function checkMobileDecision({page,width,height,wait,snap,requests}
     assert.equal(data[0].command.type,'resolvePrompt')
     assert.deepEqual(data[0].command.cardInstanceIds,ids)
   }
-  await expectText(bar,/聂隐娘.*选择目标/)
+  // Once selected, the mobile summary shows the target and the action separately.
+  await expectText(bar.locator('.inline-prompt-brief b').first(),/^聂隐娘$/)
+  await expectText(primary,/确认目标/)
   await expectText(bar,/已支付.*1士气/)
   await expectText(bar,/已选 1\/2/)
   await expectText(clock,/我方/)

@@ -70,7 +70,7 @@ header h1 { font-size:var(--title); font-weight:800; letter-spacing:.03em; line-
 
 @container draft (max-height:580px) or (max-width:960px) {
 .draft-layout { padding:1cqh 1.8cqw 2cqh; gap:1.7cqh; --icon:clamp(26px,4.4cqw,44px); --micro:clamp(11px,1.45cqw,15px); --copy:clamp(13px,1.7cqw,17px); --title:clamp(17px,2.5cqw,23px); --gap:1.65cqw }
-header { height:clamp(36px,10cqh,46px); justify-content:flex-start }
+header { height:clamp(44px,10cqh,46px); justify-content:flex-start }
 header>div { display:flex; align-items:center; gap:1.75cqw }
 .kicker { margin:0; letter-spacing:.04em }
 .kicker:before { display:none }
@@ -223,6 +223,8 @@ header>div { display:flex; align-items:center; gap:1.75cqw }
 @container draft (max-width:545px) {
   .slot .who { max-width:100% }
   header { padding-left:0; padding-right:0 }
+  /* The route controls own the top-right corner even above a full draft. */
+  :global(html[data-l12-mobile=true] #l12-landscape-teleports .draft-open .disaster-stage .draft-layout) { top:50px }
   .fold.prompt-minimize { right:0 }
   .clock { right:48px }
 }

@@ -73,6 +73,7 @@ const declaration = computed(() => current.value ? props.prompt.data[current.val
           :aria-pressed="card.instanceId === model.choice" :data-tutorial-choice="card.instanceId"
           @click="emit('pick',card.instanceId)">
           <CardImage :card-id="card.cardId" :legacy-url="card.imageUrl" :alt="card.name" intent="thumb" eager />
+          <span v-if="mobile" class="counter-choice-label"><small>{{ zone }}</small>{{ card.name }}</span>
         </button>
       </div>
       <div class="counter-title">
@@ -131,9 +132,10 @@ const declaration = computed(() => current.value ? props.prompt.data[current.val
 .counter-dock.folded {flex:none}
 .counter-dock.compact {height:100%;max-height:100%;font-size:13px;width:100%;flex:none}
 .compact header button {font-size:12px;padding:.25em .1em;min-height:32px}
-.compact .counter-list {flex:1;min-height:39px;container-type:size}
-.counter-preview {display:none}
-@container (min-height:105px) {
+.compact .counter-list {flex:1;min-height:39px;container:response-list / size}
+.counter-dock .counter-preview {display:none}
+.counter-choice-label {display:none}
+@container response-list (min-height:135px) {
   .counter-dock .counter-preview {display:block;margin:3px auto;width:min(63%,70cqh - 34px);aspect-ratio:5/7}
   .counter-preview :deep(.l12-card-image),.counter-preview :deep(img) {width:100%;height:100%;display:block;object-fit:contain}
 }

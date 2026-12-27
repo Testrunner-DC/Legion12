@@ -65,13 +65,13 @@ export async function checkMobileTurn({page,width,height,wait,snap}) {
     }
     if(['DefenseChoice','support'].includes(key)){
       await shown('[data-tutorial-action="decline-defense"]')
-      const bounds=await loc('.combat-versus span').evaluateAll(els=>els.map(el=>{
+      const bounds=await loc('.defense-versus > :is(b,span)').evaluateAll(els=>els.map(el=>{
         const box=el.getBoundingClientRect(),parent=el.closest('.mobile-battle-dock__context').getBoundingClientRect()
         return [box.top,box.bottom,parent.top,parent.bottom,el.scrollWidth-el.clientWidth]
       }))
       assert(bounds.length===2&&bounds.every(([a,b,c,d,e])=>a>=c-1&&b<=d+1&&e<=1),JSON.stringify(bounds))
-      const pair=await loc('.combat-versus').innerText()
-      assert(pair.includes('野猪王')&&pair.includes(key==='support'?'聂隐娘':'嫦娥'),pair)
+      const pair=await loc('.defense-versus').innerText()
+      assert(pair.includes('野猪王')&&pair.includes(key==='support'?'进攻聂隐娘':'进攻主宰'),pair)
     }
   }
   await stage('DefenseChoice')

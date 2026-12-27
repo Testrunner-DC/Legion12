@@ -3334,6 +3334,13 @@ function statusTexts(card: Card) {
 .target-summary {display:flex;flex-direction:column;width:100%;min-height:0;gap:9px;flex:1 1 100%;overflow-wrap:anywhere}
 .target-source {display:flex;gap:6px;justify-content:space-between;align-items:baseline;color:#80e0e4}
 .target-source small {flex:none;color:#ddd9c9;font-size:.9em;font-variant-numeric:tabular-nums}
+/* Let only the explanation scroll. Reserve the natural height of every
+   action row, including the optional decline and reset buttons. */
+.board-target-controls.target-docked:has(.target-reading) {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(0,1fr);
+  & .target-summary, & button.primary:nth-child(even) { grid-column:1/-1 }
+  & .target-reading { min-height:0 }
+}
 .target-reading {display:grid;gap:6px;text-wrap:pretty;max-height:38vh;overflow-y:auto;scrollbar-width:thin;line-height:1.4}
 .target-reading strong {display:block;font-size:1.28em;color:#fffaec;line-height:1.22}
 .target-picked {display:grid;gap:4px;animation:target-enter .15s ease-out}

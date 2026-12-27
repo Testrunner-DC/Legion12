@@ -575,3 +575,37 @@ html[data-l12-mobile=true] .formation-slot .damage-preview {
 }
 html[data-l12-mobile=true] .formation-slot .damage-preview i {display:none}
 html[data-l12-mobile=true] .formation-slot .damage-preview small {font-size:10px;white-space:nowrap}
+
+/* Measure the logical dock, including rotated phones. On short boards give
+   the action its own space before the optional player summary, keeping clocks. */
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock:has(
+  .card-context-actions,.counter-dock:not(.folded),.no-target:not(.folded),
+  .inline-prompt-controls,.combat-resolution-panel,.board-control-restore,.combat-decision-restore,.mobile-morale-restore
+) {
+  container:decision-rail / size;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .field-actions > button:last-child:nth-child(even) { grid-column:auto }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .counter-list { min-height:0 }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .counter-choices { height:44px; min-height:44px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-choices button { padding:0; min-width:30%; height:100% }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-title strong { font-size:12px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .counter-dock footer button { min-height:44px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .no-target:not(.folded) { display:flex; flex-direction:column }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .no-target [role=status] { overflow:auto; min-height:0 }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .no-target :is(header,.actions) { flex:none }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .no-target .actions button { min-height:40px }
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock :is(.board-control-restore,.combat-decision-restore,.mobile-morale-restore) { min-height:44px !important }
+@container decision-rail (max-height:280px) {
+  #l12-landscape-teleports .mobile-battle-dock__tools .player-panel { display:none !important }
+  #l12-landscape-teleports .mobile-battle-dock .counter-dock .layer { line-height:1.1; padding:2px }
+}
+
+html[data-l12-mobile=true] #l12-landscape-teleports:has(.draft-open .disaster-stage) .mobile-card-inspector-handle-global {
+  visibility:hidden !important;
+}
+html[data-l12-mobile=true] #l12-landscape-teleports .mobile-battle-dock .mobile-battle-dock__context:has(> .mobile-morale-restore) > .board-target-controls.inline-prompt-controls {
+  display:none !important;
+}
+html[data-l12-mobile=true][data-l12-battle-portrait] #l12-landscape-teleports .mulligan-stage .prompt-minimize {
+  right:8px;
+}
