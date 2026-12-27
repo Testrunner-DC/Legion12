@@ -933,7 +933,8 @@ async function deletePublished(entry: PublishedDeck) {
   const revision = entry.updatedAt
   if (!await deleteDialog.value?.ask(entry.deck.name, true, '删除后将不再显示在公开牌库。')) return
   if (libraryDisposed || !libraryContextCurrent(context) || entry.updatedAt !== revision
-    || !published.value.some(row => row.id === entry.id && row.updatedAt === revision && publicDeckRouteReference(row) === reference)) return
+    || !published.value.some(row => row.id === entry.id && row.updatedAt === revision
+      && ('source' in row ? publicDeckSummaryReference(row) : publicDeckRouteReference(row)) === reference)) return
   const accountId = platformState.account?.id
   await runAction(publicDeckActionKey(entry.id, accountId), async () => {
     try {

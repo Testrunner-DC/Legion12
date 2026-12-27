@@ -489,17 +489,18 @@ async function deleteDeck() {
   if (!target?.canEdit) return
   const body = target.generation.deck
   if (!await deleteDialog.value?.ask(body.name, true, '删除后将不再显示在公开牌库。')) return
-  if (!target.current()) return
-  const id = target.generation.id
-  const reference = publicDeckReference(target.generation)
+  if (!target.current() || !entry.value) return
+  const id = entry.value.id
+  const reference = publicDeckReference(entry.value)
   const accountId = platformState.account?.id
+  const current = () => accountId === platformState.account?.id && target.current()
   await runAction(publicDeckActionKey(id, accountId), async () => {
     try {
-      if (!target.current()) return
+      if (!current()) return
       await publicDeckApi.delete(reference)
-      if (target.current()) await router.replace(backTo.value)
+      if (current()) await router.replace(backTo.value)
     } catch (error) {
-      if (target.current())
+      if (current())
         notice.value = error instanceof Error ? error.message : '删除公开牌库失败'
     }
   })
