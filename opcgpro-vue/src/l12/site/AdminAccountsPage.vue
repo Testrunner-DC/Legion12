@@ -297,8 +297,8 @@ onBeforeUnmount(() => { disposed = true; retireActor() })
         <span>{{ account.disabled ? '已禁用' : '正常' }}<template v-if="account.mustChangeUsername"> · 待修改用户名</template></span>
         <span>{{ account.role === 'admin' ? '管理员' : '玩家' }}</span>
         <span class="director-status"><span><span class="qualification">导播 · </span>{{ directorScope(account).name }}</span><small v-if="directorScope(account).source">{{ directorScope(account).source }}</small></span>
-        <span v-if="showExtra"><span class="qualification">赛事资质 · </span>{{ tournamentEligibilityLabel(account) }}</span>
-        <span v-if="showExtra" class="numeric">{{ account.permissions?.length ?? '未记录' }} 项</span>
+        <span v-if="showExtra" class="tournament-status"><span class="qualification">赛事资质 · </span>{{ tournamentEligibilityLabel(account) }}</span>
+        <span v-if="showExtra" class="numeric"><span class="qualification">权限</span>{{ account.permissions?.length ?? '未记录' }} 项</span>
         <button type="button" :aria-label="'查看 ' + account.username + ' ' + account.id" @click="manage(account)">查看</button>
       </article>
     </PagedCollection>

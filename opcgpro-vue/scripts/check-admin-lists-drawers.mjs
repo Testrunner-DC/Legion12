@@ -55,7 +55,7 @@ adminApi.command=async id=>{
   if (id==='operation-2'&&!window.failed) {window.failed=true; throw new Error('模拟失败')}
   return {...cmd(id.slice(10)),payload:{message:'payload-'+id}}
 }
-adminApi.bugsPage=async q=>result('bugs',q,i=>({id:'bug-'+i,title:'反馈 '+i,status:'new',priority:'normal',createdAt:date}))
+adminApi.bugsPage=async q=>result('bugs',q,i=>({id:'bug-'+i,title:'反馈 '+i,status:i===3?'closed':'new',priority:i===1?'critical':i===2?'high':'normal',createdAt:date}))
 adminApi.bugDetail=async id=>{
   requests.push({kind:'bug',id})
   if (id==='bug-1') await new Promise(resolve=>{window.release=resolve})
@@ -304,9 +304,35 @@ try {
   const bugButtons=page.locator('.bug-row button')
   await bugButtons.first().waitFor()
   assert.equal(await bugButtons.count(),10)
+  const bugPriority = await page.locator('.bug-row [data-priority]').evaluateAll(nodes => nodes.slice(0,2).map(n => {
+    const style = getComputedStyle(n)
+    return { color: style.color, weight: Number(style.fontWeight) }
+  }))
+  assert.notEqual(bugPriority[0].color, bugPriority[1].color)
+  assert.ok(bugPriority[0].weight >= bugPriority[1].weight)
+  const originalViewport = page.viewportSize()
+  for (const [width,height] of [[620,345],[915,412]]) {
+    await page.setViewportSize({width,height})
+    const filters = await page.locator('.bugs-page .filters > *').evaluateAll(nodes => nodes.map(n => {
+      const {top,left,right,width} = n.getBoundingClientRect()
+      return {top,left,right,width}
+    }))
+    if (width === 620) {
+      assert.ok(Math.abs(filters[1].width - filters[2].width) <= 1)
+      assert.ok(Math.abs(filters[2].right - filters[0].right) <= 1)
+    } else assert.ok(filters.every(f => Math.abs(f.top - filters[0].top) <= 1))
+    assert.ok(await fit())
+  }
+  await page.setViewportSize(originalViewport)
+  const statusColor = () => open.locator('.closure-state').evaluate(n => getComputedStyle(n).color)
+  await bugButtons.nth(2).click()
+  const closedColor = await statusColor()
+  await esc()
+  assert.ok(await focus(bugButtons.nth(2)))
   assert.equal(await page.locator('.bugs-page fieldset').count(),0)
   await bugButtons.first().click()
   await history.first().waitFor()
+  assert.notEqual(await statusColor(), closedColor)
   assert.equal(await count('bug'),0)
   await history.first().click()
   await click('下一条')

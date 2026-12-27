@@ -1,0 +1,63 @@
+@media (max-width:620px) {
+  #app .admin-page > header h1:after { display: none; }
+  #app .admin-page > header h1 { font-size: 18px; }
+  #app .admin-page > header h1:before { width: 30px; height: 30px; }
+  #app .admin-support :is(.admin-list,.bugs-page) { padding: 12px; }
+  #app .admin-support .bug-row,
+  #app .admin-support .account-row,
+  #app .admin-support .rename-row {
+    padding: 12px 5px;
+  }
+  #app .admin-support .account-row {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+    gap: 6px;
+    align-items: center;
+  }
+  #app .admin-support .account-row > span:first-child { grid-column: 1/3; }
+  #app .admin-support .account-row > button { grid-column: 3; grid-row: 1/3; min-width: 58px; min-height: 44px; }
+  #app .admin-support .account-row .director-status { grid-column: 1/4; }
+  #app .admin-support .account-row .tournament-status { grid-column: 1/3; }
+  #app .admin-support .account-row .numeric { grid-column: 3; text-align: center; }
+  #app .admin-support dialog { scroll-padding-top: 128px; }
+}
+@container (max-width:890px) {
+  #app .admin-support .admin-content .bugs-page > header { flex-direction: column; gap: 12px; }
+  #app .admin-support .admin-content .bugs-page .filters {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(120px,1fr) 130px 124px auto;
+    gap: 6px;
+  }
+  #app .admin-support .admin-content .bugs-page .filters > * { width: 100%; min-width: 0; }
+  #app .admin-support .admin-content .account-row > button,
+  #app .admin-support .admin-content .bug-row > button {
+    min-height: 44px;
+  }
+}
+/* Use the filter panel’s content width so tablets with the sidebar can keep one row. */
+@container (max-width:570px) {
+  #app .admin-support .admin-content .bugs-page .filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #app .admin-support .admin-content .bugs-page .filters :is(button,input) { grid-column: 1/-1; }
+  #app .admin-support .admin-content .bug-row b { white-space: normal; }
+}
+@media (max-width:850px) {
+  #app .admin-support .admin-content button:not(.rename-row) { min-height: 44px; }
+  #app .admin-sidebar nav > button,
+  #app .admin-sidebar nav a { min-height: 44px; }
+}
+@container (min-width:561px) and (max-width:910px) {
+  #app .admin-support .admin-content .accounts-page > header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  #app .admin-support .admin-content .accounts-page .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto auto;
+    width: 100%;
+    gap: 8px;
+  }
+  #app .admin-support .admin-content .accounts-page .toolbar > input { width: 100%; min-width: 0; }
+}

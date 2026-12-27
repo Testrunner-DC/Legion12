@@ -45,6 +45,16 @@ api.workbenchSummary=async()=>{
     {id:'runtime',kind:'runtime',label:'服务运行状态',detail:'3 场进行中',severity:'ok',path:'/admin?runtime=1'})
   return result
 }
+// The cards route now opens on the balance overview before the card table.
+api.balanceOverview=async scope=>{
+  const environment={matches:0,samples:0,firstWins:0,firstSamples:0,distinctPlayers:0,knownPlayerSamples:0,identifiedMasters:0,timedMatches:0}
+  const outcomes={visible:0,eligible:0,selected:0,draws:0,unfinished:0,insufficient:0,invalid:0,excluded:scope.excludeOutcomes,
+    beforeSamples:0,afterSamples:0,beforeWins:0,afterWins:0,interrupted:0,selectedInterrupted:0,
+    reasons:{normal:0,surrender:0,'operation-timeout':0,'total-timeout':0,'disconnect-timeout':0,other:0,unknown:0}}
+  return {generated:new Date().toISOString(),scheduled:!!scope.latest,through:scope.to,snapshot:'offline-empty',minimum:Math.max(30,scope.minimumSample),
+    total:0,alertCount:0,handCount:0,carriedCount:0,masters:[],matchups:[],cards:[],environment,outcomes,
+    versionScope:{appliedEffectVersion:'sample-v1',environment:{matches:0,samples:0,versions:1},groups:[]}}
+}
 api.globalAnalytics=async()=>{
   traces.push('analytics')
   const result=await original.globalAnalytics()

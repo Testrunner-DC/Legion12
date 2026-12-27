@@ -1,0 +1,226 @@
+#app .admin-page {
+  background: linear-gradient(137deg,#09203188,#0b2131cc 45%,#06111efa),var(--l12-vault-sky) 73% top/cover fixed,#081826;
+  background-attachment: fixed;
+  min-height: 100dvh;
+  color: var(--l12-vault-text);
+  padding-top: 12px;
+}
+#app .admin-page > header { border-color: #d4b97b77; padding-bottom: 9px; }
+#app .admin-page > header h1 {
+  font-size: 21px;
+  letter-spacing: .05em;
+  color: #faeac1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#app .admin-page > header h1:before {
+  content: '';
+  width: 36px;
+  height: 36px;
+  background: var(--l12-vault-dial) center/contain no-repeat;
+}
+#app .admin-page > header h1:after {
+  content: 'ADMINISTRATION';
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: .18em;
+  color: #9acccc;
+  margin-left: 7px;
+}
+#app .admin-page > header a { display: flex; align-items: center; min-height: 40px; color: #f1d59e; }
+#app .admin-sidebar,
+#app .admin-page .admin-mobile-navigation {
+  background: var(--l12-vault-panel);
+  border: 1px solid #b9a77552;
+  border-top: 2px solid #ccad73;
+}
+#app .admin-page .task-search { background: #10263a; padding: 8px; }
+#app .admin-sidebar nav > button,
+#app .admin-sidebar nav a {
+  border-block-end: 1px solid #70909d22;
+  color: #dce8ee;
+}
+#app .admin-sidebar nav > button[aria-expanded=true],
+#app .admin-sidebar nav > button.active {
+  color: var(--l12-vault-gold);
+}
+#app .admin-sidebar nav a[aria-current=page] {
+  background: linear-gradient(90deg,#205163,#1d3a49);
+  color: #a3f1e9;
+  box-shadow: inset 3px 0 #8cd8d1;
+}
+#app .admin-sidebar nav :is(a,button):hover { background-color: #315266; }
+
+/* Only the workbench and user support pages opt into content styles. */
+#app .admin-page .denied,
+#app .admin-support :is(.workbench .block,.account-detail .panel,.admin-content > .panel,.username-request-admin) {
+  background: var(--l12-vault-panel);
+  border: 1px solid #9da69151;
+  border-top-color: #c5ae79bb;
+  border-radius: 0;
+  box-shadow: 0 10px 29px #040d1729;
+}
+#app .admin-support :is(h2,h3) { color: #ffefd0; letter-spacing: .02em; }
+#app .admin-support h2 { font-size: 21px; }
+#app .admin-support .workbench h3:before,
+#app .admin-support .account-detail h3:before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: var(--l12-vault-chamfer);
+  margin-right: 10px;
+  vertical-align: 2px;
+}
+#app .admin-support .workbench .queues a {
+  border: 1px solid #7ebdbb66;
+  background: linear-gradient(119deg,#224955e8,#142f43ee);
+  border-radius: 0;
+  color: #eff8fc;
+  border-left: 2px solid #7ac8c2;
+}
+#app .admin-support .workbench .queues a[data-state=attention] {
+  border-left-color: #e6c782;
+  background: linear-gradient(119deg,#4a4034a6,#1c3040);
+}
+#app .admin-support .workbench .queues strong { color: #ffe4b2; }
+#app .admin-support .workbench .queues a span:last-child,
+#app .admin-support .workbench .activity-list a:not([data-state=unavailable]) > strong {
+  color: #96e2df;
+}
+#app .admin-support .workbench :is(.queues,.activity-list) a:is([data-state=critical],[data-state=warning]) > strong {
+  color: #ffad94;
+}
+#app .admin-support .workbench .queues a:is([data-state=critical],[data-state=warning]) { border-left-color: #ffad94; }
+#app .admin-support .workbench .signal[data-state=attention] { background: #72483222; }
+#app .admin-support :is(.workbench time,.paging small,.bug-row time,.account-detail dt,.admin-content code,.bug-row small) {
+  color: #afc8d5;
+}
+#app .admin-support :is(.block,.panel,.admin-list,.account-detail) :is(input:not([type=checkbox],[type=radio]),select,textarea),
+#app .admin-page .task-search input {
+  background: #091c2c;
+  color: #eef2ed;
+  border: 1px solid #7797ac87;
+  border-radius: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  max-width: 100%;
+  color-scheme: dark;
+}
+#app .admin-page .task-search input::placeholder,
+#app .admin-support input::placeholder { color: #a8bac7; }
+#app .admin-support .admin-content button:not(:where(.rename-row,.danger,.reject,.approve,.close-trigger,.director-action)) {
+  border-radius: 0;
+  border: 1px solid #7ca0b377;
+  color: #e2eef3;
+  background: var(--l12-vault-control);
+  min-height: 40px;
+  box-sizing: border-box;
+}
+#app .admin-support .admin-content :is(button[aria-current=page],button[aria-pressed=true],.filter-bar button[aria-pressed=true]),
+#app .admin-support .admin-content .account-detail nav button[aria-current=page] {
+  background: linear-gradient(120deg,#224751,#1d3543);
+  color: #91ebe4;
+  border-color: #8adbd59c;
+  box-shadow: inset 0 -2px #83d5ce;
+}
+#app .admin-support .admin-content :is(.accounts-page .toolbar,.bugs-page .filters,.workbench .actions,.account-detail > header,.username-request-admin > header .controls) > button:last-child {
+  background: var(--l12-vault-chamfer);
+  color: #322411;
+  box-shadow: var(--l12-vault-in);
+  border: 1px solid #c3a56b;
+  font-weight: 700;
+  min-width: 78px;
+}
+#app .admin-support .admin-content button:disabled { opacity: .52; }
+#app .admin-support .admin-content :is(.bug-head,.headings) {
+  color: #f6dca6;
+  background: #142c3d;
+  border-block: 1px solid #bba16f63;
+}
+#app .admin-support :is(.bug-head,.headings,.account-row,.bug-row,.rename-row) {
+  padding-inline: 10px;
+  box-sizing: border-box;
+}
+#app .admin-support :is(.account-row,.bug-row,.rename-row) { border-bottom-color: #92b2be40; color: #dcebf1; }
+#app .admin-support :is(.account-row,.bug-row,.rename-row):nth-child(odd) { background-color: #6aa0ae0a; }
+#app .admin-support :is(.account-row,.bug-row,.rename-row):hover { background-color: #234358; }
+#app .admin-support :is(.account-row,.bug-row,.rename-row) :is(b,bdi) { color: #fff2d8; font-weight: 650; }
+#app .admin-support .account-row code { font-size: 12px; }
+#app .admin-support .admin-content :is(.account-row,.bug-row) > button:last-child {
+  border-color: #85cccc61;
+  color: #a2e8e6;
+  background: #1c4351ab;
+}
+#app .admin-support .rename-row .open { color: var(--l12-vault-teal); }
+#app .admin-support .rename-row [data-status=pending] { color: #f4d092; }
+#app .admin-support .bug-row [data-priority=high] { color: #ffbd94; font-weight: 700; }
+#app .admin-support .bug-row [data-priority=critical] { color: #ff9f99; font-weight: 750; }
+
+/* Drawers stay in the page. Risk confirmation uses a separate portal. */
+#app .admin-support dialog {
+  background: var(--l12-vault-panel);
+  border-left-color: #d6bb85;
+  scroll-padding-top: 86px;
+}
+#app .admin-support dialog::backdrop { background: #000c1ac9; }
+#app .admin-support dialog > section > header {
+  color: var(--l12-vault-gold);
+  background: #122a3b;
+  border-color: #c7ae7966;
+}
+#app .admin-support dialog > section { background: #10263abf; }
+#app .admin-support dialog .description {
+  background: #0a1d2c;
+  border-left: 2px solid #7cc8c6;
+  color: #dce8ee;
+  padding: 10px;
+}
+#app .admin-support dialog .comparison { background: #0f2639; }
+#app .admin-support dialog :is(button.danger,button.reject) {
+  border-color: #eb999388;
+  color: #ffc0b8;
+  background: #402734;
+}
+#app .admin-support .admin-content dialog :is(select,input:not([type=checkbox],[type=radio]),textarea),
+#app .admin-support .admin-content :is(.toolbar,.filters,.controls) :is(input,select) {
+  background: #091c2c;
+  color: #eef2ed;
+  border-color: #7493a7aa;
+}
+#app .admin-support .admin-content dialog :is(input,textarea)::placeholder { color: #a9c0cf; }
+#app .admin-support .admin-content dialog :is(.summary small,.editor label span) {
+  color: #b8cdd7;
+  font-size: 13px;
+}
+#app .admin-support .admin-content .bug-detail .summary { display: block; }
+#app .admin-support .admin-content dialog .summary > :is(h3,p,small) { display: block; margin: 7px 0; }
+#app .admin-support .admin-content dialog .closure-state {
+  color: #c6d4df;
+  border: 1px solid #839bad88;
+  padding: 3px 8px;
+  background: #1b3246;
+}
+#app .admin-support .admin-content dialog .closure-state[data-closed=true] {
+  color: #a6efd1;
+  border-color: #70cba0a6;
+  background: #183f39;
+}
+#app .admin-support .admin-content dialog .summary > button { width: 100%; }
+#app .admin-support .admin-content dialog .review .controls button { flex: 1; min-height: 44px; }
+#app .admin-support .admin-content dialog button.approve {
+  background: #174748;
+  color: #b5f5e4;
+  border-color: #7cc4b4;
+}
+#app .admin-support .admin-content dialog button.close-trigger { border-color: #c3ab78; color: #ffe1b3; }
+#app .admin-support .admin-content .bug-row b { overflow-wrap: anywhere; }
+#app .admin-support .admin-content .bug-row > :first-child { min-width: 0; }
+#app .admin-support .admin-content .accounts-page .filter-form button.apply {
+  background: var(--l12-vault-chamfer);
+  color: #352410;
+  border-color: #efd09a;
+  box-shadow: var(--l12-vault-in);
+}
