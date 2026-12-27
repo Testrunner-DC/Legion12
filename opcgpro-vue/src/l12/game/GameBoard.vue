@@ -70,6 +70,7 @@ import type { SingleCardPickerItem } from '../SingleCardPicker.vue'
 const SingleCardPicker = defineAsyncComponent(() => import('../SingleCardPicker.vue'))
 import CardImage from '../CardImage.vue'
 import CardDetailContent from '../CardDetailContent.vue'
+import InspectorArtDialog from './InspectorArtDialog.vue'
 import type { DeckCard } from '../decks'
 import { getFactionPresentation } from '../factionPresentation'
 import { alternateArtApi, type AlternateArt } from '../platform'
@@ -1283,6 +1284,21 @@ watch(modalInspectorVisible, visible => {
   if (visible) updateInspectorFloatRect()
 }, { flush: 'sync' })
 const sessionDisasters = computed(() => props.game.sessionDisasters ?? [])
+
+const wideInspector = computed(() => fullTable.value && !mobileLandscapeViewport.value && !!inspectorFace.value)
+const inspectorPanel = ref<HTMLElement | null>(null)
+const canZoomArt = computed(() => wideInspector.value && !autoInspectorFaceSuppressed.value
+  && !modalInspectorVisible.value && !boardInteractionSuspended.value)
+const artZoomed = ref(false)
+// Keep the reader's place across updates of the same card. Never keep a second
+// copy of the inspected face after a card, seat or visibility change.
+watch([() => props.game.matchId, () => props.game.you, () => inspectorFace.value?.instanceId,
+  () => inspectorFace.value?.cardId, wideInspector], () => {
+  artZoomed.value = false
+  if (wideInspector.value && inspectorPanel.value) inspectorPanel.value.scrollTop = 0
+})
+watch(canZoomArt, allowed => { if (!allowed) artZoomed.value = false })
+
 const osirisVictoryCard = computed(() => me.value.graveyard?.find(card => card.cardId === 'S01-02M2') ?? null)
 const osirisVictoryAbility = computed(() => me.value.master.abilities?.find(entry => entry.id === 'isisVictory')
   ?? osirisVictoryCard.value?.abilities?.find(entry => entry.id === 'isisVictory'))
@@ -2625,9 +2641,14 @@ function statusTexts(card: Card) {
               <Teleport :to="landscapeTeleportTarget()" :disabled="!modalInspectorVisible">
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
-                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFace && isHorizontalCardType(inspectorFace.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
+                    <section ref="inspectorPanel" class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'wide-inspector': wideInspector, 'horizontal-inspector': inspectorFace && isHorizontalCardType(inspectorFace.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
                       <template v-if="inspectorFace && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
+                        <button v-if="canZoomArt" type="button" class="inspector-zoom" title="查看大图"
+                          :aria-label="'查看大图 · ' + focusDetailCard.nameZh" aria-haspopup="dialog" @click.stop="artZoomed = true">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>
+                        </button>
+                        <InspectorArtDialog v-if="artZoomed && canZoomArt" :card="focusDetailCard" @close="artZoomed = false" />
                         <section v-if="statusTexts(inspectorFace).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFace)" :key="text">{{ text }}</li></ul></section>
                       </template>
                       <div v-else class="empty-inspector">悬停或选择卡牌<br/>查看卡牌详情</div>
