@@ -258,6 +258,20 @@ try{
       if(result.extra>1||result.alerts.length)console.log('review',route,width,result)
       if(route==='/admin'&&width===320)await shot('workbench-mobile')
     }
+    if (route === '/admin/content/alternate-arts') {
+      const refresh = page.locator('.alternate-admin > header > button')
+      for (const width of [850, 851, 915, 1001, 1024]) {
+        await page.setViewportSize({ width, height: 720 })
+        const layout = await refresh.evaluate(button => {
+          const range = document.createRange()
+          range.selectNodeContents(button)
+          const rows = new Set([...range.getClientRects()].map(box => Math.round(box.top)))
+          return { lines: rows.size, height: button.offsetHeight, clipped: button.scrollWidth > button.clientWidth }
+        })
+        assert.equal(layout.lines, 1, 'Gallery refresh wraps at ' + width)
+        assert.ok(!layout.clipped && layout.height >= 40 && layout.height <= 52, 'Gallery refresh size at ' + width)
+      }
+    }
   }
   assert.equal(await storage(),initial)
   await go('/admin')

@@ -254,5 +254,11 @@
   white-space: nowrap;
   min-height: 44px;
 }
+#app .admin-tools .admin-content .alternate-admin > header > button {
+  flex: none;
+  align-self: flex-start;
+  white-space: nowrap;
+  min-height: 44px;
+}
 #app .admin-tools .grant-filters > button { min-height: 44px; min-width: 72px; }
 #app .admin-tools .admin-content .governance-panel .filters { --admin-action-height: 44px; }

@@ -2,6 +2,7 @@
 
 ## UI-65–70｜编辑区越界、回退操作与选中状态
 
+- 补查操作高度，发现 850 至 1024 宽画廊刷新跟随说明拉高、1001 和 1440 宽卡效发布操作换行。前者禁止拉伸，后者按容器为变更原因和四项命令分行。check-admin-workbench.mjs 追加五档刷新按钮单行及高度断言，整站 78 组操作尺寸复核见 after-heights.json。
 - 站点轮播和权益筛选按窗口分列，未扣除站点及后台侧栏。1301 宽轮播越界 87 像素、851 宽权益筛选越界 163 像素。adminTools.mobile.css 按内容容器重排，复核 20 档宽度的轮播、规则主题和权益记录，见 pre-edge.json、post-edge.json。
 - 卡效流程、筛选、分页受分栏影响，版本抽屉遇到长版本号时生成回退版本按钮被压到六行。adminTools.css 和移动样式按面板可用宽度排列，版本说明独立占行，复核 1000 与 1001 的分栏切换、长记录和按钮点击命中。见 rail.json、initial.json、compiled.json。
 - 站点素材查看和删除共用按钮样式，通用主题又遮盖了部分选中与提示状态。AdminSiteContentPanel.vue 分离查看与两类删除，AdminRuleRulingsPanel.vue 暴露主题按下状态。保留已引用素材禁止删除，常规文案避开状态和告警。AdminPage.vue 限定六个入口，check-admin-workbench.mjs 逐路由校验样式进入和退出。

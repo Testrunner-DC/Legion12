@@ -92,20 +92,25 @@
   }
 }
 
-/* In the narrow split pane keep enough room for each of the four commands. */
-@media (min-width:901px) and (max-width:1379px) {
-  #app .admin-tools .admin-content .effects-page .workbench-actions {
-    grid-template-columns: repeat(2,minmax(0,1fr));
-    align-items: stretch;
-  }
-  #app .admin-tools .admin-content .effects-page .workbench-actions > label { grid-column: 1/-1; min-width: 0; }
+/* Allow for both navigation rails and the card list beside the editor. */
+@media (min-width:901px) {
+  #app .admin-tools .effects-page .effect-maintenance { container: effect-commands / inline-size; }
   #app .admin-tools .admin-content .effects-page .workbench-actions > button {
     min-width: 0;
     min-height: 44px;
     padding-inline: 5px;
-    white-space: normal;
+    font-size: 14px;
     line-height: 1.4;
   }
+}
+@container effect-commands (max-width:715px) {
+  #app .admin-tools .admin-content .effects-page .workbench-actions {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  #app .admin-tools .admin-content .effects-page .workbench-actions > label { grid-column: 1/-1; min-width: 0; }
+}
+@container effect-commands (max-width:236px) {
+  #app .admin-tools .admin-content .effects-page .workbench-actions { grid-template-columns: minmax(0, 1fr); }
 }
 @container effect-list (max-width:330px) {
   #app .admin-tools .admin-content .effects-page .list > footer { gap: 6px; }
