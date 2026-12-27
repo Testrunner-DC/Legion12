@@ -173,7 +173,7 @@
     & .card-cost { top:0 !important; height:9px !important }
     & .short-field-info.effects { font-size:7px; letter-spacing:-.6px }
     & :is(.attached-card-orbs,.short-field-info.effects) { top:9px !important }
-    & .card-power { left:0!important; width:100%!important; height:10px!important; bottom:0!important; font-size:9px!important; letter-spacing:-.3px; padding:0!important; border-block-width:0 }
-    & .card-name { bottom:10px }
+    & .card-power { left:0!important; width:100%!important; height:9px!important; bottom:0!important; font-size:9px!important; letter-spacing:-.3px; padding:0!important; border-block-width:0 }
+    & .card-name { bottom:9px }
   }
 }
