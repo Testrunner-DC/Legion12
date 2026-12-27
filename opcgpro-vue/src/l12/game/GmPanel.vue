@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import '../site/vaultSurfaces.css'
 import { opposingSeat } from "../variantAccess"
 import CardChoiceField from '../CardChoiceField.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'

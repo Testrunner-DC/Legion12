@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import './site/vaultSurfaces.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GameBoard from './game/GameBoard.vue'

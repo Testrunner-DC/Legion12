@@ -53,6 +53,10 @@
 #app .admin-sidebar nav :is(a,button):hover { background-color: #315266; }
 
 /* Only the workbench and user support pages opt into content styles. */
+#app .admin-support .admin-content > :is(.workbench,.account-detail) {
+  background: transparent;
+  box-shadow: none;
+}
 #app .admin-page .denied,
 #app .admin-support :is(.workbench .block,.account-detail .panel,.admin-content > .panel,.username-request-admin) {
   background: var(--l12-vault-panel);

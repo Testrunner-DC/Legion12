@@ -1,4 +1,4 @@
-/* Shared palette for the sandbox, GM, replay entry and retired account links. */
+/* Shared with admin, sandbox, GM, replay and recovery. Load once outside Vue scoped styles. */
 :root {
   --l12-vault-gold: #f2d59e;
   --l12-vault-teal: #91e0dd;

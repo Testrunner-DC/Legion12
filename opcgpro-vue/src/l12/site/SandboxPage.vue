@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import './vaultSurfaces.css'
 import { openingKey } from '../openingChannel'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'

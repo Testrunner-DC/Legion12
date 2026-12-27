@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import './vaultSurfaces.css'
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AdminSampleSwitch from './AdminSampleSwitch.vue'

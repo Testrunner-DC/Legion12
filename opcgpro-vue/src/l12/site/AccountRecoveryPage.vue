@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import './vaultSurfaces.css'
 import { onMounted } from 'vue'
 
 // Old mail links remain safe to open: discard their fragment, never consume a
