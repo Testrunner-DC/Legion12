@@ -75,3 +75,8 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-card-detail-body
 }
 #l12-landscape-teleports .mobile-card-inspector header button {flex:none}
 #l12-landscape-teleports .mobile-card-detail-body .archive-effect {min-width:0;overflow-wrap:anywhere}
+/* The header already has a close button. The repeated portrait trigger
+   would cover the last line of long effects on short screens. */
+html[data-l12-battle-portrait] #l12-landscape-teleports:has(.mobile-card-inspector) .mobile-card-inspector-handle-global.open {
+  visibility:hidden;
+}

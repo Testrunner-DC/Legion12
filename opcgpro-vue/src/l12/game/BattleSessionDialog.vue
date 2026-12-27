@@ -7,6 +7,7 @@ defineProps<{
   accept: string
   cancel: string
   danger?: boolean
+  blocking?: boolean
   disabled?: boolean
   countdown?: { text: string; remainingMs: number }
 }>()
@@ -32,7 +33,8 @@ onBeforeUnmount(() => dialog.value?.close())
         <div v-if="countdown" class="caption">队伍表决</div>
         <div v-else class="symbol" aria-hidden="true">
           <svg viewBox="0 0 48 48">
-            <path v-if="danger" d="M13 40V9m1 3q5-6 13-1t13 0v17q-6 5-13 0t-13 0M7 40h12"/>
+            <g v-if="blocking"><circle cx="24" cy="24" r="17"/><path d="m12 12 24 24"/></g>
+            <path v-else-if="danger" d="M13 40V9m1 3q5-6 13-1t13 0v17q-6 5-13 0t-13 0M7 40h12"/>
             <path v-else d="M24 13V6H9v36h15v-7M17 24h24M31 14l10 10-10 10"/>
           </svg>
         </div>

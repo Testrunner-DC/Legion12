@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BattleWindowActions from './BattleWindowActions.vue'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import BattleDockPortal from './BattleDockPortal.vue'
@@ -648,7 +649,7 @@ onBeforeUnmount(() => {
         <div v-else-if="!relicPresentation.retained.length" class="zone-placeholder"><i>✦</i><span>圣物区</span></div>
       </div>
     </div>
-    <div class="special-lane" :class="{ visible: player.specialZones?.trials?.length }" data-ui-contract="mirrored-extra-zone">
+    <div class="special-lane" :class="{ visible: player.specialZones?.trials?.length, 'dual-trials': player.specialZones?.trials?.length === 2 }" data-ui-contract="mirrored-extra-zone">
         <div v-if="player.specialZones?.trials?.length" class="trial-zone" :class="{ opponent: side === 'opponent' }">
           <button v-for="trial in player.specialZones.trials" :key="trial.instanceId" type="button" class="trial-card"
             :class="{ concealed: trial.hidden, 'own-concealed': trial.hidden && side === 'my', inactive: !trial.hidden && !trial.trialCompleted }"
@@ -841,10 +842,7 @@ onBeforeUnmount(() => {
           </div>
           <span v-if="controllable && !actionsEnabled" class="faction-action-hint">仅在我方主要阶段可以发动</span>
         </div>
-        <footer class="faction-actions">
-          <button class="faction-minimize" aria-label="最小化弹框" title="最小化以查看场面" @click="factionMinimized = true">—</button>
-          <button class="faction-close" aria-label="关闭" @click="factionOpen = false">关闭</button>
-        </footer>
+        <BattleWindowActions kind="faction" @minimize="factionMinimized = true" @close="factionOpen = false" />
       </section>
     </div>
   </Teleport>
@@ -862,9 +860,8 @@ onBeforeUnmount(() => {
         :card-id="liveSource.cardId" :instance-id="liveSource.instanceId" :name="liveSource.name" :image-url="liveSource.imageUrl"
         :effect-text="liveSource.effectText" :entries="manualEntries" :blocked-reason="actionsEnabled ? undefined : '当前无法发动'"
         @activate="confirmActive" @minimize="abilityCardMinimized = true" @close="abilityCardOpen = null" />
-      <section v-else class="faction-effect-dialog" role="dialog" aria-modal="true">
-        <button class="faction-minimize" aria-label="最小化弹框" @click="abilityCardMinimized = true">—</button>
-        <button class="faction-close" aria-label="关闭" @click="abilityCardOpen = null">×</button>
+      <section v-else class="faction-effect-dialog" :class="{ 'trial-ability-dialog': abilityCardOpen.cardType === 'trial' }" role="dialog" aria-modal="true">
+        <BattleWindowActions kind="faction" @minimize="abilityCardMinimized = true" @close="abilityCardOpen = null" />
         <CardImage :card-id="abilityCardOpen.cardId" :legacy-url="abilityCardOpen.imageUrl" :alt="abilityCardOpen.name" intent="detail" eager role="button" tabindex="0" aria-label="选择卡牌" @mouseenter="emit('focus', abilityCardOpen)" @click="focusPopupCard(abilityCardOpen)" />
         <div class="faction-effect-content">
           <small>卡牌效果</small><h2>{{ abilityCardOpen.name }}</h2>
@@ -1039,10 +1036,17 @@ onBeforeUnmount(() => {
 }
 .relic-zone > :deep(.card-tile.tapped) {--relic-face-height:min(100cqw,140cqh)}
 .special-lane{left:6px;width:152px;height:286px}.special-lane.visible{align-content:start}.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}
-/* Leave the hand hit layer intact, including the narrower timed lane. */
-.special-lane.visible:has(.trial-card + .trial-card){width:176px}
-.trial-zone:has(.trial-card + .trial-card) .trial-card { width:84px }
-.trial-zone:has(.trial-card + .trial-card) .trial-progress {
+/* Both public faces fit the clear strip left of the hand, even on a full fan.
+   Only the actual buttons receive input, including on the progress medallion. */
+.special-lane.visible.dual-trials{left:-18px;width:198px}
+.dual-trials .trial-zone{gap:6px;pointer-events:none}
+.dual-trials .trial-zone .trial-card { width:96px;flex:none;pointer-events:auto }
+.trial-zone .trial-card > * { pointer-events:none }
+.trial-zone .trial-card:enabled:is(:focus-visible,:hover) {
+  border-color:#ffe3ae;outline:2px solid #e8c38a;outline-offset:0;
+}
+.trial-zone .trial-card.inactive:enabled:is(:focus-visible,:hover) .l12-card-image { filter:brightness(.88) }
+.dual-trials .trial-zone .trial-progress {
   inset:auto 2px 2px auto;transform:none;width:28px;min-width:28px;height:28px;min-height:28px;
   padding:0;font-size:18px;box-shadow:none;
 }
@@ -1148,11 +1152,8 @@ onBeforeUnmount(() => {
 .faction-effect-dialog{position:relative;width:min(650px,calc(100vw - 32px));display:grid;grid-template-columns:220px 1fr;gap:24px;padding:22px 22px 64px;border:1px solid rgba(238,238,228,.7);background:linear-gradient(145deg,#171c1d,#07090a);box-shadow:0 24px 70px #000}
 .faction-effect-dialog>.l12-card-image{width:220px;height:308px;background:#050708}
 .faction-attack-warning{margin-top:10px;color:#ffda85;font-size:var(--l12-board-copy,13px);line-height:1.5}
-.faction-effect-dialog small{color:var(--cyan);font-size:var(--l12-board-copy,13px);letter-spacing:.14em}.faction-effect-dialog h2{margin:8px 0 14px;color:#f0ede4;font-size:max(25px,var(--l12-board-copy,13px))}.faction-effect-dialog p{color:#d4d5cf;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.85;white-space:pre-wrap}/* Bottom-right controls are absolutely placed inside the dialog: the mobile contract
-   pins this dialog's grid columns and its direct image child, so a flex restructure
-   would break it.  Padding-bottom reserves the row they occupy. */
-.faction-actions{position:absolute;right:14px;bottom:10px;display:flex;justify-content:flex-end;align-items:center;gap:8px}
-:global(html[data-l12-mobile="true"][data-l12-viewport]) .faction-effect-dialog{padding-bottom:56px!important}.faction-close,.faction-minimize{width:44px;min-width:44px;height:44px;min-height:44px;border:1px solid #777;background:#111;color:#eee;font-size:max(20px,var(--l12-board-copy,13px))}.faction-close{width:auto;min-width:84px;padding:0 12px;white-space:nowrap;font-size:max(15px,var(--l12-board-copy,13px))}.faction-effect-actions{display:grid;gap:8px;margin-top:20px}.faction-effect-actions button{padding:11px;border:1px solid var(--cyan);background:rgba(40,133,140,.2);color:#fff;font-weight:900;text-align:left}.faction-effect-actions button:disabled{cursor:not-allowed;border-color:#4a504e;background:#202423;color:#737a77;filter:saturate(.25)}.faction-action-hint{display:block;margin-top:18px;color:#777f7c;font-size:var(--l12-board-copy,13px)}
+.faction-effect-dialog small{color:var(--cyan);font-size:var(--l12-board-copy,13px);letter-spacing:.14em}.faction-effect-dialog h2{margin:8px 0 14px;color:#f0ede4;font-size:max(25px,var(--l12-board-copy,13px))}.faction-effect-dialog p{color:#d4d5cf;font-size:var(--l12-board-copy,13px);font-weight:800;line-height:1.85;white-space:pre-wrap}
+.faction-effect-actions{display:grid;gap:8px;margin-top:20px}.faction-effect-actions button{padding:11px;border:1px solid var(--cyan);background:rgba(40,133,140,.2);color:#fff;font-weight:900;text-align:left}.faction-effect-actions button:disabled{cursor:not-allowed;border-color:#4a504e;background:#202423;color:#737a77;filter:saturate(.25)}.faction-action-hint{display:block;margin-top:18px;color:#777f7c;font-size:var(--l12-board-copy,13px)}
 /* Override the portal host hit area only on folded shells. The restore button remains clickable. */
 #l12-landscape-teleports > .faction-effect-overlay.minimized{pointer-events:none}
 .faction-effect-overlay.minimized{z-index:2000;inset:auto 16px 66px auto;display:block;background:transparent;backdrop-filter:none;pointer-events:none}.faction-minimized-bar{display:block;pointer-events:auto}.faction-minimized-bar button{padding:6px 10px;border:1px solid var(--cyan);background:#174e54;color:#fff;box-shadow:0 12px 35px #000}

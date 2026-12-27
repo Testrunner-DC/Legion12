@@ -53,6 +53,9 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
 }
 html:not([data-l12-battle-portrait]):has(#app .board-viewport.mobile-landscape-board[data-table]) #l12-landscape-teleports {
   & .mobile-card-inspector-handle-global {top:auto!important;bottom:42px!important;height:32px!important;width:clamp(72px,10.1vw,136px)!important;font-size:11px!important}
+  &:has(.collection-overlay:not(.minimized) :is(.order-stage,.library-stage)) .mobile-card-inspector-handle-global:not(.open) {
+    top:5px!important;bottom:auto!important
+  }
   & .mobile-battle-dock {background:linear-gradient(180deg,rgb(var(--edge)/.2),rgb(var(--edge)/.06) 42%,rgb(var(--edge)/.16)),url('../../assets/l12/scenes/vault.svg') right center/cover!important}
   & .mobile-roster>div {padding:4px}
   & .mobile-record-trigger {background:#15283bcc}

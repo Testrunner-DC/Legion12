@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getResponsePreference, l12State, setResponsePreference, type ResponseMode } from '../net'
 import { friendApi } from '../platform'
 import { reportOpponent, requestMatchDraw, resolveMatchDraw } from '../matchGovernance'
+import BattleSessionDialog from './BattleSessionDialog.vue'
 import SocialPopover from '../site/SocialPopover.vue'
 import { chatResource } from '../chatResource'
 import { landscapeTeleportTarget } from '../mobileViewport'
@@ -120,10 +121,18 @@ onBeforeUnmount(() => {
   if (acknowledgementTimer) window.clearTimeout(acknowledgementTimer)
 })
 
+const pendingBlock = ref<{ id: string; name: string } | null>(null)
+watch([showTools, () => governance.value?.opponentAccountId, () => l12State.game?.matchId, () => l12State.spectating],
+  () => { pendingBlock.value = null })
+
+function requestBlock() {
+  const id = governance.value?.opponentAccountId
+  if (id && !busy.value) pendingBlock.value = { id, name: governance.value?.opponentName || '对方' }
+}
 async function blockOpponent() {
-  const accountId = governance.value?.opponentAccountId
-  const name = governance.value?.opponentName || '对方'
-  if (!accountId || !window.confirm(`屏蔽「${name}」后将不再接受其消息或好友申请；不会影响当前对局或匹配。确定继续吗？`)) return
+  const accountId = pendingBlock.value?.id
+  pendingBlock.value = null
+  if (!accountId || accountId !== governance.value?.opponentAccountId || busy.value || l12State.spectating) return
   busy.value = true
   notice.value = ''
   try { notice.value = (await friendApi.block(accountId)).message }
@@ -202,6 +211,9 @@ function saveResponseSettings() {
   <Teleport :to="landscapeTeleportTarget()">
     <SocialPopover v-if="showFriends" :anchor="friendsAnchor" :position-anchor="settingsAnchor" :teleport-target="landscapeTeleportTarget()" layer="battle" :initial-tab="!l12State.spectating && governance?.opponentAccountId && l12State.game?.phase !== 'GameOver' ? 'opponent' : 'friends'" :opponent-id="!l12State.spectating ? governance?.opponentAccountId : undefined" :opponent-name="governance?.opponentName" :match-id="l12State.game?.matchId" :opponent-read-only="l12State.game?.phase === 'GameOver' || l12State.leavingRoom" :spectators="l12State.game?.spectators || []" :table-channel="!!l12State.game?.matchId && (!l12State.spectating || l12State.refereeControlsEnabled)" @close="showFriends = false"/>
 
+    <BattleSessionDialog v-if="pendingBlock" danger blocking title="屏蔽对方？"
+      :detail="'屏蔽「' + pendingBlock.name + '」后将不再接受其消息或好友申请，不会影响当前对局或匹配。'"
+      accept="确认屏蔽" cancel="取消" @accept="blockOpponent" @cancel="pendingBlock = null" />
     <div v-if="showTools && !l12State.spectating" class="battle-modal-mask" @click.self="showTools = false">
       <section class="battle-dialog tools-dialog" role="dialog" aria-modal="true" aria-labelledby="battle-tools-title">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
@@ -212,7 +224,7 @@ function saveResponseSettings() {
         <div v-if="toolView === 'menu'" class="tool-menu" data-ui-contract="equal-option-group">
           <button type="button" :disabled="busy" @click="openResponseSettings">响应设置<span>默认 / 仅有效响应 / 5秒关闭无效响应</span></button>
           <button type="button" :disabled="!governance?.canRequestDraw || busy" @click="toolView = 'draw'; notice = ''">申请平局<span>{{ governance?.drawUnavailableReason || '本局双方合计仅可申请一次' }}</span></button>
-          <button type="button" :disabled="!governance?.opponentAccountId || busy" @click="blockOpponent">屏蔽对方<span>拒收消息与好友申请，不影响本局或匹配</span></button>
+          <button type="button" :disabled="!governance?.opponentAccountId || busy" @click="requestBlock">屏蔽对方<span>拒收消息与好友申请，不影响本局或匹配</span></button>
           <button type="button" :disabled="!governance?.canReportOpponent || busy" @click="toolView = 'report'; notice = ''">举报对方<span>{{ governance?.reportUnavailableReason || '提交对方违规行为' }}</span></button>
           <button v-if="drawRequest?.viewerCanRespond" type="button" class="attention" @click="responseOpen = true">处理平局申请<span>{{ drawRequest.requesterName }} 正在等待答复</span></button>
           <p v-else-if="drawRequest?.status === 'pending'">平局申请等待 {{ drawRequest.responderName }} 处理。</p>

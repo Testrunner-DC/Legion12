@@ -1,0 +1,54 @@
+/* Navigation and utility panels — paint only. */
+#app .site-shell .site-sidebar, #app .site-shell .site-mobile-head{
+  background:linear-gradient(142deg,#112536f5,#0a1726ed 65%,#101f2ef5),url('../../assets/l12/scenes/vault.svg') 46% 15%/740px auto no-repeat,#18324b;border-color:#acb89d4f}
+#app .site-shell .site-mobile-head button{background:#102738;color:#f3dbab;border-color:#ad9d755f}
+#app .site-shell .site-nav a{color:#b0c3d1}
+#app .site-shell .site-nav a:is(:hover,.router-link-active){background:linear-gradient(90deg,#28666d94,#18405636);color:#fae2ad}
+#app .site-shell .site-nav a.router-link-active:before{background:#95ded7;box-shadow:0 0 10px #69cdc6aa}
+#app .site-shell .site-utilities{border-color:#d4b67847}
+#app .site-utilities button:not(.connection){color:#b4cbd6}
+#app .site-utilities button:not(.connection):hover{color:#ffe3ad}
+
+/* The site and battle share dialog contents. Restrict settings to their site host. */
+#app .site-modal-mask :is(.l12-settings-modal,.update-modal),body .bug-feedback-mask .bug-feedback-dialog,body .social-popover:not(.battle-social-popover)[data-l12-social-popover]{
+  background:linear-gradient(119deg,#14293aef,#0b1b2aee 76%),url('../../assets/l12/scenes/vault.svg') 60% 0%/940px auto no-repeat,#102538;
+border-color:#96876999;border-top-color:#d4bb85b8;color:#f6f1e5}
+#app .site-modal-mask :is(.l12-settings-modal,.update-modal)>header,body .bug-feedback-mask .bug-feedback-dialog>header{
+  background:linear-gradient(105deg,#152e40,#0c1c2c);border-color:#dfc1874f}
+#app .site-modal-mask :is(.l12-settings-modal,.update-modal)>header small,body .bug-feedback-mask .bug-feedback-dialog>header small{color:#ecd199}
+#app .site-modal-mask :is(.l12-settings-modal,.update-modal)>header h2,body .bug-feedback-mask .bug-feedback-dialog>header h2{color:#fff6e5}
+#app .site-modal-mask .l12-settings-modal .setting-row{border-color:#abbbca30}
+#app .site-modal-mask .l12-settings-modal .setting-row small:not([role]),#app .site-modal-mask .l12-settings-modal .setting-note{color:#b2c6d4}
+#app .site-modal-mask .l12-settings-modal .setting-row :is(select,.card-mode-reset,.toggle:not(.on)){background:#0a1a29;color:#deebf2;border-color:#567586}
+#app .site-modal-mask .l12-settings-modal .setting-row .toggle.on{background:#163c45;border-color:#68b9b4;color:#a2e9df}
+#app .site-modal-mask .l12-settings-modal .setting-row .feedback-entry{background:#352b1f;color:#ffe1a1;border-color:#b29a66}
+#app .site-modal-mask .l12-settings-modal .setting-row :is(button,select):enabled:hover{border-color:#8ad9d6}
+#app .update-modal article{border-color:#debe823f}
+#app .update-modal time{color:#8edcd6}
+#app .update-modal article h3{color:#fff3da}
+#app .update-modal .update-section h4{color:#efd39b;border-color:#d5b579}
+#app .update-modal .update-section li{color:#d1dfe8}
+#app .update-modal .update-section li::marker{color:#90c9ca}
+body .social-popover:not(.battle-social-popover)[data-l12-social-popover]{
+ & header b{color:#fff0d4}
+ & nav button[aria-pressed=false]{background:#102737;border-color:#456476;color:#bcd1de}
+ & nav button[aria-pressed=true]{background:linear-gradient(120deg,#453a25,#332c20);color:#ffe3a7;border-color:#cfaf71}
+ & .online-summary b,& .social-content>a{color:#98e4da}
+ & .online-entry,& .social-friend{background:#091827be;color:#f7f2e7;border-color:#526d7c88}
+ & .online-identity span,& .social-friend small{color:#b2c8d6}
+ & .social-friend:hover{background:#193545}
+ & .online-actions button.quiet:enabled{color:#a5e2db;border-color:#65adaf;background:#153039}
+}
+body .bug-feedback-mask .bug-feedback-dialog{
+ &>p:not(.bug-message),& .bug-context span{color:#b6cad7}
+ &>label{color:#f1e5ce}
+ & textarea{background:#081624;border-color:#567384;color:#e7f0f5}
+ & textarea::placeholder{color:#9eb3c1}
+ & textarea:focus{border-color:#90d6d1}
+ & footer button.submit:enabled{background:linear-gradient(104deg,#d3af6e,#f6dc9f 55%,#caa25e);color:#261e10;border-color:#f5d591}
+}
+
+/* Preserve site navigation on unknown routes. */
+#app .site-content .not-found-page{background:radial-gradient(ellipse at center,#183e4c44,transparent 60%),linear-gradient(120deg,#081522e6,#0b1b2ad9),url('../../assets/l12/scenes/vault.svg') center/cover no-repeat,#193548;color:#f6efdf}
+#app .site-content .not-found-panel p{color:#b4cad7}
+#app .site-content .not-found-panel .ui-button:not(:hover){background:linear-gradient(108deg,#cda668,#f7dea5 53%,#cfa967);color:#251e14;border-color:#ebcf8e}

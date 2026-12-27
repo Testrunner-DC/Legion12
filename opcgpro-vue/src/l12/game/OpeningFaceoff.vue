@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardImage from '../CardImage.vue'
 import type { CardAssetSource } from '../cardAssets'
 import type { OpeningPair, OpeningPlayer } from '../openingChannel'
+import { acquireAuthoritativeCardVisibility } from './authoritativeCardVisibility'
 import { openingDiceLayout } from './openingDiceLayout'
 
 import { masterBackdrop } from '../masterBackdrop'
@@ -114,6 +115,40 @@ watch(() => props.loading, () => {
     }
   }
 }, { flush: 'post' })
+// Keep the real target mounted for measurement. The two flights are staggered,
+// and a route transfer can seek them, so use each animation's own timeline.
+watch([openingStage, masterTargetOffsets, ready, () => props.loading, () => props.skipped,
+  () => props.settled, () => audioPreferences.animation], ([stage, offsets, loaded, loading, skipped, settled, motion], _, cleanup) => {
+  if (!stage || !loaded || loading || skipped || settled || motion === 'off') return
+  const flights = new Map<HTMLElement, { flight: Animation; release: () => void }>()
+  for (const id of Object.keys(offsets)) {
+    const face = stage.querySelector<HTMLElement>(`[data-opening-player="${id}"]`)
+    const target = document.querySelector<HTMLElement>(
+      `[data-tutorial-anchor="master"][data-tutorial-player-index="${id}"] .master-art`)
+    const flight = face?.getAnimations?.().find(a => typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation &&
+      a.animationName.startsWith('opening-master-sequence') && !a.animationName.includes('hold'))
+    const surface = target?.closest<HTMLElement>('[data-l12-authoritative-card-visibility-surface]')
+    if (surface && flight) flights.set(surface, { flight, release: acquireAuthoritativeCardVisibility(surface) })
+  }
+  let frame = 0
+  function handoff() {
+    for (const [target, { flight, release }] of flights) {
+      // The face reaches its destination at 68.2% and fades out by 68.4%.
+      const progress = flight.effect?.getComputedTiming().progress
+      if (!target.isConnected || flight.playState === 'idle' || progress == null || progress >= .683) {
+        release()
+        flights.delete(target)
+      }
+    }
+    if (flights.size) frame = requestAnimationFrame(handoff)
+  }
+  cleanup(() => {
+    cancelAnimationFrame(frame)
+    for (const { release } of flights.values()) release()
+  })
+  handoff()
+}, { flush: 'post' })
+
 // Keep the music controller playing its existing track. This short stem
 // contains no BGM and follows only the effects and animation settings.
 let stem: HTMLAudioElement | undefined
@@ -139,7 +174,9 @@ watch(() => [ready.value, props.loading, props.skipped, props.settled, props.rea
   }
   const rate = audioPreferences.animation === 'fast' ? 1 / .55 : 1
   const delayed = props.loading
-  const start = (props.offset || 0) * rate / 1000
+  const directTime = openingStage.value?.querySelector('.opening-landscape')?.getAnimations?.()[0]?.currentTime
+  const elapsed = !delayed && typeof directTime === 'number' ? directTime : 0
+  const start = Math.max(props.offset || 0, elapsed) * rate / 1000
   const sound = stem ?? (stem = new Audio(openingSound))
   sound.volume = audioPreferences.sfxVolume * .21
   sound.playbackRate = rate
@@ -179,7 +216,9 @@ onBeforeUnmount(releaseStem)
 <style scoped>
 .opening-faceoff{position:absolute;inset:0;color:white;pointer-events:none;container-type:size;--time:calc(var(--opening-duration) * var(--l12-animation-scale,1));isolation:isolate}
 .opening-faceoff:not(.ready),.opening-faceoff:has([data-source="placeholder"]){visibility:hidden}
-.opening-faceoff:not(.ready) *{animation-play-state:paused!important}
+/* Only the route bridge can wait. On a direct entry the dice clock already
+   runs, so late art joins the current frame instead of restarting a flight. */
+.opening-faceoff.loading:not(.ready) *{animation-play-state:paused!important}
 .opening-landscape,.opening-landscape i,.opening-landscape:after{position:absolute;inset:-24px;pointer-events:none}
 .opening-landscape{background:#132635;overflow:hidden;animation:opening-sky var(--time) linear both}
 .opening-landscape i{background:var(--art) center 38% / cover;animation:opening-cloud var(--time) ease-out both}

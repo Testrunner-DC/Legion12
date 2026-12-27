@@ -1,0 +1,180 @@
+/* Teleported windows share paint only. Keep board hit boxes, faction colours,
+   card artwork, warnings and disabled actions under their owners' control. */
+:root {
+  --battle-line: #b69d70;
+  --battle-ink: #f0ece0;
+  --battle-gold: #f3d79b;
+  --battle-panel: linear-gradient(115deg, #183547f2, #0b1929f7), url('../../assets/l12/scenes/vault.svg') center/cover, #102536;
+  --battle-control: linear-gradient(115deg, #1f3949, #122534);
+  --battle-primary: linear-gradient(105deg, #cba063, #f9e2a9 52%, #c89b5c);
+}
+html body :is(
+  .master-overlay .master-dialog, .faction-effect-overlay .faction-effect-dialog,
+  .graveyard-overlay .graveyard-window, .l12-prompt-overlay .prompt-panel,
+  .counter-dock, .no-target, .battle-dialog.tools-dialog, .battle-dialog.response-dialog,
+  .battle-settings-mask .l12-settings-modal, .battle-social-popover,
+  .mobile-card-inspector.mobile-safe-overlay, .mobile-record-overlay.mobile-safe-overlay,
+  .mobile-trial-ability-dialog, .hand-shade .hand-drawer, .morale-decision-panel,
+  .grand-panel.battle-stack-bar, .combat-resolution-panel, .gm-panel,
+  .variant-bar .layer, .variant-bar .comm-layer, .team-actions .signal-panel,
+  .spectator-matchmaking-dialog, .variant-width-note
+) {
+  background: var(--battle-panel);
+  border-color: var(--battle-line);
+  color: var(--battle-ink);
+  box-shadow: inset 0 0 0 3px #0a172572, inset 0 0 0 4px #c9b07a38, 0 12px 36px #02081180;
+}
+body:has(.game-page) :is(.single-card-picker, .catalog-detail-dialog, .bug-feedback-dialog, .friend-request-dialog, .integrity-notice) {
+  background: var(--battle-panel);
+  border-color: var(--battle-line);
+}
+html body :is(.master-content, .faction-effect-content, .graveyard-window, .battle-dialog, .prompt-panel,
+    .mobile-card-inspector, .mobile-record-overlay, .morale-decision-panel, .gm-panel) :is(h2, h3) {
+  color: var(--battle-gold);
+}
+html body :is(.graveyard-columns article, .master-related-card, .prompt-choice-detail, .prompt-actor,
+    .battle-social-popover .chat-panel, .mobile-record-overlay .battle-event-log, .referee-controls form) {
+  background: #06182973;
+  border-color: #ab9b795e;
+}
+html body :is(.prompt-choices > button:not(.selected, .decline-action, .primary, [aria-pressed=true]),
+    .master-minimized button, .faction-minimized-bar button, .graveyard-minimized button,
+    .tools-dialog .tool-menu button:not(.attention), .battle-dialog .tools-actions button, .battle-dialog footer button:not(.primary),
+    .faction-effect-actions button, .mobile-record-actions button, .mobile-trial-ability-actions button,
+    .battle-social-popover > nav button:not([aria-pressed=true]),
+    .gm-panel button:not(.primary, .active, .selected, .danger, [aria-pressed=true]),
+    .referee-controls button:not(.danger, .primary, .active), .team-actions .signal-panel button
+  ):enabled {
+  color: var(--battle-ink);
+  border-color: #869994;
+  background: var(--battle-control);
+}
+html body :is(.prompt-choices > button.selected, .prompt-choices > button[aria-pressed=true],
+    .battle-social-popover > nav button[aria-pressed=true], .prompt-card-candidate.selected) {
+  border-color: #8aede6;
+  box-shadow: inset 0 0 0 1px #88e7de, inset 0 0 20px #38979460;
+}
+html body :is(.prompt-action-footer .primary, .counter-confirm, .ability-confirm, .no-target .continue,
+    .grave-confirm, .library-confirm, .morale-decision-panel .actions .primary, .hand-actions .hand-use,
+    .battle-dialog footer .primary, .gm-panel button.primary, .referee-controls .primary):enabled {
+  color: #30200e;
+  background: var(--battle-primary);
+  text-shadow: none;
+  border-color: #f2d7a0;
+  box-shadow: inset 0 0 0 2px #513811b3, inset 0 0 0 3px #ffecb4;
+}
+html body :is(.prompt-action-footer, .counter-dock, .battle-dialog footer, .faction-effect-actions,
+    .tools-actions, .prompt-choices, .gm-panel) > button:enabled:hover {
+  border-color: var(--battle-gold);
+  filter: brightness(1.13);
+}
+html body :is(.prompt-choices, .prompt-action-footer) .decline-action:enabled {
+  background: #312630;
+  border-color: #a87570;
+  color: #f1c9be;
+}
+html body .player-turn-clock:not(.disconnected) strong {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Short descriptions use their natural height. Only the text column scrolls
+   on long cards, keeping the close and minimise buttons in view. */
+html body :is(.master-overlay .master-dialog, .faction-effect-overlay .faction-effect-dialog):not(.active-ability-panel) {
+  box-sizing: border-box;
+  width: min(630px, calc(100vw - 36px));
+  padding: 54px 18px 18px;
+  gap: 16px;
+  align-items: start;
+  grid-template-rows: minmax(0, auto);
+  max-height: calc(var(--l12-viewport-height, 100dvh) - 36px);
+  overflow: auto;
+}
+html body :is(.master-dialog, .faction-effect-dialog) > :is(.master-content, .faction-effect-content) {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+html body .master-overlay .master-content > p { max-height: none; overflow: visible }
+html[data-l12-mobile=true][data-l12-viewport] :is(.master-overlay .master-dialog, .faction-effect-overlay .faction-effect-dialog):not(.active-ability-panel) {
+  container-type: inline-size;
+  height: auto !important;
+  max-height: var(--l12-mobile-dialog-height) !important;
+  align-content: start;
+  padding-bottom: var(--l12-dialog-pad) !important;
+}
+html[data-l12-mobile=true][data-l12-viewport] :is(.master-dialog, .faction-effect-dialog) > :is(.master-content, .faction-effect-content) {
+  height: auto;
+  max-height: calc(var(--l12-mobile-dialog-height) - 54px - var(--l12-dialog-pad));
+}
+html body .graveyard-overlay .graveyard-window.sparse {
+  width: min(450px, 88vw);
+  height: min(330px, 82vh);
+}
+html[data-l12-mobile=true][data-l12-viewport] .graveyard-overlay .graveyard-window.sparse {
+  width: min(460px, var(--l12-mobile-dialog-width)) !important;
+  height: min(342px, var(--l12-mobile-dialog-height)) !important;
+}
+html body .graveyard-window.sparse .graveyard-columns article { justify-content: flex-start }
+html body .graveyard-window.sparse .graveyard-cards:has(> p:only-child) { display: grid; place-items: center }
+
+
+html body .graveyard-window.sparse:has(.graveyard-card-entry:only-child) .graveyard-cards {
+  justify-content: center;
+}
+html:not([data-l12-mobile=true]) .graveyard-overlay .graveyard-window.sparse:has(.graveyard-card-entry:only-child) {
+  width: min(312px, 88vw);
+}
+html body .graveyard-overlay .graveyard-window.sparse:has(.graveyard-cards > p:only-child) {
+  height: min(220px, var(--l12-mobile-dialog-height, 82vh)) !important;
+}
+
+/* The dock and the dialogs have different stacking contexts. Keep the detail
+   trigger out of the social panel and away from the bottom action row. */
+html[data-l12-mobile=true] #l12-landscape-teleports:has(:is(.battle-social-popover, .battle-modal-mask, .battle-settings-mask)) .mobile-card-inspector-handle-global {
+  visibility: hidden !important;
+}
+html[data-l12-mobile=true][data-l12-viewport] #l12-landscape-teleports:has(.collection-overlay:not(.minimized) :is(.library-stage, .order-stage)) .mobile-card-inspector-handle-global:not(.open) {
+  inset: 5px auto auto 5px !important;
+}
+html[data-l12-mobile=true] .battle-modal-mask .tools-dialog:has(.tool-menu) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+html[data-l12-mobile=true] .tools-dialog .tool-menu {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-l12-mobile=true] .tools-dialog .tools-actions { flex: none }
+html[data-l12-mobile=true] .tools-dialog .connection { margin-block: 0 }
+html[data-l12-mobile=true] .tools-dialog .tool-menu > button { height: auto; max-height: none; min-height: 68px }
+html[data-l12-mobile=true] .tools-dialog .tool-menu > button span { display: block }
+html[data-l12-mobile=true] .mobile-trial-ability-dialog { padding-top: 54px }
+html[data-l12-mobile=true] .mobile-trial-ability-content { padding-right: 0 }
+
+html body :is(.faction-effect-dialog.trial-ability-dialog, .mobile-trial-ability-dialog) > .l12-card-image {
+  aspect-ratio: 1752 / 1255;
+  height: auto;
+  object-fit: contain;
+  align-self: start;
+}
+
+/* Docked reading and timing surfaces keep urgent, selected and disconnected
+   states. The turn clock's own accent continues to identify the active side. */
+html body :is(.passive-wait-notice, .defense-decision-explanation .defense-explanation,
+    .inline-prompt-controls .inline-prompt-copy, .setup-decision-clock:not(.mulligan,.disconnected),
+    .player-turn-clock:not(.disconnected), .gm-panel .card-choice-field) {
+  background: linear-gradient(125deg,#122b39eb,#0e1e2df0);
+}
+html body .player-turn-clock:not(.active,.disconnected) { border-color: #758c944f; box-shadow: none }
+html body .ability-banner .ability-title strong,
+html body .passive-wait-notice .passive-wait-title { color: var(--battle-gold) }
+html body .battle-settings-mask .l12-settings-modal .setting-row small:not([role]) { color: #b2c6d4 }
+html body .battle-settings-mask .l12-settings-modal .setting-row .toggle.on {
+  background: #163c45; border-color: #68b9b4; color: #a2e9df;
+}

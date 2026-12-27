@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import BattleWindowActions from './BattleWindowActions.vue'
 import CardImage from '../CardImage.vue'
 import { activeAbilityCopy } from './activeAbilityCopy'
 import { focusDialog } from '../site/bugFeedbackEntry'
@@ -54,12 +55,8 @@ function fragments(text: string) {
         <h2>{{ name }}<small>{{ kind }}</small></h2>
         <span v-if="sharedRule">{{ sharedRule }}</span>
       </div>
-      <div class="ability-tools">
-        <button type="button" :class="kind === '主宰' ? 'master-minimize' : 'faction-minimize'"
-          aria-label="最小化弹框" title="最小化以查看场面" @click="emit('minimize')">−</button>
-        <button type="button" :class="kind === '主宰' ? 'master-close' : 'faction-close'"
-          aria-label="关闭" @click="emit('close')">×</button>
-      </div>
+      <BattleWindowActions class="ability-tools" :kind="kind === '主宰' ? 'master' : 'faction'"
+        @minimize="emit('minimize')" @close="emit('close')" />
     </header>
     <div class="ability-list" data-ui-contract="equal-option-group">
       <div v-for="row in rows" :key="row.id" class="ability-row" :class="{ unavailable: row.disabled }">
@@ -106,8 +103,8 @@ function fragments(text: string) {
   box-sizing:border-box;width:min(calc(804 * var(--unit)),100%)!important;min-width:0;max-width:100%!important;height:auto!important;
   max-height:100%!important;min-height:0;overflow:hidden!important;padding:0!important;gap:0!important;align-items:stretch;position:relative;
   display:flex!important;flex-direction:column;container-type:inline-size!important;
-  background:linear-gradient(146deg,#122326,#0c181b 46%,#0a1316);color:#eff4ee;
-  border:1px solid #5a7776;box-shadow:0 26px 84px #000a,0 4px 10px #0007;
+  background:var(--battle-panel);color:var(--battle-ink);
+  border:1px solid var(--battle-line);box-shadow:0 26px 84px #000a,0 4px 10px #0007;
 }
 .ability-banner {
   position:relative;display:flex;align-items:center;isolation:isolate;overflow:hidden;
@@ -126,11 +123,6 @@ function fragments(text: string) {
   font-size:clamp(13px,2.1cqw,19px);font-weight:500;line-height:1.15;color:#cfdfda}
 .ability-title span,.ability-rule,.ability-reason {display:block;color:#bcd6d1;margin-top:4px;font-size:clamp(13px,2cqw,18px);line-height:1.4}
 .ability-tools {position:absolute;top:1.6cqw;right:2cqw;display:flex;gap:4px}
-.ability-tools button {
-  position:static;width:44px;height:44px;min-width:0;padding:0;border:1px solid transparent;display:grid;place-items:center;
-  color:#e4eeeb;background:transparent;font-weight:400;font-size:26px;line-height:1;cursor:pointer;
-}
-.ability-tools button:hover,.ability-tools button:focus-visible {background:#0c191be0;border-color:#90aba6}
 .ability-list {padding:0 4cqw;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .ability-row {display:grid;grid-template-columns:minmax(0,1fr) clamp(104px,16cqw,144px);align-items:center;gap:4cqw;padding:3.1cqw 0}
 .ability-row+.ability-row {border-top:1px solid #90acaa48}

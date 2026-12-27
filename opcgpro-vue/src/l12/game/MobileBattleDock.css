@@ -530,7 +530,7 @@ html[data-l12-mobile=true] #l12-landscape-teleports .mobile-morale-overlay .mobi
 }
 #l12-landscape-teleports .mobile-battle-dock .counter-dock footer button {min-height:40px}
 #l12-landscape-teleports .mobile-battle-dock .counter-dock .counter-confirm {
-  background:#75d5d4;color:#0a1b20;border-color:#9ce4e3;
+  background:var(--battle-primary);color:#30200e;border-color:var(--battle-gold);
 }
 #l12-landscape-teleports .mobile-battle-dock .counter-dock button[aria-pressed=true] {
   color:#ffdf9c;background:#3e331f;

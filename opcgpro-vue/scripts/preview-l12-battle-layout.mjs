@@ -27,7 +27,7 @@ if(params.has('mobile')){
 l12State.gmEnabled=params.has('gm')
 if(params.has('referee')){l12State.spectating=true;l12State.observerView='referee'}
 const trialCount=Math.max(0,Math.min(2,Number(params.get('trials')||0)))
-const myTrialCount=Math.max(0,Math.min(1,Number(params.get('myTrials')||0)))
+const myTrialCount=Math.max(0,Math.min(2,Number(params.get('myTrials')||0)))
 const showcaseHandCount=Math.max(1,Math.min(40,Number(params.get('hand')||6)))
 for(const player of players){
  player.hand=Array.from({length:showcaseHandCount},(_,index)=>card(legions[index%legions.length],player.playerIndex+'-hand-showcase-'+index))
@@ -322,11 +322,11 @@ if(trialCount){
   trialCompleted:false,
  }))
 }
-if(myTrialCount)players[0].specialZones.trials=[{
- ...card(trialCards[trialCount]||trialCards[0]||trial,'trial-showcase-my'),
- trialProgress:1,
+if(myTrialCount)players[0].specialZones.trials=Array.from({length:myTrialCount},(_,index)=>({
+ ...card(trialCards[trialCount+index]||trialCards[index]||trial,index?'trial-showcase-my-2':'trial-showcase-my'),
+ trialProgress:index ? 0 : 1,
  trialCompleted:false,
-}]
+}))
 if(params.has('fieldIndicators')){
  for(const player of players){
   const unit=player.field.flat().find(Boolean)

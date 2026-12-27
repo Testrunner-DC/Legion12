@@ -5,6 +5,7 @@ import { friendResource, refreshFriendResource } from '../friendResource'
 import { friendApi } from '../platform'
 import { l12State } from '../net'
 import { isFriendOnline, onlineFirstFriends } from '../friendListPresentation'
+import BattleSessionDialog from '../game/BattleSessionDialog.vue'
 import ChatPanel from './ChatPanel.vue'
 const FriendHistoryPanel = defineAsyncComponent(() => import('./FriendHistoryPanel.vue'))
 const historyVisible = ref(false)
@@ -24,7 +25,7 @@ const selected = computed(() => friendResource.accountId === chatResource.state.
 const unread = (id: string) => chatResource.state.threads[JSON.stringify(['friend', id, ''])]?.unread ?? 0
 function close(restore = false) { emit('close'); if (restore && props.anchor?.isConnected) props.anchor.focus() }
 function keydown(event: KeyboardEvent) { if (event.key === 'Escape') { event.stopPropagation(); close(true) } }
-function outside(event: PointerEvent) { if (!panel.value?.contains(event.target as Node) && !props.anchor?.contains(event.target as Node)) close() }
+function outside(event: PointerEvent) { if (!blocking.value && !panel.value?.contains(event.target as Node) && !props.anchor?.contains(event.target as Node)) close() }
 function place() {
   const width = Math.min(370, Math.max(180, innerWidth - 24)), height = Math.min(570, Math.max(160, innerHeight - 24))
   const anchor = (props.positionAnchor ?? props.anchor)?.getBoundingClientRect()
@@ -32,9 +33,20 @@ function place() {
   const bottom = anchor && anchor.top > 180 ? Math.min(innerHeight - 172, innerHeight - anchor.top + 8) : 12
   position.value = { left: `${left}px`, bottom: `${Math.max(12, bottom)}px`, width: `${width}px`, maxHeight: `${Math.min(height, innerHeight - Math.max(12, bottom) - 12)}px` }
 }
+const blocking = ref('')
+watch([() => selected.value?.accountId, tab], () => { blocking.value = '' })
+function requestBlock() {
+  if (props.layer === 'battle') blocking.value = selected.value?.accountId || ''
+  else void blockSelected()
+}
 async function blockSelected() {
-  if (!selected.value || !confirm(`屏蔽「${selected.value.username}」并解除好友关系？`)) return
-  try { await friendApi.block(selected.value.accountId); selectedId.value = ''; await refreshFriendResource() }
+  const friend = selected.value
+  if (!friend) return
+  if (props.layer === 'battle') {
+    if (blocking.value !== friend.accountId) return
+    blocking.value = ''
+  } else if (!confirm(`屏蔽「${friend.username}」并解除好友关系？`)) return
+  try { await friendApi.block(friend.accountId); selectedId.value = ''; await refreshFriendResource() }
   catch { notice.value = '屏蔽失败，请稍后重试。' }
 }
 onMounted(async () => {
@@ -51,11 +63,14 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <Teleport :to="props.teleportTarget || 'body'">
+    <BattleSessionDialog v-if="blocking && selected" danger blocking title="屏蔽好友？"
+      :detail="'屏蔽「' + selected.username + '」并解除好友关系？'" accept="确认屏蔽" cancel="取消"
+      @accept="blockSelected" @cancel="blocking = ''" />
     <section ref="panel" class="social-popover ui-state-scope" :class="{ 'battle-social-popover': props.layer === 'battle' }" data-l12-social-popover :style="position" role="dialog" aria-modal="false" aria-label="好友与聊天">
       <header><b>好友与聊天</b><button type="button" aria-label="关闭好友与聊天" @click="close(true)">×</button></header>
       <nav aria-label="社交功能"><button type="button" :aria-pressed="tab === 'friends'" @click="tab = 'friends'">好友</button><button v-if="$slots.online" type="button" :aria-pressed="tab === 'online'" @click="tab = 'online'">在线</button><button v-if="opponentId && matchId" type="button" :aria-pressed="tab === 'opponent'" @click="tab = 'opponent'">本局对手</button><button v-if="tableChannel && matchId" type="button" :aria-pressed="tab === 'table'" @click="tab = 'table'">本桌</button><button v-if="spectators !== undefined" type="button" :aria-pressed="tab === 'spectators'" @click="tab = 'spectators'">观战 {{ spectators.length }}</button></nav>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <div v-if="tab === 'friends' && selected" class="social-person"><button type="button" @click="selectedId = ''">返回好友</button><b>{{ selected.username }}</b><button type="button" :aria-pressed="historyVisible" @click="historyVisible = !historyVisible">{{ historyVisible ? '返回聊天' : '查看战绩' }}</button><button type="button" @click="blockSelected">屏蔽</button></div>
+      <div v-if="tab === 'friends' && selected" class="social-person"><button type="button" @click="selectedId = ''">返回好友</button><b>{{ selected.username }}</b><button type="button" :aria-pressed="historyVisible" @click="historyVisible = !historyVisible">{{ historyVisible ? '返回聊天' : '查看战绩' }}</button><button type="button" @click="requestBlock">屏蔽</button></div>
       <div v-if="tab === 'online'" class="social-content"><slot name="online"/></div>
       <div v-else-if="tab === 'opponent' && opponentId && matchId" class="social-content"><ChatPanel :key="matchId + opponentId" :peer-account-id="opponentId" :peer-name="opponentName || '本局对手'" scope="opponent" :match-id="matchId" :read-only="opponentReadOnly"/></div>
       <div v-else-if="tab === 'table' && matchId" class="social-content"><ChatPanel :key="'table-' + matchId" peer-account-id="*" peer-name="本桌频道" scope="table" :match-id="matchId" :read-only="opponentReadOnly"/></div>

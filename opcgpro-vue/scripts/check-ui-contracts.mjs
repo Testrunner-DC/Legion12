@@ -700,7 +700,8 @@ const contracts = [
     && playerMat.includes('.side-opponent .special-lane{top:auto;bottom:calc(100% + 11px);align-content:end}')
     && playerMat.includes('.side-my .special-lane{left:6px;top:calc(100% + 11px);bottom:auto;width:152px;align-content:start}')
     && playerMat.includes('.trial-card,.side-my .trial-card{width:135.52px}')
-    && playerMat.includes('.trial-zone{flex-direction:row}') && playerMat.includes('.special-lane.visible:has(.trial-card + .trial-card){width:176px}')
+    && playerMat.includes('.trial-zone{flex-direction:row}') && playerMat.includes('.special-lane.visible.dual-trials{left:-18px;width:198px}')
+    && playerMat.includes('.dual-trials .trial-zone .trial-card { width:96px;flex:none;pointer-events:auto }')
     && playerMat.includes('.trial-zone{position:relative;z-index:6;display:flex;'), '试炼及后续额外区必须移出六格战场，第一张对齐主宰，同侧两张横向并排，且不侵入手牌'],
   [playerMat.includes('.mat-piles .pile,.mat-piles .pile.deck{box-sizing:border-box;width:100px;height:140px;min-height:140px}')
     && playerMat.includes('.relic-zone{box-sizing:border-box;width:132.25px;height:185.15px;aspect-ratio:5/7;display:grid;place-items:center;overflow:hidden;container-type:size}')

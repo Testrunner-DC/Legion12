@@ -49,6 +49,7 @@ import { useL12EventAudio } from './useL12EventAudio'
 import DeckPulseLayer from './DeckPulseLayer.vue'
 import GraveyardOverlay from './GraveyardOverlay.vue'
 import { useBattleCardDisplay } from './battleCardDisplay'
+import BattleWindowActions from './BattleWindowActions.vue'
 import HandArea from './HandArea.vue'
 import MobileHandDrawer from './MobileHandDrawer.vue'
 import { l12AnimationDuration } from '../audioPreferences'
@@ -1266,10 +1267,18 @@ function updateInspectorFloatRect() {
   const rect = viewportRect(inspectorAnchor.value)
   const logicalWidth = inspectorAnchor.value.offsetWidth || rect.width
   const logicalHeight = inspectorAnchor.value.offsetHeight || rect.height
-  const floatScale = logicalWidth > 0 ? rect.width / logicalWidth : 1
+  const anchorScale = logicalWidth > 0 ? rect.width / logicalWidth : 1
+  // Short desktop windows leave a wide, empty strip beside the mulligan.
+  // Use its reserved 17.5vw lane and grow upwards from the same bottom edge.
+  const readingScale = props.game.phase === 'Mulligan' && logicalWidth && logicalHeight
+    ? Math.min(.7, window.innerWidth * .15 / logicalWidth, window.innerHeight * .8 / logicalHeight)
+    : anchorScale
+  const floatScale = Math.max(anchorScale, readingScale)
   inspectorFloatStyle.value = {
-    left: props.game.phase === 'Mulligan' ? '1vw' : `${rect.left}px`,
-    top: `${rect.top}px`,
+    // The board is letterboxed on ultrawide displays. Clamp the projected
+    // rail to the left of the dialog so it cannot intercept its choices.
+    left: `min(${rect.left}px, 1vw)`,
+    top: `${Math.max(0, rect.top - logicalHeight * (floatScale - anchorScale))}px`,
     width: `${logicalWidth}px`,
     height: `${logicalHeight}px`,
     transform: `scale(${floatScale})`,
@@ -2625,7 +2634,7 @@ function statusTexts(card: Card) {
               <Teleport :to="landscapeTeleportTarget()" :disabled="!modalInspectorVisible">
                 <div class="board-rail inspector-style-scope">
                   <div class="inspector-stack" data-ui-contract="selected-card-inspector-stack" :style="modalInspectorVisible ? inspectorFloatStyle : undefined" :class="{ 'card-inspector-floating': modalInspectorVisible }">
-                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFace && isHorizontalCardType(inspectorFace.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
+                    <section class="grand-panel card-inspector archive-detail" data-ui-contract="selected-card-inspector" :key="modalInspectorVisible ? inspectorFace?.instanceId : undefined" :data-inspector-provenance="inspectorProvenance" :class="{ 'horizontal-inspector': inspectorFace && isHorizontalCardType(inspectorFace.cardType), 'card-inspector-auto-face-suppressed': autoInspectorFaceSuppressed }">
                       <template v-if="inspectorFace && focusDetailCard">
                         <CardDetailContent :card="focusDetailCard" :show-catalog-only="false" />
                         <section v-if="statusTexts(inspectorFace).length" class="archive-effect battle-card-status"><b>当前状态</b><ul class="inspector-statuses"><li v-for="text in statusTexts(inspectorFace)" :key="text">{{ text }}</li></ul></section>
@@ -2909,7 +2918,8 @@ function statusTexts(card: Card) {
       </div>
       <Teleport :to="landscapeTeleportTarget()">
         <section v-if="mobileLandscapeViewport && mobileRecordOpen" class="mobile-record-overlay mobile-safe-overlay" @keydown.tab.stop="handleDialogKeydown($event, $event.currentTarget as HTMLElement, closeCompactDrawers)" role="dialog" aria-modal="true" aria-label="对局记录">
-          <header><h2>对局记录</h2><div class="mobile-record-actions"><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = true">最小化</button><button type="button" @click="mobileRecordOpen = false; mobileRecordMinimized = false">关闭</button></div></header>
+          <header><h2>对局记录</h2><BattleWindowActions class="mobile-record-actions" kind="mobile-record"
+            @minimize="mobileRecordOpen = false; mobileRecordMinimized = true" @close="mobileRecordOpen = false; mobileRecordMinimized = false" /></header>
           <BattleEventLog :first-player="logFirstPlayer" :pending-combat-id="pendingCombatId" ref="mobileLog" :key="logPerspective" :resume="savedReading" :events="game.recentEvents ?? []" :you="viewMe.playerIndex" :names="logPlayerNames" :neutral-view="neutralLogView" :is-allied-turn="game.variant ? isAlliedTurn : undefined" @focus="focusCard = $event" />
         </section>
       </Teleport>
@@ -2932,8 +2942,7 @@ function statusTexts(card: Card) {
             <button type="button" :aria-label="`展开：${mobileTrialAbilityCard.name}`" :title="mobileTrialAbilityCard.name" @click="mobileTrialAbilityMinimized = false">展开 {{ mobileTrialAbilityCard.name }}</button>
           </section>
           <section v-else class="mobile-trial-ability-dialog" role="dialog" aria-modal="true" aria-label="试炼能力">
-            <button type="button" class="mobile-trial-ability-minimize" aria-label="最小化试炼能力" title="最小化以查看场面" @click="mobileTrialAbilityMinimized = true">—</button>
-            <button type="button" class="mobile-trial-ability-close" aria-label="关闭试炼能力" @click="closeMobileTrialAbility">×</button>
+            <BattleWindowActions kind="mobile-trial-ability" @minimize="mobileTrialAbilityMinimized = true" @close="closeMobileTrialAbility" />
             <CardImage :card-id="mobileTrialAbilityCard.cardId" :legacy-url="mobileTrialAbilityCard.imageUrl" :alt="mobileTrialAbilityCard.name" intent="detail" eager role="button" tabindex="0" aria-label="选择试炼卡牌" @mouseenter="focusCard = mobileTrialAbilityCard" @click="focusCard = mobileTrialAbilityCard" />
             <div class="mobile-trial-ability-content">
               <small>{{ mobileTrialAbilityCard.trialCompleted ? '已完成试炼' : `试炼进度 ${mobileTrialAbilityCard.trialProgress ?? 0}/8` }}</small>
@@ -3419,6 +3428,13 @@ function statusTexts(card: Card) {
   .payment-docked .payment-progress {padding-right:48px}
 }
 .card-inspector-floating{z-index:3100!important}
+/* Only the detail scrollport accepts input, leaving
+   transparent space and other overlays clear for the underlying controls. */
+.card-inspector-floating > .card-inspector {
+  pointer-events:auto;
+  overscroll-behavior:contain;
+  touch-action:pan-y;
+}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation{top:calc((100dvh - 64px)/2);width:min(560px,calc(100vw - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}.public-reveal-cards .l12-card-image{width:80px;height:112px}.public-reveal-cards .l12-card-image.horizontal{width:80px;height:auto}.public-reveal-animation strong{max-height:calc(100dvh - 88px);overflow-y:auto}}
 @media (max-width:900px) and (max-height:400px) and (orientation:landscape){.public-reveal-animation--text-only{width:min(420px,calc(100vw - 180px));grid-template-columns:minmax(0,1fr)}}
 @media (max-width:430px) and (orientation:portrait){:global(html[data-l12-rotated=true] .public-reveal-animation){top:calc((100dvw - 64px)/2);width:min(560px,calc(100dvh - 180px));min-width:0;max-width:none;grid-template-columns:80px minmax(0,1fr);align-items:center;justify-items:stretch;gap:8px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image){width:80px;height:112px}:global(html[data-l12-rotated=true] .public-reveal-cards .l12-card-image.horizontal){width:80px;height:auto}:global(html[data-l12-rotated=true] .public-reveal-animation strong){max-height:calc(100dvw - 88px);overflow-y:auto}}
@@ -3552,3 +3568,4 @@ function statusTexts(card: Card) {
 <style src="./battleTable.css"></style>
 <style src="./tableArt.css"></style>
 <style src="./tableCompact.css"></style>
+<style src="./battleSurfaces.css"></style>

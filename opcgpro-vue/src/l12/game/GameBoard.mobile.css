@@ -550,9 +550,6 @@
 .mobile-trial-ability-actions { display: grid; gap: 6px; }
 .mobile-trial-ability-actions button { min-height: 36px; padding: 6px 9px; border: 1px solid #739c8e; background: #17352e; color: #fff; font-size: 11px; font-weight: 800; }
 .mobile-trial-ability-actions button:disabled { border-color: #4d5b57; background: #202725; color: #8e9995; }
-.mobile-trial-ability-minimize,.mobile-trial-ability-close { position: absolute; z-index: 1; top: 4px; width: 32px; height: 32px; padding: 0; border: 1px solid #607a76; background: #172021; color: #fff; font-size: 15px; font-weight: 900; }
-.mobile-trial-ability-minimize { right: 38px; }
-.mobile-trial-ability-close { right: 7px; }
 .mobile-trial-ability-hint { color: #c2aaa0; font-size: 10px; line-height: 1.25; }
 .mobile-trial-ability-minimized button { max-width: min(280px, calc(var(--l12-viewport-width, 100vw) - 16px)); min-height: 32px; padding: 5px 10px; overflow: hidden; border: 1px solid #d0c480; background: #2d2a16; box-shadow: 0 4px 12px #000; color: #fff; font-size: 10px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 
