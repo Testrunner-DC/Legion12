@@ -1667,13 +1667,14 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
       rect: anchor ?? elementRect(publicHolder) ?? resolveRect(draft.from, draft.playerIndex,
         draft.disasterReveal || draft.authoritativeFace ? undefined : draft.card?.instanceId),
       ghost: sourceGhost,
-      rotation: elementRotation(publicHolder),
+      rotation: sourceGhost?.dataset.l12ShortSnapshot ? 0 : elementRotation(publicHolder),
       // Any zone-level fallback is only an anchor, even when the pile happens
       // to expose a public face: the pile top may be a different grave card.
       // Replace it with the authority event card before motion starts.
       genericBack: fallback || (!draft.disasterReveal && !(source instanceof HTMLElement) && publicHolder instanceof HTMLElement),
     }
-    if (!draft.disasterReveal) start.rect = flightCardRect(start.rect, props.director)
+    if (!draft.disasterReveal && !sourceGhost?.dataset.l12ShortSnapshot)
+      start.rect = flightCardRect(start.rect, props.director)
     draft.fromRect = start.rect
     draft.fromRotation = start.rotation
     draft.sourceGhost = start.ghost
@@ -1760,6 +1761,12 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
         movement.fromRotation = starts[index]?.rotation ?? 0
         movement.toRotation = movementTerminalTapped(movement.to, movement.card,
           movement.publicPlacement, (destinationRead?.rotation ?? 0) === 90) ? 90 : 0
+        // The cropped image already carries the rested pose. The mobile
+        // readout and its 7:8 frame stay upright through a field move.
+        if (movement.sourceGhost?.dataset.l12ShortSnapshot && movement.to === 'field') {
+          movement.sourceGhost.dataset.l12ShortTapped = String(movement.toRotation === 90)
+          movement.toRotation = 0
+        }
         stampMovementLandingGeometry(movement)
       }
       if (movement?.sourceGhost && !movement.disasterReveal && !movement.holderWrapper

@@ -3,7 +3,7 @@ import BattleWindowActions from './BattleWindowActions.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
@@ -11,10 +11,11 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{ players: PlayerView[]; initialPlayer: number; actorPlayerIndex: number; canActivateOsiris?: boolean; inspectionOnly?: boolean; mobileLayout?: boolean }>()
 const emit = defineEmits<{ close: []; focus: [card: Card]; inspect: [card: Card]; ability: [card: Card, ability: string] }>()
-const minimized = ref(false)
+const minimized = defineModel<boolean>('minimized', { default: false })
 const dialogRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
 const opener = ref<HTMLElement | null>(null)
+watch(minimized, () => focusDialog(dialogRoot.value), { flush:'post' })
 onMounted(() => { opener.value = captureDialogOpener(); focusDialog(dialogRoot.value) })
 onBeforeUnmount(() => { void restoreDialogOpener(opener.value) })
 const player = computed(() => props.players.find(item => item.playerIndex === props.initialPlayer) ?? props.players[0])
@@ -30,12 +31,16 @@ function selectCard(card: Card) {
 </script>
 
 <template>
-  <Teleport :to="mobileLayout && minimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div ref="dialogRoot" class="graveyard-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout }"
+  <Teleport :to="minimized && mobileDock?.inspections ? mobileDock.inspections : landscapeTeleportTarget()">
+    <div v-if="minimized" ref="dialogRoot" class="graveyard-overlay minimized" :class="{ 'mobile-safe-overlay': mobileLayout }">
+      <section class="graveyard-minimized">
+        <button type="button" :aria-label="`恢复墓地：${player.name}`" @click="minimized = false">{{ player.playerIndex === actorPlayerIndex ? '我方' : '对方' }}墓地</button>
+      </section>
+    </div>
+    <div v-else ref="dialogRoot" class="graveyard-overlay" :class="{ 'mobile-safe-overlay': mobileLayout }"
       role="dialog" aria-modal="true" :aria-label="`${player.name}的墓地`" tabindex="-1"
       @keydown="onDialogKeydown" @click.self="emit('close')">
-      <section v-if="minimized" class="graveyard-minimized"><button type="button" @click="minimized = false">恢复墓地</button></section>
-      <section v-else class="graveyard-window" :class="{ sparse: (player.graveyard?.length ?? 0) <= 3 }">
+      <section class="graveyard-window" :class="{ sparse: (player.graveyard?.length ?? 0) <= 3 }">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen
              readers and the window controls sit in the bottom-right corner. -->
         <h2 class="visually-hidden">{{ player.name }}的墓地</h2>

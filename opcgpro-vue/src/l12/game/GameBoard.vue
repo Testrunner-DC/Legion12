@@ -6,7 +6,10 @@ import { useMobileBattleReturn } from './useMobileBattleReturn'
 import MobileBattleDock from './MobileBattleDock.vue'
 import BattleDockPortal from './BattleDockPortal.vue'
 import { provideMobileBattleDock } from './mobileBattleDock'
-provideMobileBattleDock()
+const battleDock = provideMobileBattleDock()
+function bindInspectionReturns(el: unknown) {
+  battleDock.inspections = el instanceof HTMLElement ? el : null
+}
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type VNode } from 'vue'
 import type { ActionEvent, Card, DisasterCardView, GameState, Phase, Prompt } from '../types'
 import { moraleDecisionCopy, promptConsequenceCopy, promptInstructionCopy, promptPaymentCopy, promptSituationCopy, promptSubmissionCopy } from './promptPlayerCopy'
@@ -270,9 +273,22 @@ function keepAllMulligan() {
 }
 const defenseIds = ref<string[]>([])
 const supportIds = ref<string[]>([])
-const graveyardPlayer = ref<number | null>(null)
+// A folded inspector keeps its seat but no longer owns the screen. Selecting
+// the same seat again must reopen it, even when the seat index did not change.
+function inspectionSeat() {
+  const current = ref<number | null>(null)
+  const folded = ref(false)
+  const seat = computed({
+    get: () => current.value,
+    set: (index: number | null) => { current.value = index; folded.value = false },
+  })
+  return { seat, folded }
+}
+const { seat: graveyardPlayer, folded: graveyardFolded } = inspectionSeat()
 const playArmed = ref(false)
-const masterPlayerIndex = ref<number | null>(null)
+const { seat: masterPlayerIndex, folded: masterFolded } = inspectionSeat()
+const viewingMaster = computed(() => masterPlayerIndex.value !== null && !masterFolded.value)
+const viewingSeat = computed(() => viewingMaster.value || (graveyardPlayer.value !== null && !graveyardFolded.value))
 const boardTargetIds = ref<string[]>([])
 const paymentResourceIds = ref<string[]>([])
 const boardControlMinimized = ref(false)
@@ -1193,7 +1209,7 @@ function cardIsVisibleInAuthoritySurface(instanceId: string) {
     if (visibleCard(player.relic) || (player.extraRelics ?? []).some(visibleCard)) return true
     if ((player.specialZones?.trials ?? []).some(visibleCard)) return true
     if (visibleCard(player.libraryTop) || visibleCard(player.graveyard?.at(-1))) return true
-    if (graveyardPlayer.value === player.playerIndex && (player.graveyard ?? []).some(visibleCard)) return true
+    if (!graveyardFolded.value && graveyardPlayer.value === player.playerIndex && (player.graveyard ?? []).some(visibleCard)) return true
     return false
   })
 }
@@ -1227,7 +1243,7 @@ watch([() => props.game.phase, () => props.game.pendingDefense?.stage, () => pro
 const modalInspectorVisible = computed(() => Boolean(
   !mobileLandscapeViewport.value
   && inspectorFocusCard.value && !activeCounter.value
-  && (graveyardPlayer.value !== null || masterPlayerIndex.value !== null
+  && (viewingSeat.value
     // A library search presents full card faces across the board. Keep the
     // auto-focused source and previous hover in the underlying detail column.
     || (visiblePromptModal.value && !promptOverlayRef.value?.libraryVisible
@@ -1238,7 +1254,7 @@ const modalPresentationPaused = computed(() => Boolean(
   // PromptOverlay is a modal while it is expanded. Card presentations that
   // arrive with its prompt stay queued until the player closes or minimizes it.
   || visiblePromptModal.value
-  || graveyardPlayer.value !== null || masterPlayerIndex.value !== null
+  || viewingSeat.value
   || customDisasterSlot.value !== null || mobileRecordOpen.value || mobileMoralePickerOpen.value
   || Boolean(mobileTrialAbilityCard.value && !mobileTrialAbilityMinimized.value)
   || modalInspectorVisible.value,
@@ -2000,7 +2016,7 @@ function dismissFieldSelection() {
   return true
 }
 function onCompactDrawerKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open],.battle-modal-mask')) return
   if (showMoraleDecision.value && !mobileInspectorOpen.value && !mobileRecordOpen.value && !mobileMoralePickerOpen.value
     && !inlinePromptInfoOpen.value && !document.querySelector('[role="dialog"]:not([inert])')) {
     boardControlMinimized.value = true
@@ -2008,7 +2024,7 @@ function onCompactDrawerKeydown(event: KeyboardEvent) {
     return
   }
   if (!mobileRecordOpen.value && !mobileMoralePickerOpen.value && !inlinePromptInfoOpen.value) {
-    if (selectedId.value && !mobileInspectorOpen.value && masterPlayerIndex.value == null && graveyardPlayer.value == null
+    if (selectedId.value && !mobileInspectorOpen.value && !viewingSeat.value
       && !document.querySelector('[role="dialog"]:not([inert])') && dismissFieldSelection()) event.preventDefault()
     return
   }
@@ -2687,7 +2703,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half opponent-half" :player="viewEnemy" :marker-host="upperMarkerHost" :moving-faces="enemyMovingFaces" side="opponent" :controllable="isControlledPlayer(viewEnemy.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="playersShareTurn(game.activePlayer, viewEnemy.playerIndex) && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :master-open="masterPlayerIndex !== null"
+              :master-open="viewingMaster"
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
@@ -2809,7 +2825,7 @@ function statusTexts(card: Card) {
             <PlayerMat :short-cards="shortCards" class="battlefield-half my-half" :player="viewMe" :marker-host="lowerMarkerHost" :moving-faces="myMovingFaces" side="my" :controllable="isControlledPlayer(viewMe.playerIndex)"
               :mobile-layout="mobileLandscapeViewport"
               :active="playersShareTurn(game.activePlayer, viewMe.playerIndex) && !combat && !(mode === 'attack' && selectedId)" :viewer-player-index="game.you"
-              :master-open="masterPlayerIndex !== null"
+              :master-open="viewingMaster"
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
@@ -2911,6 +2927,7 @@ function statusTexts(card: Card) {
             <BattleDockPortal lane="context">
               <div ref="passiveWaitTarget" class="passive-wait-slot" data-ui-contract="passive-wait-slot" />
             </BattleDockPortal>
+            <BattleDockPortal lane="context"><nav :ref="bindInspectionReturns" class="battle-inspection-returns" aria-label="恢复查阅窗口" /></BattleDockPortal>
           </section>
           <BattleDockPortal lane="primary"><OperationDeadlineNotice v-if="!combat && !readOnly" :ranked-clock="l12State.rankedClock" :player-index="viewMe.playerIndex" :phase="game.phase" /><section v-if="!combat && !readOnly" class="grand-panel action-panel" aria-label="操作" :class="{ 'mobile-context-actions': mobileLandscapeViewport }"><GameActions :game="game" :me="me" :mode="mode" :selected-id="selectedId"
             :mulligan-count="mulliganIds.length" :defense-ids="defenseIds" :defense-target-type="defenseTargetType"
@@ -2937,10 +2954,10 @@ function statusTexts(card: Card) {
           </aside>
         </Transition>
       </Teleport>
-      <Teleport :to="landscapeTeleportTarget()">
-        <div v-if="mobileLandscapeViewport && mobileTrialAbilityCard" class="mobile-trial-ability-overlay mobile-safe-overlay" :class="{ minimized: mobileTrialAbilityMinimized }" @click.self="closeMobileTrialAbility">
+      <Teleport v-if="mobileLandscapeViewport && mobileTrialAbilityCard" :to="mobileTrialAbilityMinimized && battleDock.inspections ? battleDock.inspections : landscapeTeleportTarget()">
+        <div class="mobile-trial-ability-overlay mobile-safe-overlay" :class="{ minimized: mobileTrialAbilityMinimized }" @click.self="closeMobileTrialAbility">
           <section v-if="mobileTrialAbilityMinimized" class="mobile-trial-ability-minimized">
-            <button type="button" :aria-label="`展开：${mobileTrialAbilityCard.name}`" :title="mobileTrialAbilityCard.name" @click="mobileTrialAbilityMinimized = false">展开 {{ mobileTrialAbilityCard.name }}</button>
+            <button type="button" :aria-label="`展开：${mobileTrialAbilityCard.name}`" :title="mobileTrialAbilityCard.name" @click="mobileTrialAbilityMinimized = false">试炼</button>
           </section>
           <section v-else class="mobile-trial-ability-dialog" role="dialog" aria-modal="true" aria-label="试炼能力">
             <BattleWindowActions kind="mobile-trial-ability" @minimize="mobileTrialAbilityMinimized = true" @close="closeMobileTrialAbility" />
@@ -3035,11 +3052,11 @@ function statusTexts(card: Card) {
           </div>
         </section>
       </Teleport>
-      <GraveyardOverlay v-if="graveyardPlayer !== null" :players="[viewMe, viewEnemy]" :initial-player="graveyardPlayer"
+      <GraveyardOverlay v-if="graveyardPlayer !== null" v-model:minimized="graveyardFolded" :players="[viewMe, viewEnemy]" :initial-player="graveyardPlayer"
         :actor-player-index="controlledPlayerIndex" :can-activate-osiris="canActivateOsiris" :inspection-only="hasBlockingPrompt"
         :mobile-layout="mobileLandscapeViewport"
         @close="graveyardPlayer = null" @focus="focusCard = $event" @inspect="inspectDialogCard" @ability="activateAbility" />
-      <MasterOverlay v-if="masterPlayerIndex !== null" :player="game.players[masterPlayerIndex]" :mine="masterPlayerIndex === controlledPlayerIndex"
+      <MasterOverlay v-if="masterPlayerIndex !== null" v-model:minimized="masterFolded" :player="game.players[masterPlayerIndex]" :mine="masterPlayerIndex === controlledPlayerIndex"
         :can-activate="!readOnly && masterPlayerIndex === controlledPlayerIndex && isMyMain" :busy="freeActionBusy" :mobile-layout="mobileLandscapeViewport" @close="masterPlayerIndex = null" @activate="activateMaster" @focus="focusMasterCard(masterPlayerIndex)" @inspect="inspectMasterCard(masterPlayerIndex)" />
       <BattleDockPortal lane="context"><div v-if="gmPlacement && !readOnly && !boardControlMinimized" class="board-target-controls gm-placement-controls">
         <strong>GM：请选择〈{{ gmPlacement.cardName }}〉的登场位置</strong><span>直接点击目标玩家的绿色高亮空位</span>

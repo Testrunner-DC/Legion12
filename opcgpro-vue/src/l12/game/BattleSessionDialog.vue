@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { handleDialogKeydown } from '../site/bugFeedbackEntry'
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
 defineProps<{
@@ -28,7 +29,7 @@ onBeforeUnmount(() => dialog.value?.close())
 <template>
   <Teleport to="body">
     <dialog ref="dialog" class="battle-session" :class="{ danger, 'offer-dialog': countdown }"
-      :aria-labelledby="id" :aria-describedby="id+'-detail'" @keydown.stop @cancel.prevent="emit('cancel')">
+      :aria-labelledby="id" :aria-describedby="id+'-detail'" @keydown.stop @keydown.tab="handleDialogKeydown($event, dialog ?? null, () => emit('cancel'))" @cancel.prevent="emit('cancel')">
       <section>
         <div v-if="countdown" class="caption">队伍表决</div>
         <div v-else class="symbol" aria-hidden="true">

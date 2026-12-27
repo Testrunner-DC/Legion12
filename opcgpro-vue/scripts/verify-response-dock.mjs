@@ -76,6 +76,17 @@ async function verify(width, height) {
       } else await page.locator('.battle-route-controls .surrender').click()
       await overlay.waitFor()
       assert(await inFocus(overlay),'top dialog lost focus')
+      await page.evaluate(() => {
+        const g = window.__l12State.game
+        g.prompts = [{ ...g.prompts[0], promptId:'arrival-while-covered' }]
+        g.revision++
+      })
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      assert(await inFocus(overlay),'incoming prompt stole focus')
+      for (const key of ['Tab','Tab','Tab','Tab','Tab','Tab','Shift+Tab']) {
+        await page.keyboard.press(key)
+        assert(await inFocus(overlay),'background got '+key)
+      }
       await page.keyboard.press('Escape')
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
       assert(await page.locator('.order-stage').isVisible(),'Escape minimized order below '+kind)

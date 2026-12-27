@@ -22,6 +22,7 @@ type Transition = {
   attackTargetInstanceId?: string
   attackTargetPlayerIndex?: number
   presentationFactSequence?: number
+  snapshotOnly?: boolean
   presentationReservation: PresentationReservation
   presentationRelease?: (presented?: boolean) => void
   settled?: boolean
@@ -225,6 +226,8 @@ function createPreparedTransition(transition: Omit<Transition,
     visibility: 'visible', pointerEvents: 'none',
     border: '0', outline: 'none', background: 'transparent', boxShadow: 'none', appearance: 'none',
   })
+  const shortArt = sourceGhost.dataset.l12ShortSnapshot
+  if (shortArt) sourceGhost.dataset.l12ShortTapped = String(transition.fromTapped)
   const holderWrapper = document.createElement('div')
   holderWrapper.className = 'l12-card-state-transition-ghost'
   holderWrapper.dataset.visualTransitionKey = transition.key
@@ -241,7 +244,7 @@ function createPreparedTransition(transition: Omit<Transition,
     // visible below this wrapper. The zero-area clip gates every descendant's
     // pixels until the coordinator grants this physical owner.
     filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.72))', visibility: 'hidden', clipPath: 'inset(50%)',
-    transform: `rotate(${transition.fromTapped ? 90 : 0}deg)`,
+    transform: `rotate(${!shortArt && transition.fromTapped ? 90 : 0}deg)`,
   })
   holderWrapper.appendChild(sourceGhost)
   host.appendChild(holderWrapper)
@@ -354,8 +357,10 @@ function beginTransition(transition: Transition) {
         zIndex: '902', pointerEvents: 'none', transformOrigin: 'center', willChange: 'transform',
         filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.72))',
       })
-      const fromAngle = transition.fromTapped ? 90 : 0
-      const toAngle = transition.toTapped ? 90 : 0
+      const shortArt = transition.sourceGhost.dataset.l12ShortSnapshot
+        ? transition.sourceGhost.querySelector<HTMLCanvasElement>('.short-art') : null
+      const fromAngle = !shortArt && transition.fromTapped ? 90 : 0
+      const toAngle = !shortArt && transition.toTapped ? 90 : 0
       const dx = endX - startX
       const dy = endY - startY
       const motionDuration = duration()
@@ -408,6 +413,17 @@ function beginTransition(transition: Transition) {
         easing: transition.attackSequence === undefined ? 'cubic-bezier(.22, 1, .36, 1)' : 'linear',
         fill: 'forwards',
       })
+      // The short layout keeps its costs and troops upright. The wrapper
+      // still owns the lift and attack, only the painted image turns.
+      if (shortArt) {
+        const pose = (tapped: boolean) => ({
+          transform: tapped ? 'rotate(90deg) scale(.875)' : 'rotate(0deg) scale(1)',
+          filter: tapped ? 'brightness(.78)' : 'brightness(1)',
+        })
+        shortArt.animate([pose(transition.fromTapped), pose(transition.toTapped)], {
+          duration: motionDuration, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards',
+        })
+      }
       transition.presentationStarted = true
       const settled = animation.finished
       animation.onfinish = () => finalize(true)
@@ -494,7 +510,9 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
       Math.max(0, ...props.events.map(event => event.sequence)))
     return
   }
+  const priorEvent = stateClaims.lastEventSequence
   const claimedChanges = claimCardStateTransitions(stateClaims, revision, next, props.events)
+  const snapshotOnly = props.playbackSpeed == null && priorEvent === stateClaims.lastEventSequence
   // 诊断（?movedebug=1）：记录成功/失败样本，用来说明"为什么这次没有过渡"。
   // 仅观测，不改变任何领取或播放行为。
   if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1') {
@@ -525,6 +543,23 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
     const transitionKey = `${props.matchId}:${change.transactionKey}`
     if (active.value?.key === transitionKey || starting?.key === transitionKey || pausedReplay?.key === transitionKey
       || queue.some(item => item.key === transitionKey)) continue
+    // A live, eventless projection can reverse a still-queued interpolation
+    // before it starts. Cancel only that exact pair at the same event cursor.
+    // Never discard a grant, attack, authoritative fact, replay or resumed turn.
+    const inferred = snapshotOnly && change.attackSequence === undefined && change.presentationFactSequence === undefined
+    if (inferred) {
+      let index = queue.length - 1
+      while (index >= 0 && queue[index]?.instanceId !== instanceId) index--
+      const prior = queue[index]
+      if (prior?.snapshotOnly && prior.orderingSequence === change.orderingSequence
+          && prior.fromTapped === change.toTapped && prior.toTapped === change.fromTapped) {
+        queue.splice(index, 1)
+        prior.visualPreparation.abort()
+        prior.presentationReservation.cancel()
+        prior.holderWrapper.remove()
+        continue
+      }
+    }
     const source = cardElement(instanceId)
     if (typeof localStorage !== 'undefined' && localStorage.getItem('l12-move-debug') === '1')
       console.debug('[l12-state] change', { id: instanceId, from: change.fromTapped, to: change.toTapped,
@@ -554,6 +589,7 @@ watch(() => [props.revision, props.synchronizing, collectVisualFieldState(props.
       attackTargetInstanceId: change.attackTargetInstanceId,
       attackTargetPlayerIndex: change.attackTargetPlayerIndex,
       presentationFactSequence: change.presentationFactSequence,
+      snapshotOnly: inferred,
       presentationReservation,
     }, sourceGhost, sourcePixelsReady)
     if (transition) queue.push(transition)

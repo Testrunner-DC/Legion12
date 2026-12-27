@@ -11,10 +11,10 @@ import { landscapeTeleportTarget } from '../mobileViewport'
 
 const props = defineProps<{ player: PlayerView; mine: boolean; canActivate: boolean; busy?: boolean; mobileLayout?: boolean }>()
 const emit = defineEmits<{ close: []; activate: [ability: string]; focus: []; inspect: [] }>()
-const minimized = ref(false)
+const minimized = defineModel<boolean>('minimized', { default: false })
 const dialogRoot = ref<HTMLElement | null>(null)
 function onDialogKeydown(event: KeyboardEvent) { handleDialogKeydown(event, dialogRoot.value, () => emit('close')) }
-watch(minimized, folded => { if (folded) focusDialog(dialogRoot.value) }, { flush: 'post' })
+watch(minimized, () => focusDialog(dialogRoot.value), { flush: 'post' })
 const opener = ref<HTMLElement | null>(null)
 onMounted(() => { opener.value = captureDialogOpener(); focusDialog(dialogRoot.value) })
 onBeforeUnmount(() => { void restoreDialogOpener(opener.value) })
@@ -43,13 +43,12 @@ function activate(id: string) {
 </script>
 
 <template>
-  <Teleport :to="mobileLayout && minimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
+  <Teleport :to="minimized && mobileDock?.inspections ? mobileDock.inspections : landscapeTeleportTarget()">
     <div ref="dialogRoot" class="master-overlay" :class="{ minimized, 'mobile-safe-overlay': mobileLayout, 'active-panel-host': manual.length }"
       @keydown="onDialogKeydown" @click.self="emit('close')">
       <section v-if="minimized" class="master-minimized">
         <button :aria-label="`展开：${player.master.masterName} · 主宰效果`" :title="`${player.master.masterName} · 主宰效果`" @click="minimized = false">
-          <template v-if="manual.length && !mobileLayout">{{ player.master.masterName }} <span>返回效果 ↗</span></template>
-          <template v-else>展开</template>
+          {{ mine ? '我方' : '对方' }}主宰
         </button>
       </section>
       <ActiveAbilityPanel v-else-if="manual.length" kind="主宰" :card-id="player.master.masterId" :instance-id="`master-${player.playerIndex}`"

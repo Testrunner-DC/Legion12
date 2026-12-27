@@ -15,6 +15,26 @@ function objectPositionFraction(token: string | undefined, fallback: number) {
  * hiding the authority early or depending on a second network/decode pass.
  */
 export function snapshotDecodedAuthoritativeCardVisual(sourceRoot: ParentNode, cloneRoot: ParentNode) {
+  // cloneNode copies a canvas element but not its pixels. A short battlefield
+  // card paints only the cropped canvas and keeps the full image underneath
+  // for loading. Never expose that underlying face during the handoff.
+  if (sourceRoot instanceof HTMLElement && cloneRoot instanceof HTMLElement
+      && sourceRoot.classList.contains('short-card') && sourceRoot.classList.contains('battlefield-legion-card')) {
+    const painted = sourceRoot.querySelector<HTMLCanvasElement>('canvas.short-art')
+    const copy = cloneRoot.querySelector<HTMLCanvasElement>('canvas.short-art')
+    if (painted && copy && painted.offsetWidth && painted.offsetHeight) {
+      const context = copy.getContext('2d')
+      if (context) {
+        context.drawImage(painted, 0, 0)
+        copy.dataset.l12PixelSnapshot = 'true'
+        cloneRoot.dataset.l12ShortSnapshot = 'true'
+        cloneRoot.querySelector('picture')?.remove()
+        cloneRoot.dataset.l12ShortTapped = sourceRoot.dataset.l12ShortTapped
+          ?? String(sourceRoot.classList.contains('tapped'))
+        return true
+      }
+    }
+  }
   const sources = [...sourceRoot.querySelectorAll<HTMLImageElement>('img')]
   const clones = [...cloneRoot.querySelectorAll<HTMLImageElement>('img')]
   if (!sources.length || sources.length !== clones.length) return false

@@ -129,14 +129,33 @@ watch(() => props.player.specialZones?.trials, trials => {
   if (opened?.cardType !== 'trial') return
   abilityCardOpen.value = trials?.find(card => card.instanceId === opened.instanceId) ?? null
 })
-watch(() => props.interactionPromptActive, active => {
-  if (!active) return
+function closeSeatWindows() {
   factionOpen.value = false
   factionMinimized.value = false
   abilityCardOpen.value = null
   abilityCardMinimized.value = false
-})
+}
+watch(() => props.interactionPromptActive, active => { if (active) closeSeatWindows() })
+watch(() => props.player.playerIndex, closeSeatWindows)
 const relicPresentation = computed(() => canopicRelicPresentation(props.player))
+// The bottom edges of a stack can share a single touch pixel. Keep the
+// original cards in place and offer each live instance a full-size target.
+const relicPicker = ref<HTMLElement | null>(null)
+const relicTrigger = ref<HTMLButtonElement | null>(null)
+const pickingRelic = ref(false)
+watch(() => [props.player.playerIndex, props.interactionPromptActive,
+  ...relicPresentation.value.retained.map(card => card.instanceId)].join('|'), () => {
+  pickingRelic.value = false
+})
+watch(pickingRelic, open => {
+  if (open) focusDialog(relicPicker.value)
+  else relicTrigger.value?.focus({preventScroll:true})
+}, { flush:'post' })
+function pickRetainedRelic(id: string) {
+  const live = relicPresentation.value.retained.find(card => card.instanceId === id)
+  pickingRelic.value = false
+  if (live) selectZoneCard(live)
+}
 // A clock update or a payment can replace the entire projection while the
 // player reads the effect. Only the exact card in its original zone can act.
 const abilityZone = ref<'field' | 'relic' | null>(null)
@@ -645,7 +664,10 @@ onBeforeUnmount(() => {
             <CardImage v-if="canShowCardFace(relic)" :card-id="relic.cardId" :legacy-url="relic.imageUrl" :alt="relic.name" intent="board" fit="contain" eager />
           </button>
         </div>
-        <CardTile v-if="relicPresentation.primary" :card="relicPresentation.primary" @focus-card="emit('focus', $event)" />
+        <button v-if="relicPresentation.retained.length" ref="relicTrigger" type="button" class="relic-stack-count"
+          :aria-label="'查看底层圣物 · ' + relicPresentation.retained.length + ' 张'" aria-haspopup="dialog"
+          @click.stop="pickingRelic = true">{{ relicPresentation.retained.length }}</button>
+        <CardTile v-if="relicPresentation.primary" :key="relicPresentation.primary.instanceId" :card="relicPresentation.primary" @focus-card="emit('focus', $event)" />
         <div v-else-if="!relicPresentation.retained.length" class="zone-placeholder"><i>✦</i><span>圣物区</span></div>
       </div>
     </div>
@@ -819,11 +841,30 @@ onBeforeUnmount(() => {
     </template>
   </section>
 
-  <Teleport :to="mobileLayout && factionMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div v-if="factionOpen" ref="factionOverlay" class="faction-effect-overlay" :class="{ minimized: factionMinimized, 'mobile-safe-overlay': mobileLayout }"
+  <Teleport v-if="pickingRelic" :to="landscapeTeleportTarget()">
+    <div class="faction-effect-overlay relic-picker" :class="{ 'mobile-safe-overlay': mobileLayout }" @click.self="pickingRelic = false">
+      <section ref="relicPicker" class="battle-dialog relic-picker-dialog" role="dialog" aria-modal="true" aria-label="底层圣物"
+        @keydown.stop="handleDialogKeydown($event, relicPicker, () => pickingRelic = false)">
+        <header><strong>{{ side === 'my' ? '我方' : '对方' }} · 底层圣物</strong>
+          <button type="button" aria-label="关闭底层圣物" @click="pickingRelic = false">关闭</button>
+        </header>
+        <div class="relic-options">
+          <button v-for="(card, index) in relicPresentation.retained" :key="card.instanceId" type="button"
+            :data-relic-id="card.instanceId" :aria-pressed="isSelected(card.instanceId)"
+            @click="pickRetainedRelic(card.instanceId)">
+            <span>{{ index + 1 }}</span>
+            <CardImage v-if="canShowCardFace(card)" :card-id="card.cardId" :legacy-url="card.imageUrl" alt="" intent="board" fit="contain" eager />
+            <span>{{ canShowCardFace(card) ? card.name : '盖伏卡牌' }}</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </Teleport>
+  <Teleport v-if="factionOpen" :to="factionMinimized && mobileDock?.inspections ? mobileDock.inspections : landscapeTeleportTarget()">
+    <div ref="factionOverlay" class="faction-effect-overlay" :class="{ minimized: factionMinimized, 'mobile-safe-overlay': mobileLayout }"
       @keydown="onFactionKeydown" @click.self="factionOpen = false">
       <section v-if="factionMinimized" class="faction-minimized-bar">
-        <button :aria-label="`展开：${player.factionEffect?.name || '阵营效果'}`" :title="player.factionEffect?.name || '阵营效果'" @click="factionMinimized = false">展开</button>
+        <button :aria-label="`展开：${player.factionEffect?.name || '阵营效果'}`" :title="player.factionEffect?.name || '阵营效果'" @click="factionMinimized = false">{{ side === 'my' ? '我方' : '对方' }}阵营</button>
       </section>
       <section v-else class="faction-effect-dialog" role="dialog" aria-modal="true">
         <CardImage v-if="player.factionEffect" :card-id="player.factionEffect.cardId" :legacy-url="player.factionEffect.imageUrl" :alt="player.factionEffect.name" intent="detail" eager
@@ -847,13 +888,12 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
 
-  <Teleport :to="mobileLayout && abilityCardMinimized && mobileDock?.context ? mobileDock.context : landscapeTeleportTarget()">
-    <div v-if="abilityCardOpen" ref="abilityOverlay" class="faction-effect-overlay" :class="{ 'active-panel-host': !!liveSource, minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }"
+  <Teleport v-if="abilityCardOpen" :to="abilityCardMinimized && mobileDock?.inspections ? mobileDock.inspections : landscapeTeleportTarget()">
+    <div ref="abilityOverlay" class="faction-effect-overlay" :class="{ 'active-panel-host': !!liveSource, minimized: abilityCardMinimized, 'mobile-safe-overlay': mobileLayout }"
       @keydown="onAbilityCardKeydown" @click.self="abilityCardOpen = null">
       <section v-if="abilityCardMinimized" class="faction-minimized-bar">
         <button :aria-label="`展开：${abilityCardOpen.name}`" :title="abilityCardOpen.name" @click="abilityCardMinimized = false">
-          <template v-if="liveSource && !mobileLayout">{{ liveSource.name }} <span>返回效果 ↗</span></template>
-          <template v-else>展开</template>
+          {{ side === 'my' ? '我方' : '对方' }}{{ abilityCardOpen.cardType === 'trial' ? '试炼' : abilityZone === 'relic' ? '圣物' : '军团' }}
         </button>
       </section>
       <ActiveAbilityPanel v-else-if="liveSource" :kind="abilityZone === 'relic' ? '圣物' : '军团'"
@@ -1138,6 +1178,39 @@ onBeforeUnmount(() => {
 <style scoped>
 .relic-zone.has-retained-relics{--retained-spread:6px;overflow:visible;isolation:isolate}
 .relic-zone.has-retained-relics > :deep(.card-tile){position:relative;z-index:1}
+.relic-stack-count {
+  position:absolute;z-index:2;left:50%;top:0;transform:translate(-50%,-90%);
+  box-sizing:border-box;width:min(64%,44px);height:min(54%,36px);min-height:0;
+  display:grid;place-items:center;padding:0;border:1px solid var(--battle-line);
+  color:var(--battle-gold);background:var(--battle-control);font-size:clamp(10px,1.2vw,18px);font-weight:800;
+  line-height:1;cursor:pointer;box-shadow:2px 2px 0 #0a1522,3px 3px 0 #b69d70;
+}
+html[data-l12-mobile=true] .relic-stack-count { width:100%;height:min(64%,30px) }
+html[data-l12-battle-portrait] .relic-zone.has-retained-relics > :deep(.card-tile) {
+  --relic-face-height:min(100cqh,88cqw); left:17%;
+}
+html[data-l12-battle-portrait] .relic-zone.has-retained-relics > :deep(.card-tile.tapped) {
+  --relic-face-height:min(62cqw,140cqh);
+}
+html[data-l12-battle-portrait] .relic-zone .relic-stack-count {
+  top:50%;left:0;transform:translateY(-50%);width:32%;height:clamp(18px,100% - 4px,38px);
+}
+.relic-picker-dialog {
+  width:min(480px,96%);max-height:96%;display:flex;flex-direction:column;
+  box-sizing:border-box;background:var(--battle-panel);color:var(--battle-ink);
+  border:1px solid var(--battle-line);padding:10px;gap:8px;
+}
+.relic-picker-dialog header,.relic-picker-dialog button {
+  display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;
+}
+.relic-picker-dialog header {justify-content:space-between;color:var(--battle-gold)}
+.relic-picker-dialog button {
+  min-height:44px;padding:3px 12px;background:var(--battle-control);color:var(--battle-ink);
+  border:1px solid #86a4ab;cursor:pointer;text-align:left;overflow-wrap:anywhere;
+}
+.relic-picker-dialog button:is(:hover,:focus-visible,[aria-pressed=true]) {border-color:var(--battle-gold);color:var(--battle-gold)}
+.relic-options {display:grid;grid-auto-rows:max-content;gap:5px;overflow:auto;overscroll-behavior:contain}
+.relic-options :deep(.l12-card-image) {width:35px;height:49px;flex:none}
 .retained-relics{position:absolute;z-index:0;inset:0;pointer-events:none}
 .retained-relic{position:absolute;inset:0;box-sizing:border-box;display:block;width:100%;height:100%;padding:0;border:1px solid #8e865e;border-radius:1px;background:#0b1112;transform:translate(calc(var(--retained-spread) * var(--retained-fraction)),calc(var(--retained-spread) * var(--retained-fraction)));pointer-events:auto;cursor:pointer}
 .retained-relic :deep(.l12-card-image){width:100%;height:100%;object-fit:contain}

@@ -29,6 +29,18 @@ const harnessPlugin = {
   name: 'battle-visual-transition-harness',
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
+      const assetRoot = process.env.L12_CARD_ASSET_ROOT
+      if (assetRoot && request.url?.startsWith('/card-assets/')) {
+        const asset = request.url.split('?')[0].slice(13)
+        if (/^(?:card-assets\.manifest\.json|cards\/[\w-]+\/[\w-]+\/[\w-]+\/[\w.-]+\.webp)$/.test(asset)) {
+          const file = path.join(assetRoot,asset)
+          if(fs.existsSync(file)) {
+            response.setHeader('Content-Type',asset.endsWith('.json')?'application/json':'image/webp')
+            fs.createReadStream(file).pipe(response)
+            return
+          }
+        }
+      }
       const syntheticId = syntheticFestivalFaceIds.find(id => request.url?.split('?')[0] === `/api/site/media/visual-transition/${id}.png`)
       if (syntheticId) {
         response.setHeader('Content-Type', 'image/svg+xml')
@@ -62,7 +74,7 @@ function ok(value, message) { assert.ok(value, message); report.assertions += 1 
 async function shot(page, name) { const file = path.join(output, `${name}.png`); await page.screenshot({ path: file }); report.screenshots.push(file) }
 async function elementShot(page, locator, name) {
   const file = path.join(output, `${name}.png`)
-  let box = await locator.boundingBox()
+  let box = await locator.boundingBox({timeout:1500})
   if (!box) throw new Error(`Cannot capture ${name}: moving element has no bounding box`)
   const viewport = page.viewportSize()
   if (viewport && (box.x + box.width <= 0 || box.y + box.height <= 0 || box.x >= viewport.width || box.y >= viewport.height)) {
@@ -93,21 +105,25 @@ async function elementShot(page, locator, name) {
   report.screenshots.push(file)
 }
 async function invoke(page, method) { await page.evaluate(name => window.__visualTransitionHarness[name](), method) }
+async function flyingCount(page) {
+  return page.locator('.l12-zone-flight-ghost,.zone-card-movement').evaluateAll(nodes => nodes.filter(
+    node => node.classList.contains('movement-ready') || node.getAnimations().some(a=>a.playState === 'running')
+  ).length)
+}
 async function visibleCount(page, selector) { return page.locator(selector).count() }
 async function expectAuthorityFaceFlight(page, profile, instanceId, cardId, label) {
-  const selector = `.zone-card-movement[data-movement-instance-id="${instanceId}"]`
-  await page.waitForFunction(id => document.querySelector('.zone-card-movement')?.getAttribute('data-movement-instance-id') === id,
-    instanceId, { timeout:1800 })
-  const movement = page.locator(selector)
-  ok(await movement.count() === 1, `${profile}: ${label} must use the event-card renderer instead of cloning final DOM`)
-  // The renderer intentionally creates a hidden preparation node before decode.
-  // Assert the decoded, visible frame rather than racing the node insertion.
-  await page.waitForFunction(id => {
-    const node = document.querySelector(`.zone-card-movement[data-movement-instance-id="${id}"]`)
+  const selector = `:is(.zone-card-movement,.l12-zone-flight-ghost)[data-movement-instance-id="${instanceId}"]`
+  // Preparation may briefly own a back before the event face decodes. Inspect
+  // the live owner and verify the exact face, identity and visibility.
+  await page.waitForFunction(selector => {
+    const node = document.querySelector(selector)
     const image = node?.querySelector('img')
-    return node?.classList.contains('movement-ready') && image?.complete && image.naturalWidth > 0
-  }, instanceId, { timeout:2200 })
-  ok(await movement.locator('.moving-card').isVisible(), `${profile}: ${label} face must be visibly rendered`)
+    return (node?.classList.contains('movement-ready') || node?.getAnimations().some(a=>a.playState==='running'))
+      && image?.complete && image.naturalWidth > 0
+  }, selector, { timeout:2200 })
+  const movement = page.locator(selector)
+  ok(await movement.count() === 1, `${profile}: ${label} must have a single owner`)
+  ok(await movement.locator('img').isVisible(), `${profile}: ${label} face must be visibly rendered`)
   const source = await movement.locator('img').getAttribute('src')
   ok(source?.includes(`/api/site/media/visual-transition/${cardId}.png`), `${profile}: ${label} must use its corresponding authority face asset`)
   ok(!source?.includes('card-back-official-v3.webp'), `${profile}: ${label} must never regress to the library back while flying`)
@@ -152,7 +168,7 @@ async function resetMovementGeometryTrace(page) {
     const capture = () => {
       document.querySelectorAll('.l12-zone-flight-ghost,.zone-card-movement').forEach(node => {
         const key = node.getAttribute('data-movement-key') ?? ''
-        if (!key || window.__movementGeometryKeys.has(key)) return
+        if (!key || !node.dataset.movementToX || window.__movementGeometryKeys.has(key) || !(node.classList.contains('movement-ready') || node.getAnimations().some(a=>a.playState==='running'))) return
         window.__movementGeometryKeys.add(key)
         window.__movementGeometryTrace.push({
           instanceId: node.getAttribute('data-movement-instance-id'),
@@ -162,13 +178,13 @@ async function resetMovementGeometryTrace(page) {
           fromY: Number(node.getAttribute('data-movement-from-y')),
           toX: Number(node.getAttribute('data-movement-to-x')),
           toY: Number(node.getAttribute('data-movement-to-y')),
-          renderer: node.classList.contains('zone-card-movement') ? 'event-face' : 'source-clone',
-          imageSrc: node.querySelector('.moving-card > img')?.getAttribute('src') ?? '',
+          renderer: node.querySelector('img')?.getAttribute('src')?.includes('/api/site/media/visual-transition/') ? 'event-face' : 'source-clone',
+          imageSrc: node.querySelector('img')?.getAttribute('src') ?? '',
         })
       })
     }
-    window.__movementGeometryObserver = new MutationObserver(capture)
-    window.__movementGeometryObserver.observe(document.body, { childList:true, subtree:true })
+    const scan = () => { capture(); window.__movementGeometryObserver = requestAnimationFrame(scan) }
+    scan()
   })
 }
 async function movementGeometryTrace(page, count) {
@@ -247,7 +263,12 @@ async function startCardAngleProbe(page, instanceId, durationMs = 520) {
     const tick = () => {
       const element = document.querySelector(`[data-card-instance-id="${CSS.escape(instanceId)}"]`)
       if (element instanceof HTMLElement) {
-        const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform)
+        // The mobile frame is upright. Sample the combined pose of the
+        // frame and its actual art, including impact transforms on the frame.
+        const matrix = new DOMMatrix(getComputedStyle(element).transform)
+        const art = element.querySelector('.short-art')
+        const face = art?.offsetWidth ? art : art && element.querySelector('picture')
+        if (face) matrix.multiplySelf(new DOMMatrixReadOnly(getComputedStyle(face).transform))
         samples.push(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI)
       }
       if (performance.now() - started < durationMs) requestAnimationFrame(tick)
@@ -270,11 +291,15 @@ async function setAnimationProgress(locator, progress) {
     const duration = Number(animation.effect?.getComputedTiming().duration ?? 0)
     animation.pause()
     animation.currentTime = duration * value
+    for (const part of node.querySelector('.short-art')?.getAnimations() ?? []) {
+      part.pause()
+      part.currentTime = duration * value
+    }
   }, progress)
   await locator.page().waitForTimeout(32)
 }
 async function resumeAnimation(locator) {
-  await locator.evaluate(node => node.getAnimations().forEach(animation => animation.play()))
+  await locator.evaluate(node => node.getAnimations({subtree:true}).forEach(animation => animation.play()))
 }
 async function physicalCenter(locator) {
   const box = await locator.boundingBox()
@@ -297,8 +322,17 @@ function assertSameSize(left, right, profile, label, tolerance = 1.5) {
 async function assertGhostGeometry(locator, profile, label) {
   const geometry = await locator.evaluate(node => {
     const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform)
-    const logicalWidth = Math.abs(matrix.a) * node.offsetWidth + Math.abs(matrix.c) * node.offsetHeight
-    const logicalHeight = Math.abs(matrix.b) * node.offsetWidth + Math.abs(matrix.d) * node.offsetHeight
+    // The state layer uses a perspective camera. A 2D bounding box formula
+    // drops the homogeneous coordinate and overreports drift on pitched cards.
+    const style = getComputedStyle(node)
+    const [ox,oy] = style.transformOrigin.split(' ').map(parseFloat)
+    const width = parseFloat(style.width), height = parseFloat(style.height)
+    const corners = [0,width].flatMap(x => [0,height].map(y => {
+      const p = matrix.transformPoint({x:x-ox,y:y-oy})
+      return {x:p.x/p.w, y:p.y/p.w}
+    }))
+    const span = axis => Math.max(...corners.map(p=>p[axis]))-Math.min(...corners.map(p=>p[axis]))
+    const logicalWidth = span('x'), logicalHeight = span('y')
     const rotated = document.documentElement.dataset.l12Rotated === 'true'
     const rect = node.getBoundingClientRect()
     return {
@@ -318,10 +352,21 @@ async function assertGhostGeometry(locator, profile, label) {
     `${profile}: ${label} must preserve width/height/aspect; axes=${geometry.scaleX.toFixed(3)},${geometry.scaleY.toFixed(3)} size-drift=${widthDrift.toFixed(2)}x${heightDrift.toFixed(2)}px`)
 }
 async function finishAnimationFast(locator) {
-  await locator.evaluate(node => node.getAnimations().forEach(animation => {
+  await locator.evaluate(node => node.getAnimations({subtree:true}).forEach(animation => {
     animation.playbackRate = 20
     animation.play()
   }))
+}
+async function verifyShortHandoff(ghost, target, profile) {
+  ok(await target.locator('canvas.short-art').count() === 1, profile + ': short layout requires a canvas')
+  const tile = ghost.locator('[data-l12-short-snapshot="true"] .short-art')
+  ok(await tile.isVisible(), profile + ': short artwork must be painted')
+  const art = await tile.evaluate(canvas => {
+    const ctx = canvas.getContext('2d')
+    return ctx.getImageData(canvas.width/2,canvas.height/2,1,1).data[3]
+  })
+  ok(art > 0, profile + ': cloned short canvas must retain real pixels')
+  assertSameSize(await physicalSize(tile),await physicalSize(target.locator('.short-art')),profile,'short artwork at handoff')
 }
 async function verifyStateGeometry(page, profile, method, from, to, jitter = false) {
   await invoke(page, method)
@@ -343,6 +388,7 @@ async function verifyStateGeometry(page, profile, method, from, to, jitter = fal
   const ghostEnd = await physicalSize(ghost)
   const target = page.locator('[data-card-instance-id="mover-1"]')
   const targetEnd = await physicalSize(target)
+  await verifyShortHandoff(ghost, target, profile)
   assertSameSize(ghostEnd, targetEnd, profile, `${from}→${to} final ghost/authority handoff`)
   await finishAnimationFast(ghost)
   await page.waitForFunction(() => !document.querySelector('.l12-card-state-transition-ghost'), null, { timeout:1500 })
@@ -370,6 +416,7 @@ async function verifyMovementGeometry(page, profile, jitter = false) {
   const ghostEnd = await physicalSize(ghost)
   const target = page.locator('[data-card-instance-id="mover-1"]')
   const targetEnd = await physicalSize(target)
+  await verifyShortHandoff(ghost, target, profile)
   assertSameSize(ghostEnd, targetEnd, profile, 'state→movement final ghost/authority handoff')
   await finishAnimationFast(ghost)
   await waitForMovementQueue(page)
@@ -389,8 +436,15 @@ try {
     const context = await browser.newContext({ viewport: profile.viewport, isMobile: profile.isMobile, hasTouch: profile.hasTouch })
     const page = await context.newPage()
     page.on('pageerror', error => report.errors.push(`${profile.name}: ${error.message}`))
-    await page.goto(`http://127.0.0.1:${port}/__battle-visual-transitions?viewer=${profile.viewer}`, { waitUntil: 'networkidle' })
+    await page.goto(`http://127.0.0.1:${port}/__battle-visual-transitions?interactive=1&landscape=${profile.isMobile?1:0}&viewer=${profile.viewer}`, { waitUntil: 'networkidle' })
     await page.waitForSelector('[data-l12-game-stage]')
+    // Start the timed samples on the fully mounted table. Font and card
+    // decode on first navigation can otherwise consume the whole sample window.
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.allSettled([...document.images].map(image=>image.decode()))
+      for(let i=0;i<12;i++)await new Promise(requestAnimationFrame)
+    })
     await startStateContinuityProbe(page, 'mover-1')
     await invoke(page, 'tap')
     await page.waitForTimeout(40)
@@ -495,8 +549,23 @@ try {
 
     await invoke(page, 'swap')
     await page.waitForTimeout(60)
-    ok(await visibleCount(page, '.l12-zone-flight-ghost') === 1, `${profile.name}: same-frame multi-move must start a tracked queue`)
-    await page.waitForTimeout(1050)
+    // Waiting cards hold their old pixels until their turn. Count active
+    // animations separately and require both physical owners, in order.
+    const swapOrder = await page.evaluate(async () => {
+      const seen = [], until = performance.now() + 1650
+      do {
+        const holders = [...document.querySelectorAll('.l12-zone-flight-ghost')]
+        if (!holders.length) break
+        const running = holders.filter(node=>node.getAnimations().some(a=>a.playState==='running'))
+        if (running.length > 1) throw Error('overlapping swap animations')
+        const id = running[0]?.dataset.movementInstanceId
+        if (id && id !== seen.at(-1)) seen.push(id)
+        await new Promise(requestAnimationFrame)
+      } while (performance.now() < until)
+      return seen
+    })
+    assert.deepEqual(swapOrder,['mover-1','mover-2'],profile.name+' swap queue')
+    ok(await visibleCount(page,'.l12-zone-flight-ghost') === 0, profile.name+' swap holders cleared')
     ok(await page.locator('[data-card-instance-id="mover-1"]').count() === 1 && await page.locator('[data-card-instance-id="mover-2"]').count() === 1, `${profile.name}: both swapped instances must survive without replacement keys`)
 
     await invoke(page, 'attach')
@@ -514,8 +583,9 @@ try {
     await page.waitForTimeout(560)
     ok(await page.locator('[data-card-instance-id="robin-squire"]').count() === 1, `${profile.name}: Robin Hood destination must own the same instance`)
 
+    await page.locator('.l12-zone-flight-ghost[data-movement-instance-id="robin-squire"]').waitFor({state:'detached',timeout:2200})
     await invoke(page, 'triggerNuada')
-    await page.waitForTimeout(80)
+    await page.locator('.public-reveal-animation img[alt="银臂努阿达"]').waitFor({state:'visible',timeout:1800})
     ok(await page.locator('.public-reveal-animation img[alt="银臂努阿达"]').count() === 1, `${profile.name}: Nuada self-trigger must enter shared card-art presentation`)
     ok(await page.locator('.public-reveal-animation img[alt="侍从骑士"]').count() === 0, `${profile.name}: effect target must not masquerade as a source card`)
     await shot(page, `${profile.name}-04-nuada-trigger`)
@@ -530,15 +600,15 @@ try {
     await invoke(page, 'effectThenMove')
     await page.waitForTimeout(90)
     ok(await page.locator('.public-reveal-animation img[alt="银臂努阿达"]').count() === 1, `${profile.name}: lower-sequence effect source must present first`)
-    ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 0, `${profile.name}: higher-sequence movement must not overtake effect source`)
-    await page.waitForTimeout(230)
-    ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: movement must continue after source release`)
+    ok(await flyingCount(page) === 0, `${profile.name}: higher-sequence movement must not overtake effect source`)
+    await page.waitForFunction(()=>[...document.querySelectorAll('.l12-zone-flight-ghost,.zone-card-movement')].some(n=>n.classList.contains('movement-ready')||n.getAnimations().some(a=>a.playState==='running')),null,{timeout:2000})
+    ok(await flyingCount(page) === 1, `${profile.name}: movement must continue after source release`)
     await page.waitForTimeout(650)
 
     await invoke(page, 'openPrompt')
     await invoke(page, 'effectThenMove')
     await page.waitForTimeout(90)
-    ok(await page.locator('.public-reveal-animation').count() === 0 && await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 0, `${profile.name}: modal must pause the shared sequence lane`)
+    ok(await page.locator('.public-reveal-animation').count() === 0 && await flyingCount(page) === 0, `${profile.name}: modal must pause the shared sequence lane`)
     await invoke(page, 'closePrompt')
     await page.waitForTimeout(180)
     ok(await page.locator('.public-reveal-animation img[alt="银臂努阿达"]').count() === 1, `${profile.name}: modal resume must restart at the lower sequence without deadlock`)
@@ -546,35 +616,39 @@ try {
 
     await invoke(page, 'costLeave')
     await page.locator('.l12-zone-flight-ghost,.zone-card-movement').first().waitFor({ state:'visible', timeout:1500 })
-    ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: ordinary field leave cost must retain a moving card visual`)
+    ok(await flyingCount(page) === 1, `${profile.name}: ordinary field leave cost must retain a moving card visual`)
     await shot(page, `${profile.name}-05-field-cost-leave-mid`)
-    await page.waitForTimeout(650)
+    await waitForMovementQueue(page)
     ok(await page.locator('[data-card-instance-id="mover-2"]').count() <= 1, `${profile.name}: leave transition must not duplicate the instance`)
 
     await page.evaluate(() => window.__visualTransitionHarness.setReplay(null))
     await page.evaluate(() => {
       window.__movementTrace = []
       let last = ''
-      new MutationObserver(() => {
-        const node = document.querySelector('.l12-zone-flight-ghost,.zone-card-movement')
-        const current = node?.getAttribute('data-movement-instance-id') ?? ''
-        if (current && current !== last) window.__movementTrace.push(current)
-        last = current
-      }).observe(document.body, { childList:true, subtree:true, attributes:true, attributeFilter:['data-movement-instance-id'] })
+      const poll = () => {
+        const node = Array.from(document.querySelectorAll('.l12-zone-flight-ghost,.zone-card-movement')).find(el =>
+          el.classList.contains('movement-ready') || el.getAnimations().some(a=>a.playState==='running'))
+        if (node && node.dataset.movementKey !== last) {
+          last = node.dataset.movementKey
+          window.__movementTrace.push(node.dataset.movementInstanceId)
+        }
+        requestAnimationFrame(poll)
+      }
+      poll()
     })
     await resetMovementTrace(page)
     await invoke(page, 'millOneForTop')
     await expectAuthorityFaceFlight(page, profile.name, 'top-single', 'S01-01M1', 'single mill')
+    await elementShot(page, page.locator('.zone-card-movement .moving-card,.l12-zone-flight-ghost [data-l12-zone-animation-face]').first(), `${profile.name}-06b-single-mill-face-closeup`)
     await shot(page, `${profile.name}-06-single-mill-face-mid`)
-    await elementShot(page, page.locator('.zone-card-movement .moving-card'), `${profile.name}-06b-single-mill-face-closeup`)
     await waitForMovementQueue(page)
     await expectTrace(page, profile.name, ['top-single'], 'single mill')
 
     await resetMovementTrace(page)
     await invoke(page, 'returnOneTop')
     await expectAuthorityFaceFlight(page, profile.name, 'top-single', 'S01-01M1', 'single grave-to-library-top return')
+    await elementShot(page, page.locator('.zone-card-movement .moving-card,.l12-zone-flight-ghost [data-l12-zone-animation-face]').first(), `${profile.name}-07b-single-return-top-face-closeup`)
     await shot(page, `${profile.name}-07-single-return-top-face-mid`)
-    await elementShot(page, page.locator('.zone-card-movement .moving-card'), `${profile.name}-07b-single-return-top-face-closeup`)
     await waitForMovementQueue(page)
     await expectTrace(page, profile.name, ['top-single'], 'single grave-to-library-top return')
     await expectConcealedLibraryPile(page, profile.name, 'single top return')
@@ -584,7 +658,7 @@ try {
     await invoke(page, 'millManyForTop')
     for (const [instanceId, cardId] of topMany) {
       await expectAuthorityFaceFlight(page, profile.name, instanceId, cardId, `multi-mill ${instanceId}`)
-      ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: multi-mill cards must never overlap`)
+      ok(await flyingCount(page) === 1, `${profile.name}: multi-mill cards must never overlap`)
       if (instanceId === 'top-card-1') await shot(page, `${profile.name}-08-multi-mill-face-mid`)
     }
     await waitForMovementQueue(page)
@@ -594,10 +668,10 @@ try {
     await invoke(page, 'returnManyTop')
     for (const [instanceId, cardId] of topMany) {
       await expectAuthorityFaceFlight(page, profile.name, instanceId, cardId, `multi grave-to-library-top return ${instanceId}`)
-      ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: top-return cards must never overlap`)
+      ok(await flyingCount(page) === 1, `${profile.name}: top-return cards must never overlap`)
       if (instanceId === 'top-card-1') {
+        await elementShot(page, page.locator('.zone-card-movement .moving-card,.l12-zone-flight-ghost [data-l12-zone-animation-face]').first(), `${profile.name}-09b-multi-return-top-face-closeup`)
         await shot(page, `${profile.name}-09-multi-return-top-face-mid`)
-        await elementShot(page, page.locator('.zone-card-movement .moving-card'), `${profile.name}-09b-multi-return-top-face-closeup`)
       }
     }
     await waitForMovementQueue(page)
@@ -609,28 +683,28 @@ try {
     await invoke(page, 'millMany')
     for (const [instanceId, cardId] of bottomMany) {
       await expectAuthorityFaceFlight(page, profile.name, instanceId, cardId, `bottom-batch mill ${instanceId}`)
-      ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: bottom-batch mill cards must never overlap`)
+      ok(await flyingCount(page) === 1, `${profile.name}: bottom-batch mill cards must never overlap`)
       if (instanceId === 'mill-card-1') await shot(page, `${profile.name}-10-multi-mill-for-bottom-face-mid`)
     }
     await waitForMovementQueue(page)
     await expectTrace(page, profile.name, bottomMany.map(([instanceId]) => instanceId), 'bottom-batch multi-mill')
-    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').textContent() === '4'
+    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').evaluate(el=>el.firstChild.textContent) === '4'
       && await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] img[alt="磨牌三"]').count() === 1, `${profile.name}: final graveyard count and top card must match the ordered mills`)
 
     await resetMovementTrace(page)
     await invoke(page, 'returnMilled')
     for (const [instanceId, cardId] of bottomMany) {
       await expectAuthorityFaceFlight(page, profile.name, instanceId, cardId, `multi grave-to-library-bottom return ${instanceId}`)
-      ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: bottom-return cards must never overlap`)
+      ok(await flyingCount(page) === 1, `${profile.name}: bottom-return cards must never overlap`)
       if (instanceId === 'mill-card-1') {
+        await elementShot(page, page.locator('.zone-card-movement .moving-card,.l12-zone-flight-ghost [data-l12-zone-animation-face]').first(), `${profile.name}-11b-multi-return-bottom-face-closeup`)
         await shot(page, `${profile.name}-11-multi-return-bottom-face-mid`)
-        await elementShot(page, page.locator('.zone-card-movement .moving-card'), `${profile.name}-11b-multi-return-bottom-face-closeup`)
       }
     }
     await waitForMovementQueue(page)
     await expectTrace(page, profile.name, bottomMany.map(([instanceId]) => instanceId), 'multi grave-to-library-bottom return')
     await expectConcealedLibraryPile(page, profile.name, 'multi bottom return')
-    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').textContent() === '1'
+    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').evaluate(el=>el.firstChild.textContent) === '1'
       && await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] img[alt^="磨牌"]').count() === 0, `${profile.name}: returned cards must leave the final graveyard without changing the unrelated card`)
 
     await invoke(page, 'duplicateDiscardSnapshots')
@@ -641,10 +715,10 @@ try {
     ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 0, `${profile.name}: reentrant snapshots must not replay the same discard fact`)
     await invoke(page, 'returnDuplicateCard')
     await expectAuthorityFaceFlight(page, profile.name, 'duplicate-discard', 'S01-04M2', 'single grave-to-library-bottom return')
-    ok(await visibleCount(page, '.l12-zone-flight-ghost,.zone-card-movement') === 1, `${profile.name}: a later real movement of the same instance must not be deduplicated`)
+    ok(await flyingCount(page) === 1, `${profile.name}: a later real movement of the same instance must not be deduplicated`)
     await waitForMovementQueue(page)
     await expectConcealedLibraryPile(page, profile.name, 'single bottom return')
-    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').textContent() === '1'
+    ok(await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] .pile-count').evaluate(el=>el.firstChild.textContent) === '1'
       && await page.locator('[data-player-index="0"] [data-l12-zone="graveyard"] img[alt="佣兵部队"]').count() === 0, `${profile.name}: real second movement must match the final library state`)
 
     await resetMovementTrace(page)
@@ -718,10 +792,9 @@ try {
         })
         document.querySelectorAll('.l12-card-state-transition-ghost').forEach(node => {
           const key = node.getAttribute('data-visual-transition-key') ?? ''
-          const name = node.querySelector('img')?.getAttribute('alt') ?? ''
           if (key && !seen.state.has(key)) {
             seen.state.add(key)
-            window.__entryVisualTrace.state.push(name)
+            window.__entryVisualTrace.state.push(key)
           }
         })
         document.querySelectorAll('.public-reveal-animation').forEach(node => {
@@ -744,7 +817,7 @@ try {
     await invoke(page, 'playGalahadTrialRuneChain')
     await waitForMovementTrace(page)
     await waitForMovementQueue(page)
-    await page.waitForTimeout(650)
+    await page.waitForFunction(()=>!document.querySelector('.l12-card-state-transition-ghost,.public-reveal-animation'),null,{timeout:6000})
     const entryTrace = await page.evaluate(() => {
       const authority = document.querySelector('[data-card-instance-id="triggered-entrant"]')
       return {
@@ -757,7 +830,7 @@ try {
     })
     const entryReservationCount = entryTrace.reservationCount - entryReservationBaseline
     const galahadZoneCount = entryTrace.zone.filter(instanceId => instanceId === 'triggered-entrant').length
-    const galahadStateCount = entryTrace.state.filter(name => name === '加拉哈德').length
+    const galahadStateCount = entryTrace.state.filter(key => key.includes(':triggered-entrant:active>rested')).length
     const galahadEffectCardCount = entryTrace.effectCards.filter(name => name === '加拉哈德').length
     const galahadEffectHintCount = entryTrace.effectHints.filter(key => key.includes('play:galahad-trial-rune')).length
     ok(entryTrace.authorityMovementCount === 1 && entryReservationCount === 1
@@ -993,8 +1066,17 @@ try {
   await adversarialPage.goto(`http://127.0.0.1:${port}/__battle-visual-transitions?viewer=0`, { waitUntil:'networkidle' })
   await adversarialPage.waitForSelector('[data-l12-game-stage]')
   await adversarialPage.evaluate(() => window.__visualTransitionHarness.setReplay(8))
+  // A public hand-to-relic play shares the entry transaction. The
+  // ordinary play gets one image followed by the effect receipt.
+  await invoke(adversarialPage, 'playEntryArtifact')
+  await waitForMovementQueue(adversarialPage)
+  const artifactHint = adversarialPage.locator('[data-presentation-kind="entry-continuation"]')
+  await artifactHint.waitFor({ state:'visible', timeout:1800 })
+  ok((await artifactHint.textContent()).includes('圣物效果正常展示。')
+    && await adversarialPage.locator('[data-presentation-kind="full-card"]').count() === 0,
+    'public hand-to-relic effect continues without a duplicate full-card presentation')
+  await artifactHint.waitFor({state:'detached',timeout:2500})
   for (const [method, name] of [
-    ['playEntryArtifact', '登场圣物'],
     ['putGraveyardEntrant', '墓地置入军团'],
     ['putLibraryEntrant', '牌库置入军团'],
     ['putUnknownOriginEntrant', '未知来源置入军团'],
@@ -1034,7 +1116,8 @@ try {
   const rotatedContext = await browser.newContext({ viewport:{ width:390, height:844 }, isMobile:true, hasTouch:true })
   const rotatedPage = await rotatedContext.newPage()
   rotatedPage.on('pageerror', error => report.errors.push(`mobile-portrait-rotated: ${error.message}`))
-  await rotatedPage.goto(`http://127.0.0.1:${port}/__battle-visual-transitions?viewer=0&landscape=1`, { waitUntil:'networkidle' })
+  await rotatedPage.addInitScript(()=>localStorage.setItem('l12-battle-orientation-v1','landscape'))
+  await rotatedPage.goto(`http://127.0.0.1:${port}/__battle-visual-transitions?viewer=0&landscape=1&short-defenders`, { waitUntil:'networkidle' })
   await rotatedPage.waitForSelector('html[data-l12-rotated="true"] [data-l12-game-stage]')
   ok(await rotatedPage.locator('#l12-landscape-teleports').count() === 1,
     'mobile-portrait-rotated: logical canvas must expose one shared animation host')
@@ -1114,7 +1197,7 @@ try {
   await invoke(rotatedPage, 'swap')
   await rotatedPage.waitForFunction(() => (document.querySelector('.l12-zone-flight-ghost')?.getAnimations().length ?? 0) > 0,
     null, { timeout:1500 })
-  const jitterGhost = rotatedPage.locator('.l12-zone-flight-ghost')
+  const jitterGhost = rotatedPage.locator('.l12-zone-flight-ghost[data-movement-instance-id="mover-1"]')
   const jitterMovementKey = await jitterGhost.getAttribute('data-movement-key')
   // Freeze a known in-flight frame so this assertion measures cancellation,
   // not whether the naturally short animation happened to finish first.
@@ -1133,11 +1216,18 @@ try {
   ok(JSON.stringify(jitterTrace) === JSON.stringify(['mover-1', 'mover-2']),
     `mobile-portrait-rotated: viewport jitter must not drop or replay queued instance movements: ${jitterTrace.join(',')}`)
 
+  await rotatedPage.locator('[data-card-instance-id="rested-defender"].short-card.tapped').waitFor({timeout:2000})
   await invoke(rotatedPage, 'defeatRestedDefender')
   const rotatedDefeatGhost = rotatedPage.locator('.l12-combat-defeat-ghost')
   await rotatedDefeatGhost.waitFor({ state:'attached', timeout:1500 })
   ok(await rotatedDefeatGhost.evaluate(node => node.parentElement?.id) === 'l12-landscape-teleports',
     'mobile-portrait-rotated: combat defeat ghost must share the transformed logical canvas')
+  await setAnimationProgress(rotatedDefeatGhost, 0)
+  ok(await rotatedDefeatGhost.evaluate(wrapper => {
+    const art = wrapper.querySelector('[data-l12-short-snapshot] .short-art')
+    return !!art && Math.abs(new DOMMatrixReadOnly(getComputedStyle(wrapper).transform).b) < .01
+      && Math.abs(new DOMMatrixReadOnly(getComputedStyle(art).transform).b - .875) < .01
+  }), 'rotated short defender keeps the readout upright and the art sideways')
   await setAnimationProgress(rotatedDefeatGhost, .999)
   const rotatedDefeatEnd = await physicalCenter(rotatedDefeatGhost)
   const rotatedGraveTarget = await physicalCenter(rotatedPage.locator('[data-player-index="1"] [data-l12-zone="graveyard"]'))
@@ -1148,6 +1238,19 @@ try {
   await rotatedPage.waitForFunction(() => !document.querySelector('.l12-combat-defeat-ghost'), null, { timeout:1800 })
 
   await rotatedPage.evaluate(() => { window.__rotatedMovementTrace = []; window.__rotatedMovementKeys = new Set() })
+
+  await rotatedPage.locator('[data-card-instance-id="active-defender"].short-card:not(.tapped)').waitFor({timeout:2000})
+  await rotatedPage.evaluate(()=>window.__visualTransitionHarness.defeatRestedDefender(true))
+  const simultaneous = rotatedPage.locator('.l12-combat-defeat-ghost[data-card-instance-id="active-defender"]')
+  await simultaneous.waitFor({state:'attached',timeout:2000})
+  await setAnimationProgress(simultaneous,0)
+  ok(await simultaneous.evaluate(wrapper=>{
+    const art = wrapper.querySelector('[data-l12-short-snapshot] .short-art')
+    return !!art && Math.abs(new DOMMatrixReadOnly(getComputedStyle(wrapper).transform).b)<.01
+      && Math.abs(new DOMMatrixReadOnly(getComputedStyle(art).transform).b - .875)<.01
+  }), 'same-revision defeat uses the explicit rested posture of the previously active defender')
+  await finishAnimationFast(simultaneous)
+  await simultaneous.waitFor({state:'detached',timeout:1800})
   await invoke(rotatedPage, 'playTriggeredEntrant')
   await rotatedPage.waitForFunction(() => (window.__rotatedMovementTrace?.length ?? 0) >= 1, null, { timeout:2500 })
   await waitForMovementQueue(rotatedPage)

@@ -50,7 +50,13 @@ assert.ok(playerMat.includes('class="card-ability-action"') && playerMat.include
   && css.includes('min-height:44px !important; height:44px !important')
   && css.includes('> .card-ability-action,')
   && css.includes('order:90'), 'mobile field active effects must have a dedicated ordered 44px hit box above end turn')
-for (const file of ['PromptOverlay','MasterOverlay','GraveyardOverlay','PlayerMat']) assert.ok(read(`src/l12/game/${file}.vue`).includes('mobileDock?.context'))
+assert.ok(read('src/l12/game/PromptOverlay.vue').includes('mobileDock?.context'))
+assert.ok(board.includes('<BattleDockPortal lane="context"><nav :ref="bindInspectionReturns"')
+  && board.includes('battleDock.inspections = el instanceof HTMLElement ? el : null'))
+for (const file of ['MasterOverlay','GraveyardOverlay','PlayerMat']) {
+  const markup = read(`src/l12/game/${file}.vue`)
+  assert.ok(markup.includes('mobileDock?.inspections ? mobileDock.inspections : landscapeTeleportTarget()'), file)
+}
 assert.ok(!board.includes('mobileInspectorOpen.value = true'), 'selecting an object must not force the inspector open')
 assert.ok(!board.includes('mobileIdentityOpen'), 'mobile identity must stay expanded without a collapse control')
 assert.ok(!board.includes('>双方信息</button>'), 'mobile identity must not expose a collapse control')

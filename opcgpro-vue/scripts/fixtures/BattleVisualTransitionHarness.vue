@@ -41,8 +41,13 @@ const festivalHandCard = card('festival-hand-card', '陵墓守卫', 'S01-0212', 
 const festivalGraveCard = card('festival-grave-card', '卡诺匹斯罐 一', 'S01-0208', false, faceUrl('S01-0208'))
 const finn = card('finn-optional-ready', '芬恩', 'S02-0610', true)
 const nuada = { ...card('nuada-source', '银臂努阿达', 'ST06-M1'), cardType: 'master' }
-const restedDefender = card('rested-defender', '休整守军', 'S01-01M1', true, faceUrl('S01-01M1'))
-const activeDefender = card('active-defender', '活跃守军', 'S01-01M2', false, faceUrl('S01-01M2'))
+// Master thumbnails exercise fallback art. Use a real short-art legion for
+// canvas handoff and same-revision death checks.
+const shortDefenders = harnessParams.has('short-defenders')
+const restedDefender = shortDefenders ? card('rested-defender', '休整守军', 'S02-0609', true)
+  : card('rested-defender', '休整守军', 'S01-01M1', true, faceUrl('S01-01M1'))
+const activeDefender = shortDefenders ? card('active-defender', '活跃守军', 'S02-0609')
+  : card('active-defender', '活跃守军', 'S01-01M2', false, faceUrl('S01-01M2'))
 const plainEntrant = card('plain-entrant', '普通登场军团', 'S01-02M1', false, faceUrl('S01-02M1'))
 // Mirrors the server's ordinary public serialization defaults. identityKnown
 // is only meaningful for covered cards and remains false on public event cards.
@@ -538,15 +543,20 @@ const api = {
     game.prompts = []
     publish({ type:'effect-declined', playerIndex:0, text:'芬恩选择不消耗1符文转为活跃', cards:[finn] })
   },
-  defeatRestedDefender() {
-    const defeated = game.players[1].field.flat().find(item => item?.instanceId === restedDefender.instanceId)
-    if (!defeated) return
+  defeatRestedDefender(simultaneous = false) {
+    const id = simultaneous ? activeDefender.instanceId : restedDefender.instanceId
+    const previous = game.players[1].field.flat().find(item => item?.instanceId === id)
+    if (!previous) return
+    const defeated = simultaneous ? { ...previous, tapped:true } : previous
     game.players[1].field = game.players[1].field.map(row => row.map(item => item?.instanceId === defeated.instanceId ? null : item))
     game.players[1].graveyard = [...(game.players[1].graveyard ?? []), defeated]
     game.players[1].graveyardCount = game.players[1].graveyard.length
     publishBatch([
+      ...(simultaneous ? [{ type:'state', playerIndex:1, text:'守军休整', cards:[defeated],
+        playerCardStateTransition:{ instanceId:id, fromTapped:false, toTapped:true } }] : []),
       { type:'combat', playerIndex:0, text:'侍从骑士造成2000点战斗伤害并击杀休整守军', cards:[mover, defeated] },
-      { type:'leave', playerIndex:1, text:'休整守军阵亡进入墓地', cards:[defeated] },
+      { type:'leave', playerIndex:1, text:'休整守军阵亡进入墓地', cards:[defeated],
+        playerDeparture:{ code:'defeat', zone:'graveyard', cause:'combat' } },
     ])
   },
   returnDuplicateCard() {

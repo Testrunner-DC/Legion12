@@ -129,17 +129,33 @@ watch([showFriends, showTools, responseOpen], (open, was) => {
   if (!anyOpen && anyWas && dockOpener) {
     const opener = dockOpener
     dockOpener = null
-    requestAnimationFrame(() => { if (opener.isConnected && opener.getClientRects().length) opener.focus() })
+    requestAnimationFrame(() => {
+      if (drawDialog.value || toolsDialog.value || document.querySelector('dialog[open]')) return
+      if (opener.isConnected && opener.getClientRects().length) opener.focus()
+      else document.querySelector<HTMLElement>('.l12-prompt-overlay:not(.minimized) [tabindex="-1"]')?.focus({preventScroll:true})
+    })
   }
 })
 // The incoming draw covers any open tool form. Give the temporary close
 // button focus first, and return to the form when the draw is dismissed.
-watch([toolsDialog, drawDialog, toolView, busy], ([tools, draw]) => {
-  const dialog = draw ?? tools
+function focusUtilityDialog() {
+  const dialog = drawDialog.value ?? toolsDialog.value
   if (!dialog || dialog.contains(document.activeElement) || document.querySelector('dialog[open]')) return
   const checked = dialog.querySelector<HTMLInputElement>('input:checked:enabled')
   if (checked) checked.focus()
   else focusDialog(dialog)
+}
+watch([toolsDialog, drawDialog, toolView, busy], focusUtilityDialog, { flush:'post' })
+// A native session dialog may close after a draw arrived. Its browser-driven
+// focus restoration must stop at the highest remaining dialog.
+watch([toolsDialog, drawDialog], ([tools, draw], _, cleanup) => {
+  if (!tools && !draw) return
+  document.addEventListener('focusin', focusUtilityDialog)
+  document.addEventListener('close', focusUtilityDialog, true)
+  cleanup(() => {
+    document.removeEventListener('focusin', focusUtilityDialog)
+    document.removeEventListener('close', focusUtilityDialog, true)
+  })
 }, { flush:'post' })
 
 function onToolTab(event: KeyboardEvent) {

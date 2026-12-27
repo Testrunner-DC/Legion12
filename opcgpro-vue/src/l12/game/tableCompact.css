@@ -195,7 +195,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
     & .battlefield-half .commander-zone .master-column {align-self:center!important;transform:translateY(0)!important;height:calc(var(--portrait-field) * .45)!important;min-height:0!important}
     & .battlefield-half .commander-zone .mini-master {width:min(13vw,calc(var(--portrait-card) * .63),calc((var(--portrait-field) - 40px) / 1.4))!important;height:auto!important;max-height:none!important}
     & .battlefield-half .mobile-hand-count {inset:0 auto auto 4px!important;height:13px!important;font-size:10px!important}
-    & .battlefield-half .commander-zone .mini-master .master-name {inset:calc(100% - 1px) -48% auto!important;margin-top:.8em!important}
+    & .battlefield-half .commander-zone .mini-master .master-name {inset:calc(100% - 1px) -48% auto!important;margin-top:clamp(.8em,2vh - 5px,1em)!important}
     & .battlefield-half .commander-zone .mini-master .master-name {font-size:9px!important}
     & .battlefield-half .commander-zone .mini-master .master-health {font-size:10px!important}
     & .battlefield-half .commander-zone .relic-zone {min-height:0!important;height:94%!important;align-self:end!important;font-size:10px!important}
@@ -204,6 +204,9 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
   }
 }
 
+@media(min-height:701px) and (max-width:600px) {
+  html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .master-column {transform:none!important}
+}
 @media(max-height:602px) {
   html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape-board .battlefield-half .commander-zone .master-column {transform:translateY(2px)!important}
 }
@@ -229,6 +232,11 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
   }
 }
 
+/* Leave room for the power box including its minimum height and bottom inset. */
+html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-tile:has(.card-power) .card-name {
+  bottom:max(16px, calc(23% + 4px), calc(1.25 * clamp(10px, var(--l12-mobile-card-h) * .18, 16px) + 4px))!important;
+}
+
 /* Allow the power digits to clear the bottom card border. */
 html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-tile .card-power {
   display:flex!important; align-items:center; justify-content:center;
@@ -245,7 +253,7 @@ html[data-l12-battle-portrait] #app .mobile-primary-hand .hand-card-wrap .card-t
       width:46px!important; inset:calc(100% - 1px) auto auto 50%!important; transform:translateX(-50%);
     }
     & .left-rail .mobile-current-disaster-value b {max-width:36px!important}
-    & .battlefield-half .commander-zone .master-column {transform:none!important}
+    & .battlefield-half .commander-zone .master-column {transform:translateY(-1px)!important}
     & .mobile-primary-hand .hand-card-wrap:not(:last-child) {margin-right:-1.5vw!important}
     & .battlefield-half .formation-slot .card-tile .card-power {
       font-size:9px!important;min-height:10px!important;letter-spacing:-.35px!important;

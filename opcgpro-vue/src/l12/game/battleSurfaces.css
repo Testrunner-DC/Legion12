@@ -293,3 +293,68 @@ html[data-l12-mobile=true][data-l12-viewport] .prompt-panel .prompt-action-foote
   flex-basis:max(8em,var(--l12-dialog-action-w));
   width:max(8em,var(--l12-dialog-action-w));
 }
+
+/* Restore controls share a real slot. An inactive dialog must not keep its
+   full-screen backdrop, hitbox or fixed stacking context in the slot. */
+:is(#app .record-log, #l12-landscape-teleports .mobile-battle-dock) .battle-inspection-returns {
+  display:none;
+  &:has(button) {
+    display:grid; flex:0 0 auto; gap:4px; width:100%; min-width:0;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    margin:0; padding:0; box-sizing:border-box;
+  }
+  & .minimized, & .minimized > section {
+    display:contents !important;
+    pointer-events:none !important;
+  }
+  & .minimized button {
+    pointer-events:auto !important; width:100% !important; min-width:0 !important;
+    height:44px !important; min-height:0 !important; padding:0 2px !important;
+    margin:0 !important; box-sizing:border-box; justify-content:center;
+    font-size:18px !important; line-height:1.1; white-space:nowrap;
+    border:1px solid #80cfc9; color:#e8faf5; background:#14333f; box-shadow:none;
+  }
+  & .minimized:only-child button { grid-column:1/-1 }
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns .minimized button {
+  height:32px !important; font-size:11px !important; white-space:normal;
+  word-break:keep-all; overflow-wrap:anywhere; text-wrap:balance;
+}
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(button) {
+  display:flex; width:max-content; align-items:center;
+  & .minimized button { width:72px !important; font-size:13px !important; flex:none }
+}
+
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(> :nth-child(3)):not(:has(> :nth-child(4))) {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+@media (max-height:340px), (max-width:340px) {
+  html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(button) { row-gap:2px }
+}
+
+#l12-landscape-teleports:has(.relic-picker) .mobile-card-inspector-handle-global { visibility:hidden!important; pointer-events:none!important }
+
+/* Only one row is free between clock, record and main action on a short board. */
+@media (max-height:319px), (max-width:319px) {
+  html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock__context:has(> .battle-inspection-returns button) {
+    padding-top:32px;
+  }
+  html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(> :nth-child(4)) {
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;
+    & .minimized button { padding:0!important;font-size:10px!important }
+  }
+}
+
+/* Trial, master, grave and two faction returns can coexist. Keep all five
+   targets reachable without first dismissing a neighbour. */
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(> :nth-child(5)) .minimized button {
+  width:min(72px,calc((var(--l12-viewport-width,100vw) - 26px)/5)) !important;
+  font-size:12px !important;
+}
+html:not([data-l12-battle-portrait]) #l12-landscape-teleports .mobile-battle-dock .battle-inspection-returns:has(> :nth-child(5)) {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  @media (max-height:319px), (max-width:319px) {
+    grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;
+    & .minimized button { border-width:0;box-shadow:inset 0 0 0 1px #80cfc9;font-size:9px!important }
+  }
+}

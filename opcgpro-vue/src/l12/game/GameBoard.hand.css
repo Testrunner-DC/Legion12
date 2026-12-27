@@ -19,7 +19,9 @@ html[data-l12-battle-portrait] #app .mobile-landscape-board .board-center:has(> 
   min-width:var(--short-hand-width) !important;
   flex-basis:var(--short-hand-width) !important;
 }
-#app .mobile-landscape-board[data-card-view="short"] .felt-board .formation-slot .card-tile.short-card {
+/* Reserve the destination before the replacement tile paints its canvas.
+   Movement takes its landing measurement in the first post-render tick. */
+#app .mobile-landscape-board[data-card-view="short"] .felt-board .formation-slot .card-tile:is(.short-card,:has(> canvas.short-art)) {
   width:calc(var(--l12-mobile-card-h) * 7 / 8) !important;
   min-width:0 !important;
   max-width:100% !important;

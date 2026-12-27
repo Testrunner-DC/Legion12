@@ -688,3 +688,18 @@ html[data-l12-battle-portrait][data-l12-mobile=true] #l12-landscape-teleports {
     & .prompt-minimized-bar > button { flex-basis:80px }
   }
 }
+
+/* Keep the record shortcut on its normal baseline when only inspection
+   returns use the strip above it. Other decisions keep their scroll lane. */
+html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__context:has(> .battle-inspection-returns button) {
+  touch-action:auto;
+  &:not(:has(> :is(.board-control-restore,.mobile-record-restore,.mobile-morale-restore,.combat-decision-restore,.minimized,.folded,.board-target-controls,.card-context-actions,.board-mode-hint,.combat-presentation,.passive-waiting,.counter-dock,.no-target))) {
+    overflow:visible!important;
+    & > .battle-inspection-returns {
+      position:absolute!important;bottom:46px;right:calc(-2px - var(--portrait-main));
+      box-sizing:border-box;width:calc(var(--l12-viewport-width,100vw) - 8px)!important;
+      justify-content:safe center;overflow:auto;pointer-events:none;
+      & button { pointer-events:auto }
+    }
+  }
+}

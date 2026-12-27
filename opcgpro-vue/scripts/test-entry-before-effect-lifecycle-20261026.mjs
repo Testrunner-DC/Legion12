@@ -357,8 +357,12 @@ function actualPromptRouting({ prompt = null, waitingPrompt = null, phase = 'Mai
     computed,
     visibleBoardPromptId,
     visiblePromptModal,
-    graveyardPlayer: ref(null),
-    masterPlayerIndex: ref(null),
+    viewingSeat: compileExpression(boardTree, variableInitializer(boardTree, 'viewingSeat'), {
+      computed, graveyardPlayer: ref(null), graveyardFolded: ref(false),
+      viewingMaster: compileExpression(boardTree, variableInitializer(boardTree, 'viewingMaster'), {
+        computed, masterPlayerIndex: ref(null), masterFolded: ref(false),
+      }),
+    }),
     customDisasterSlot: ref(null),
     mobileRecordOpen: ref(false),
     mobileMoralePickerOpen: ref(false),

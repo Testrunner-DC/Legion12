@@ -83,7 +83,8 @@ function captureEntryLandingCard(card: Card, eventIndex: number): CapturedCard |
     pixelsReady: snapshotDecodedAuthoritativeCardVisual(face, ghost),
   }
   if (!snapshot.pixelsReady) return null
-  const landedCard = { ...card, tapped: rotation === 90 }
+  const landedCard = { ...card, tapped: face.dataset?.l12ShortSnapshot
+    ? face.dataset.l12ShortTapped === 'true' : rotation === 90 }
   return { ...snapshot, card:landedCard, eventIndex, snapshot }
 }
 
@@ -346,7 +347,7 @@ function prepareDefeat(captured: CapturedCard, event: ActionEvent, index: number
     // The decoded face explicitly restores visibility. Keep its pixels clipped
     // while prepared; descendants and opacity animations cannot bypass this.
     visibility: 'hidden', clipPath: 'inset(50%)', border: '0', outline: 'none', background: 'transparent', boxShadow: 'none',
-    transform: `rotate(${captured.card.tapped ? 90 : 0}deg)`,
+    transform: `rotate(${captured.card.tapped && !ghost.dataset.l12ShortSnapshot ? 90 : 0}deg)`,
   })
   ghost.removeAttribute('id')
   ghost.removeAttribute('data-card-instance-id')
@@ -355,6 +356,10 @@ function prepareDefeat(captured: CapturedCard, event: ActionEvent, index: number
   })
   ghost.classList.remove('tapped', 'selected')
   ghost.dataset.l12CombatAnimationFace = 'true'
+  // A state change and a defeat may arrive together. The old DOM supplies
+  // pixels, while the explicit event carries the final posture.
+  if (ghost.dataset.l12ShortSnapshot && captured.card.tapped != null)
+    ghost.dataset.l12ShortTapped = String(captured.card.tapped)
   Object.assign(ghost.style, {
     width: '100%', height: '100%', margin: '0', pointerEvents: 'none', visibility: 'visible',
     transform: 'none', transition: 'none', border: '0', outline: 'none', background: 'transparent', boxShadow: 'none', appearance: 'none',
@@ -390,7 +395,7 @@ function animateDefeat(captured: CapturedCard, event: ActionEvent, index: number
   const dx = graveRect ? graveRect.left + graveRect.width / 2 - (captured.rect.left + captured.rect.width / 2) : 0
   const dy = graveRect ? graveRect.top + graveRect.height / 2 - (captured.rect.top + captured.rect.height / 2) : 18
   const duration = presentationDuration(920, 260, 160)
-  const angle = captured.card.tapped ? 90 : 0
+  const angle = captured.card.tapped && !captured.ghost.dataset.l12ShortSnapshot ? 90 : 0
   const start = `translate3d(0,0,0) rotate(${angle}deg) scale(1)`
   const end = `translate3d(${dx}px,${dy}px,0) rotate(${angle}deg) scale(.44)`
   const frames = l12BattleMotionDisabled() ? [

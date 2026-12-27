@@ -99,10 +99,10 @@ assert.match(board, /:inspection-only="hasBlockingPrompt"/,
   assert(start > 0 && end > start)
   const state = {
     computed, mobileLandscapeViewport: ref(false), inspectorFocusCard: ref({}), activeCounter: ref(null),
-    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), visiblePromptModal: ref(false), presentationPrompts: ref([]), promptOverlayRef: ref(null),
+    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), graveyardFolded: ref(false), masterFolded: ref(false), visiblePromptModal: ref(false), presentationPrompts: ref([]), promptOverlayRef: ref(null),
   }
   const inspect = new Function(...Object.keys(state),
-    ts.transpile(board.slice(start,end),{target:ts.ScriptTarget.ES2022}) + '\nreturn modalInspectorVisible')(...Object.values(state))
+    ts.transpile(board.slice(board.indexOf('const viewingMaster ='),board.indexOf('const boardTargetIds =')) + board.slice(start,end),{target:ts.ScriptTarget.ES2022}) + '\nreturn modalInspectorVisible')(...Object.values(state))
   assert.equal(inspect.value, false, 'a focused card alone must never block animations')
   state.visiblePromptModal.value = true
   for(const kind of ['response','search','library-search']) {
@@ -119,6 +119,10 @@ assert.match(board, /:inspection-only="hasBlockingPrompt"/,
   for (const dialog of [state.graveyardPlayer, state.masterPlayerIndex]) {
     dialog.value = 0
     assert.equal(inspect.value, true, 'opening a separate inspection dialog must still show card details')
+    const folded = dialog === state.graveyardPlayer ? state.graveyardFolded : state.masterFolded
+    folded.value = true
+    assert.equal(inspect.value, false, 'a folded inspector no longer pauses the table')
+    folded.value = false
     dialog.value = null
   }
 }

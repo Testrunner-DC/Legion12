@@ -107,11 +107,12 @@
   background:#0a151a;
   border-radius:0;
 }
-#app .mobile-landscape-board .felt-board .formation-slot .battlefield-legion-card.short-card.tapped {
+#app .mobile-landscape-board .felt-board .formation-slot .battlefield-legion-card:is(.short-card,:has(> canvas.short-art)).tapped {
   transform:none !important;
   background:transparent;
 }
-#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card.tapped .short-art {
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.short-card.tapped .short-art,
+#app .mobile-landscape-board .formation-slot .battlefield-legion-card.tapped:has(> canvas.short-art):not(.short-card) > picture {
   transform:rotate(90deg) scale(.875);
   filter:brightness(.78);
 }
@@ -176,4 +177,15 @@
     & .card-power { left:0!important; width:100%!important; height:9px!important; bottom:0!important; font-size:9px!important; letter-spacing:-.3px; padding:0!important; border-block-width:0 }
     & .card-name { bottom:9px }
   }
+}
+
+/* The animation host sits outside the board. Retain the same inner canvas
+   dimensions even when the presentation layer clears the ordinary border. */
+.card-tile[data-l12-short-snapshot] {
+  box-sizing:border-box;
+  border:1px solid transparent !important;
+}
+.card-tile[data-l12-short-tapped="true"] > .short-art {
+  transform:rotate(90deg) scale(.875);
+  filter:brightness(.78);
 }

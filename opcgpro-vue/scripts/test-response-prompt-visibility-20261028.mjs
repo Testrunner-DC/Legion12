@@ -253,7 +253,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     promptOverlayRef: ref(null),
     focusCard: ref(null), promptAutoFocusCard: ref(null), targetSource: ref(null), mobileLandscapeViewport: ref(mobile),
     boardControlMinimized: ref(false), promptMinimized: ref(false), presentationReservationEpoch: ref(0),
-    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), customDisasterSlot: ref(null),
+    graveyardPlayer: ref(null), masterPlayerIndex: ref(null), graveyardFolded: ref(false), masterFolded: ref(false), customDisasterSlot: ref(null),
     mobileRecordOpen: ref(false), mobileMoralePickerOpen: ref(false), mobileTrialAbilityCard: ref(null),
     mobileTrialAbilityMinimized: ref(false), selectedId: ref(null), mode: ref('play'), playArmed: ref(false),
     defenseIds: ref([]), supportIds: ref([]), inlinePromptInfoOpen: ref(false), closeMobileTrialAbility() {} }
@@ -266,7 +266,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
   for (const name of ['inspectorFocusCard', 'hasBlockingPrompt', 'deferredEntryPromptIds', 'presentationPrompts',
     'boardTargetPrompt', 'boardSlotPrompt', 'resourceSelectionPrompt', 'visibleInlinePromptIds', 'activeBoardPromptIds',
     'activeBoardPromptId', 'promptOverlayMounted', 'visibleBoardPromptIds', 'visibleBoardPromptId',
-    'routedPromptModal', 'visiblePromptModal', 'modalInspectorVisible', 'modalPresentationPaused'])
+    'routedPromptModal', 'visiblePromptModal', 'viewingMaster', 'viewingSeat', 'modalInspectorVisible', 'modalPresentationPaused'])
     board[name] = value('board', name, board)
   board.clearOrdinaryInteractionState = actualFunction('board', 'clearOrdinaryInteractionState', board)
   if (sources.board.includes('function otherSide(')) board.otherSide = actualFunction('board', 'otherSide', board)
@@ -298,7 +298,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     overlay[name] = value('overlay', name, overlay)
   for (const name of ['isInternalChoiceValue', 'naturalChoiceLabel', 'isDeclineChoiceForPrompt', 'isDeclineChoice',
     'currentValidSelection', 'isActivationCancellationSelection', 'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable',
-    'withPromptBinding', 'resolveChoice', 'toggle', 'confirm', 'focusChoice', 'expandPrompt'])
+    'withPromptBinding', 'resolveChoice', 'toggle', 'confirm', 'focusChoice', 'promptCovered', 'expandPrompt'])
     overlay[name] = actualFunction('overlay', name, overlay)
   overlay.activeSelected = computed(() => overlay.currentValidSelection())
   const pendingReservations = new Set()

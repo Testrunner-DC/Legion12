@@ -198,8 +198,13 @@ watch(minimized, folded => {
 // because the template is also mounted by the visibility contract harness, which
 // builds its own binding context and would not define a new template handler.
 const PROMPT_FOCUSABLE = 'button:not(:disabled),summary,a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
+// A replacement prompt can arrive while the player is answering a draw or
+// inspecting a card. No background focus, Tab trap or Escape handling then.
+function promptCovered() {
+  return Boolean(document.querySelector('dialog[open],.battle-modal-mask,.mobile-card-inspector,.mobile-record-overlay,.mobile-trial-ability-dialog,.master-overlay:not(.minimized),.graveyard-overlay:not(.minimized),.faction-effect-overlay:not(.minimized)'))
+}
 function onPromptKeydown(event: KeyboardEvent) {
-  if (!visible.value || minimized.value) return
+  if (event.defaultPrevented || !visible.value || minimized.value || promptCovered()) return
   const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-panel,.order-stage,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
   if (event.key === 'Tab' && panel) {
     // Deliberately non-modal: card inspection stays available while deciding, so
@@ -221,12 +226,14 @@ let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
   minimized.value = true
   await nextTick()
+  if (promptCovered()) return
   if (counter.value || passOnly.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-restore,.no-target .resume')?.focus()
   else expandButton.value?.focus()
 }
 async function expandPrompt() {
   minimized.value = false
   await nextTick()
+  if (promptCovered()) return
   if (counter.value || passOnly.value || noTarget.value) counterHost.value?.querySelector<HTMLElement>('.counter-fold,.no-target header button')?.focus()
   document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-minimize,.library-fold,.grave-fold,.reveal-fold)')?.focus()
 }
@@ -235,7 +242,7 @@ watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () =
   if (!visible.value || minimized.value || (!prompt.value && !isMulligan.value && !isDraft.value) || typeof document === 'undefined') return
   await nextTick()
   const panel = document.querySelector<HTMLElement>('.l12-prompt-overlay :is(.prompt-choice-panel,.order-stage,.library-stage,.grave-stage,.reveal-stage,.mulligan-stage,.disaster-stage)')
-  if (panel && !panel.contains(document.activeElement) && !document.querySelector('.mobile-card-inspector :focus'))
+  if (panel && !panel.contains(document.activeElement) && !promptCovered())
     panel.focus({ preventScroll: true })
 }, { immediate: true })
 watch(visible, async (open, wasOpen) => {
@@ -243,7 +250,7 @@ watch(visible, async (open, wasOpen) => {
     focusBeforePrompt = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
   else if (!open && wasOpen) {
     await nextTick()
-    if (focusBeforePrompt?.isConnected) focusBeforePrompt.focus()
+    if (focusBeforePrompt?.isConnected && !promptCovered()) focusBeforePrompt.focus()
     focusBeforePrompt = null
   }
 })
