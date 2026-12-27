@@ -249,7 +249,8 @@ export async function checkHandDrawer({page,width,height,wait,snap,requests}) {
   await page.locator('.mobile-card-inspector-handle-global').tap()
   await inspect.waitFor()
   const attachment=await inspect.innerText()
-  assert(attachment.includes('山河社稷图')&&!attachment.includes('密牌'),attachment)
+  assert.equal(await inspect.locator('header h2').innerText(),'山河社稷图')
+  assert(!attachment.includes('密牌'),attachment)
   await inspect.getByRole('button',{name:'收起',exact:true}).tap()
   await inspect.waitFor({state:'hidden'})
   // Other inspection sources retain the same board-only reader.
