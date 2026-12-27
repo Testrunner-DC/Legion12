@@ -233,7 +233,7 @@ for (const preservedLobbyContract of [
   "@click=\"toggleReady\">{{ me?.ready ? '取消准备'",
   'data-ui-contract="long-term-announcements-above-deck"',
   "tab === 'tutorial'",
-  '<TutorialPage v-else embedded />',
+  '<TutorialPage v-else embedded @exit-tutorial="exitTutorial" />',
   '.battle-hub>.tutorial-page.embedded',
 ]) assert.ok(battleHub.includes(preservedLobbyContract), `lobby redesign must preserve: ${preservedLobbyContract}`)
 assert.doesNotMatch(battleHub, /tutorial-return|battle-hub\.tutorial-mode|<header[^>]+tab !== 'tutorial'|<div[^>]+class="mode-tabs"[^>]+tab !== 'tutorial'/,

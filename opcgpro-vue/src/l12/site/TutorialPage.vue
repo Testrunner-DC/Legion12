@@ -6,11 +6,12 @@ import { authState, platformState } from '@/l12/platform'
 import CardImage from '@/l12/CardImage.vue'
 import { masterProfileUrl } from '@/l12/specialAssets'
 import type { TutorialLessonId } from '@/l12/types'
-import { guidedTutorialPersistenceState, loadGuidedTutorialProgress, retryGuidedTutorialProgress, tutorialSceneSequence } from '@/l12/tutorial/tutorialProgress'
+import { guidedTutorialPersistenceState, loadGuidedTutorialProgress, retryGuidedTutorialProgress, setTutorialDismissed, tutorialSceneSequence } from '@/l12/tutorial/tutorialProgress'
 import { soloObjective } from '@/l12/tutorial/soloChallenges'
 import { challengeId, practiceCreated, practiceFrom, tutorialRepeated } from '@/l12/tutorial/tutorialPractice'
 import { tutorialChapters } from '@/l12/tutorial/tutorialCourse'
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const emit = defineEmits<{ exitTutorial: [] }>()
 const router = useRouter()
 const progress = ref(loadGuidedTutorialProgress(''))
 const starting = ref<TutorialLessonId | null>(null)
@@ -79,9 +80,17 @@ async function ensureConnected(epoch: number, expectedAccountId: string, expecte
   return epoch === identityEpoch && accountId.value === expectedAccountId && platformState.token === expectedToken
 }
 
+function quitCourse() {
+  if (!accountId.value || practice.value || starting.value || roomBusy.value) return
+  setTutorialDismissed(accountId.value, true)
+  if (props.embedded) emit('exitTutorial')
+  else void router.replace('/battle')
+}
+
 async function startPracticeScene(scene: TutorialLessonId) {
   if (actionBusy.value || locked.value || recovering.value) return
   const source = practice.value
+  const resumeMainline = !source && resume.value
   const epoch = identityEpoch
   const expectedAccountId = accountId.value
   const expectedToken = platformState.token
@@ -90,8 +99,19 @@ async function startPracticeScene(scene: TutorialLessonId) {
   const connected = await ensureConnected(epoch, expectedAccountId, expectedToken)
   if (!connected || epoch !== identityEpoch || accountId.value !== expectedAccountId
     || platformState.token !== expectedToken) { if (epoch === identityEpoch) starting.value = null; return }
+  const generation = l12State.connectionGeneration
+  const session = l12State.sessionId
+  const onCreated = practiceCreated(source, expectedAccountId, scene)
   if (!available.value || source !== practice.value || locked.value || roomBusy.value || matchmakingBusy.value
-    || !createTutorial(scene, practiceCreated(source, expectedAccountId, scene), challengeId(source))) starting.value = null
+    || !createTutorial(scene, current => {
+      onCreated(current)
+      // Only an acknowledged manual mainline launch can bring the prompt back.
+      if (resumeMainline && !current.solo && current.status === 'active' && current.lessonId === scene
+        && current.accountId === expectedAccountId && current.accountId === platformState.account?.id
+        && platformState.token === expectedToken && current.connectionGeneration === generation
+        && current.sessionId && current.sessionId === session && current.roomCode && current.matchId)
+        setTutorialDismissed(expectedAccountId, false)
+    }, challengeId(source))) starting.value = null
 }
 
 onBeforeUnmount(() => { identityEpoch++ })
@@ -107,6 +127,8 @@ onMounted(() => {
 <template>
   <component :is="props.embedded ? 'section' : 'main'" class="tutorial-page" :class="{ embedded: props.embedded }" aria-label="十二军团新手教学">
     <header ref="pageHeader"><strong>{{ formal ? '正式挑战 · ' + formal.id : practice ? practice.source + ' · 单项练习' : '新手教学' }}</strong><span v-if="!practice">{{ complete ? '五幕已完成' : act(frontier) + ' · 共五幕' }}</span>
+      <button v-if="!practice && accountId && !complete" class="quit-course" type="button" :disabled="!!starting || roomBusy"
+        title="保留进度，停止大厅提醒" @click="quitCourse">退出教学</button>
       <router-link v-if="!props.embedded" to="/battle">返回对战大厅</router-link>
     </header>
     <section class="scene" :class="{ 'solo-scene': practice?.origin === 'solo' }" aria-live="polite">
@@ -176,6 +198,9 @@ header{padding-bottom:12px;color:#aabfca;font-size:13px}
 header strong{color:#efe8d5;font-size:16px}
 a{color:#94d6dc;text-decoration:underline}
 header a{margin-left:auto}
+header .quit-course{order:4;flex:none;padding:4px 12px;min-height:44px;color:#c9d7da;background:#101c23;border:1px solid #435760;font-size:14px}
+header .quit-course:enabled:hover{color:#fff0c7;border-color:#d4b778}
+@media(max-width:480px){.embedded .quit-course{padding-inline:8px}}
 .scene{position:relative;display:flex;align-items:center;justify-content:space-between;background:radial-gradient(ellipse at 81% 40%,#245056,transparent 46%),linear-gradient(115deg,#192a32,#0c171f);border-block:1px solid #4f6567;overflow:hidden;padding:clamp(20px,3vw,40px)}
 .stage{width:65%;max-width:500px;z-index:1}
 small{color:#e1bc73;font-size:13px;font-weight:600;letter-spacing:.08em}

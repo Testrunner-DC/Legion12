@@ -160,6 +160,7 @@ class MemoryStorage {
   writes = 0
   getItem(key) { return this.values.get(key) ?? null }
   setItem(key, value) { this.writes++; this.values.set(key, String(value)) }
+  removeItem(key) { this.values.delete(key) }
 }
 const projection = (overrides = {}) => ({ lessonId: 'deploy', version: 1, stepId: 'completed', status: 'completed',
   accountId: 'account-a', sessionId: 'session-a1', connectionGeneration: 11,
@@ -202,6 +203,80 @@ function actualInitializer(sfc, name, dependencies) {
   }).outputText
   return Function(...Object.keys(dependencies), `${js}\nreturn result`)(...Object.values(dependencies))
 }
+check('tutorial dismissal is per account, survives progress writes and tolerates denied storage', () => {
+  const storage = new MemoryStorage()
+  const owner = 'exit-a', key = progress.guidedTutorialStorageKey(owner)
+  storage.setItem(key, JSON.stringify({version:3,done:1}))
+  progress.setTutorialDismissed(owner, true, storage)
+  assert.equal(progress.tutorialDismissed(owner, storage), true)
+  assert.equal(progress.tutorialDismissed('exit-b', storage), false)
+  assert.equal(progress.loadGuidedTutorialProgress(owner, storage).done, 1)
+  assert.equal(progress.recordGuidedSceneReview(projection({accountId:owner}),binding({accountId:owner}),storage), true)
+  assert.equal(progress.tutorialDismissed(owner, storage), true)
+  progress.setTutorialDismissed(owner, false, storage)
+  assert.equal(progress.tutorialDismissed(owner, storage), false)
+  assert.deepEqual([...storage.values.keys()], [key])
+  assert.equal(progress.loadGuidedTutorialProgress(owner, storage).done, 2)
+  const fail = () => { throw Error('denied') }
+  const denied = { getItem:fail, setItem:fail, removeItem:fail }
+  progress.setTutorialDismissed(owner, true, denied)
+  assert.equal(progress.tutorialDismissed(owner, denied), true)
+  progress.setTutorialDismissed(owner, false, denied)
+  assert.equal(progress.tutorialDismissed(owner, denied), false)
+  assert.equal(progress.loadGuidedTutorialProgress(owner, storage).done, 2)
+})
+
+// Await every launch before exercising the request-bound callback.
+{
+  const owner = 'exit-launch', session = 'tutorial-session'
+  const storage = new MemoryStorage()
+  const setTutorialDismissed = (id, value) => progress.setTutorialDismissed(id, value, storage)
+  const state = () => progress.tutorialDismissed(owner, storage)
+  const current = projection({accountId:owner,sessionId:session,status:'active',stepId:'start'})
+  for (const [launch, resume, overrides, restores] of [
+    [null, true, {accountId:'other'}, false], [null, true, {sessionId:'new-session'}, false],
+    [null, true, {connectionGeneration:12}, false], [null, true, {lessonId:'move'}, false],
+    [null, true, {roomCode:''}, false], [null, true, {status:'completed'}, false],
+    [null, true, {solo:{}}, false], [{origin:'solo'}, true, {}, false],
+    [{origin:'rules'}, true, {}, false], [null, false, {}, false], [null,true,{},true],
+  ]) {
+    setTutorialDismissed(owner, true)
+    let created, calls = 0
+    const page = actualFunctions(source.page, ['startPracticeScene'], {
+      accountId:ref(owner), practice:ref(launch), resume:ref(resume), identityEpoch:1, starting:ref(null),
+      platformState:{account:{id:owner},token:'test'}, l12State:{connectionGeneration:11,sessionId:session},
+      actionBusy:ref(false), locked:ref(false), recovering:ref(false), available:ref(true),
+      roomBusy:ref(false), matchmakingBusy:ref(false), ensureConnected:async()=>true, challengeId:()=>undefined,
+      practiceCreated:()=>()=>{ calls++ }, setTutorialDismissed,
+      createTutorial:(_, accept)=>{ created=accept; return 'pending' },
+    })
+    await page.startPracticeScene('deploy')
+    assert.equal(state(), true, 'submitting a request must not restore reminders')
+    created({...current,...overrides})
+    assert.equal(calls,1)
+    assert.equal(state(), !restores)
+  }
+  cases.push('manual resume alone clears dismissal after matching active server confirmation')
+}
+
+check('ordinary tutorial return and practice stay separate from a deliberate course exit', () => {
+  assert.ok(source.game.includes("@exit-tutorial=\"exitTutorialMainline('quit')\""))
+  for (const [action, practice, expected] of [['return', null, false], ['quit', {}, false], ['quit', null, true]]) {
+    const tutorialTransition = ref(null)
+    const owner = 'quit-test'
+    let leaves = 0
+    const page = actualFunctions(source.game, ['exitTutorialMainline','beginTutorialHandoff'], {
+      tutorial:ref(projection({accountId:owner})), tutorialTransition, campaign:ref(true), practice:ref(practice),
+      l12State:{status:'online',tutorialAvailable:true,pendingAction:false},platformState:{token:'test'},
+      tutorialTransitionTimer:null, tutorialTransitionSlow:ref(false),setTimeout:()=>1,leaveRoom:()=>{leaves++},
+    })
+    page.exitTutorialMainline(action)
+    assert.equal(leaves,1)
+    assert.equal(tutorialTransition.value.quitCourse,expected)
+    assert.equal(tutorialTransition.value.binding.accountId,owner)
+  }
+})
+
 check('actual match-bound presentation listener preserves tutorial busy without accepting stale matches', async () => {
   const l12State = reactive({ game: { matchId: 'tutorial-a', phase: 'Main' } })
   const game = computed(() => l12State.game)
@@ -384,7 +459,7 @@ check('successful owned chapter retirement clears only its normal closure copy, 
   for (const message of ['下一段练习未能建立', '账号或连接已变化', '未知错误', '']) {
     l12State.notice = message; actual.clearExpectedTutorialExitNotice(); assert.equal(l12State.notice, message)
   }
-  assert.match(source.game, /if \(decision !== 'ready'\) return\s+if \(!transition.target\) \{ clearExpectedTutorialExitNotice\(\)/)
+  assert.match(source.game, /if \(decision !== 'ready'\) return\s+if \(!transition.target\) \{\s+clearExpectedTutorialExitNotice\(\)\s+clearTutorialTransition\(\)\s+if \(transition\.quitCourse\) returnFromCourse\(transition\.binding\.accountId\)/)
 })
 check('cold read denial cannot falsely skip a scene, then retry can certify it', () => {
   const accountId='cold-handoff', storage=new MemoryStorage()
