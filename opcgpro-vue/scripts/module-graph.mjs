@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { posix as path } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { isAbsolute, join, posix as path } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from '@vue/compiler-sfc'
 import ts from 'typescript'
@@ -96,7 +96,48 @@ export function inventory(files, load) {
   return { nodes: [...nodes], edges, computed, unresolved, eager, includingLazy: cyclicEdges(edges) }
 }
 
+// Canonical builds copy the frontend without .git or backend projects. The
+// generated player ledger may differ. Still parse its actual staged imports.
+export function stagedInventory(files, staged, source, copy) {
+  const expected = new Set(files.filter(file => file.startsWith(prefix)))
+  for (const file of staged) {
+    if (!expected.delete(file)) throw Error('Unexpected staged module input: ' + file)
+  }
+  if (expected.size) throw Error('Missing staged module input: ' + expected.values().next().value)
+  return inventory(files, file => {
+    if (!file.startsWith(prefix)) return source(file)
+    const content = copy(file)
+    if (file !== prefix + 'l12/site/generatedPlayerRelease.ts' && content !== source(file)) {
+      throw Error('Changed staged module: ' + file)
+    }
+    return content
+  })
+}
+
+function* stagedFiles(directory = prefix) {
+  for (const item of readdirSync(root + directory, { withFileTypes: true })) {
+    const file = directory + item.name
+    if (item.isDirectory()) yield* stagedFiles(file + '/')
+    else if (item.isFile()) yield file
+    else throw Error('Invalid staged module input: ' + file)
+  }
+}
+
 export function projectInventory() {
+  const repo = process.env.L12_QA_SOURCE_REPO
+  const commit = process.env.L12_QA_SOURCE_COMMIT
+  if (repo !== undefined || commit !== undefined) {
+    if (!repo || !isAbsolute(repo) || !/^[a-f0-9]{40}$/.test(commit ?? '')) {
+      throw Error('Incomplete module graph source binding')
+    }
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true })
+    if (git('rev-parse', 'HEAD').trim() !== commit ||
+        git('status', '--porcelain=v1', '--untracked-files=all', '--', prefix, '*.csproj')) {
+      throw Error('Module graph source moved or changed')
+    }
+    const files = git('ls-files', '--cached', '-z', '--', prefix, '*.csproj').split('\0').filter(Boolean)
+    return stagedInventory(files, stagedFiles(), file => readFileSync(join(repo, file), 'utf8'), read)
+  }
   const listed = (...options) => execFileSync('git', ['ls-files', '-z', ...options, '--', prefix, '*.csproj'],
     { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   // An unstaged rename leaves the previous name in Git's index.

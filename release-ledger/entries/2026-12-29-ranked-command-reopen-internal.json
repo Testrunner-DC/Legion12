@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-ranked-command-reopen-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "平台重开时沿用原有回滚编码及校验，预备首次结算可复用的命令片段。没有新增玩家操作。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs"
+  ]
+}

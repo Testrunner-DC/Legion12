@@ -102,10 +102,11 @@ public sealed partial class L12PlatformStore
             if (_opening) throw new InvalidDataException("平台快照尾部为空");
         }
 
-        internal void WriteCommands(List<AdminCommandRow> rows, CommandMember? commands)
+        internal void WriteCommands(List<AdminCommandRow> rows, CommandMember? commands,
+            JsonSerializerOptions? options = null)
         {
             history?.BeginCommands(commands is not null);
-            if (commands is null) JsonSerializer.Serialize(this, rows, TailOptions);
+            if (commands is null) JsonSerializer.Serialize(this, rows, options ?? TailOptions);
             else
             {
                 _inline = true;

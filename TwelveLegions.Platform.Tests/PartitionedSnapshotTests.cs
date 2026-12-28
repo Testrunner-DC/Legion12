@@ -393,6 +393,29 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
         Assert.Equal(10, Rows(fresh, "RankedSettlements").Count);
         Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+
+        // Opening the database must seed a segment before any subsequent write.
+        store = fresh;
+        var reopened = Segment();
+        Assert.True(expected == Verify());
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("reopen-abort");
+        };
+        try
+        {
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                store.SettleRankedMatch("borrow-reopen", first.Id, second.Id, 0));
+        }
+        finally { store.StorageFailureInjector = null; }
+        Assert.True(expected == Verify());
+        Assert.Equal(10, Rows(store, "RankedSettlements").Count);
+        store.SettleRankedMatch("borrow-reopen", first.Id, second.Id, 0);
+        Assert.True(reopened.AsSpan().SequenceEqual(Segment().AsSpan()));
+        Verify();
+        var restored = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(12, Rows(restored, "RankedSettlements").Count);
+        Assert.Equal(145, Rows(restored, "AdminCommands").Count);
     }
 
     private static void SeedHistory(L12PlatformStore store)

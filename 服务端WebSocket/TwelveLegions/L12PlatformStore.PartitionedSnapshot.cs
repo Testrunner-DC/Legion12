@@ -570,7 +570,13 @@ public sealed partial class L12PlatformStore
             output.WriteByte(history ? (byte)',' : (byte)'{');
             using var prefix = history && capacity is null ? new CoreSnapshotHashStream(output) : null;
             prefix?.AppendDigestOnly("{"u8);
-            Stream fields = prefix is null ? output : prefix;
+            WriteFields(prefix is null ? output : prefix, history);
+            if (history) output.WriteByte((byte)'}');
+            if (prefix is not null) capacity = RecoverSuffixCapacity(data, prefix, coreBytes, checksum);
+        }
+
+        void WriteFields(Stream fields, bool history, bool splitCommands = false)
+        {
             var first = true;
             foreach (var property in PlatformMigrationJsonOptions.GetTypeInfo(typeof(DataFile)).Properties)
             {
@@ -581,13 +587,13 @@ public sealed partial class L12PlatformStore
                 first = false;
                 JsonSerializer.Serialize(fields, property.Name, PlatformMigrationJsonOptions);
                 fields.WriteByte((byte)':');
-                if (!history && property.Name == nameof(DataFile.Accounts) && !accounts.IsEmpty)
+                if (splitCommands && fields is CoreSnapshotHashStream writer && property.Name == nameof(DataFile.AdminCommands))
+                    writer.WriteCommands(data.AdminCommands, null, PlatformMigrationJsonOptions);
+                else if (!history && property.Name == nameof(DataFile.Accounts) && !accounts.IsEmpty)
                     fields.Write(accounts.Span);
                 else
                     JsonSerializer.Serialize(fields, property.Get(data), property.PropertyType, PlatformMigrationJsonOptions);
             }
-            if (history) output.WriteByte((byte)'}');
-            if (prefix is not null) capacity = RecoverSuffixCapacity(data, prefix, coreBytes, checksum);
         }
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
@@ -606,8 +612,23 @@ public sealed partial class L12PlatformStore
             else
             {
                 using var history = new L12SegmentedWriteBuffer();
-                WriteMember(history, true);
-                cold = history.ToArray(prefixLength: 32);
+                if (capacity is null && HasLargeCommandHistory(data))
+                {
+                    // On open there is no streamed SQL write to seed the command member.
+                    // Keep rollback serialization and require the original SQL prefix proof.
+                    using var capture = new HistoryCapture(history);
+                    capture.Write(","u8);
+                    using var prefix = new CoreSnapshotHashStream(history: capture, historyEnd: int.MaxValue);
+                    prefix.Write("{"u8);
+                    WriteFields(prefix, history: true, splitCommands: true);
+                    capacity = RecoverSuffixCapacity(data, prefix, coreBytes, checksum);
+                    cold = capture.Finish(data);
+                }
+                else
+                {
+                    WriteMember(history, true);
+                    cold = history.ToArray(prefixLength: 32);
+                }
             }
             SHA256.HashData(cold.AsSpan(32), cold.AsSpan(0, 32));
         }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { transformWithOxc } from 'vite'
 import { fileURLToPath } from 'node:url'
-import { inventory, projectInventory, references } from './module-graph.mjs'
+import { inventory, projectInventory, references, stagedInventory } from './module-graph.mjs'
 
 const sample = {
   'opcgpro-vue/src/a.ts': "export { b } from '@/b.vue'",
@@ -41,6 +41,19 @@ sideEffects['opcgpro-vue/src/a.ts'] = "export { type B } from './b'"
 assert.equal(checkCycle().length, 0)
 sideEffects['opcgpro-vue/src/a.ts'] = "export type { B } from './b'"
 assert.equal(checkCycle().length, 0)
+
+// An isolated build has the actual frontend and a commit-bound project list.
+const release = 'opcgpro-vue/src/l12/site/generatedPlayerRelease.ts'
+const original = { ...sample, [release]: 'export const notes = []' }
+const staged = Object.keys(original).filter(file => file.startsWith('opcgpro-vue/src/'))
+const stagedGraph = (list, changes = {}) => stagedInventory(Object.keys(original), list,
+  name => original[name], name => changes[name] ?? original[name])
+assert.deepEqual(stagedGraph(staged), inventory(Object.keys(original), name => original[name]))
+assert.throws(() => stagedGraph(staged.slice(1)), /Missing staged/)
+assert.throws(() => stagedGraph([...staged, 'opcgpro-vue/src/extra.ts']), /Unexpected staged/)
+assert.throws(() => stagedGraph(staged, { [staged[0]]: 'export {}' }), /Changed staged/)
+assert.ok(stagedGraph(staged, { [release]: 'import "./absent"' }).unresolved.some(([name]) => name === release))
+
 
 const graph = projectInventory()
 assert.ok(graph.nodes.some(node => node.endsWith('/GameBoard.vue')))
