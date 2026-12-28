@@ -28,6 +28,8 @@ public sealed partial class MatchRecorder
     private const string PlayerReplayAccountOwnershipSql = "("
         + PlayerReplayOwner0Sql + "=$account OR " + PlayerReplayOwner1Sql + "=$account)";
 
+    // Older rows sort after every in-window row for both seats. Exclude them
+    // before grouping and ranking, including the in-transaction recheck.
     private const string PlayerReplayWindowCte = """
         WITH replay_entries AS (
             SELECT m.match_id,m.ended_utc,m.started_utc,
@@ -35,12 +37,14 @@ public sealed partial class MatchRecorder
                         THEN 'account:' || m.account_0 ELSE 'legacy:' || m.player_0 END AS participant_key
             FROM matches m
             WHERE m.ended_utc IS NOT NULL AND m.mode_id <> 'sandbox'
+              AND julianday(m.ended_utc)>=julianday($cutoff)
             UNION ALL
             SELECT m.match_id,m.ended_utc,m.started_utc,
                    CASE WHEN m.account_1 IS NOT NULL
                         THEN 'account:' || m.account_1 ELSE 'legacy:' || m.player_1 END AS participant_key
             FROM matches m
             WHERE m.ended_utc IS NOT NULL AND m.mode_id <> 'sandbox'
+              AND julianday(m.ended_utc)>=julianday($cutoff)
         ),
         distinct_entries AS (
             SELECT participant_key,match_id,ended_utc,started_utc
@@ -85,6 +89,7 @@ public sealed partial class MatchRecorder
                      AND ((m.account_0 IS NULL AND m.player_0=target.legacy_name)
                           OR (m.account_1 IS NULL AND m.player_1=target.legacy_name)))
             WHERE m.ended_utc IS NOT NULL AND m.mode_id <> 'sandbox'
+              AND julianday(m.ended_utc)>=julianday($cutoff)
         ),
         distinct_entries AS (
             SELECT participant_key,match_id,ended_utc,started_utc
@@ -534,7 +539,8 @@ public sealed partial class MatchRecorder
         {
             using var command = connection.CreateCommand();
             var protection = expired ? "julianday(m.ended_utc)<julianday($cutoff)"
-                : "NOT EXISTS(SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)";
+                : "julianday(m.ended_utc)>=julianday($cutoff) "
+                  + "AND NOT EXISTS(SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)";
             command.CommandText = (expired ? "" : PlayerReplayWindowCte) + $$"""
                 SELECT m.match_id,m.room_code
                 FROM matches m
@@ -608,6 +614,7 @@ public sealed partial class MatchRecorder
                     AND trim(coalesce(t.last_error,''))='' AND trim(t.tournament_id)<>''
                     AND trim(t.tournament_match_id)<>'' AND t.winner=m.winner AND t.winner IN (0,1)
                     AND julianday(m.ended_utc)<julianday($tournamentCutoff)))
+              AND julianday(m.ended_utc) IS NOT NULL
               AND CASE WHEN julianday(m.ended_utc)<julianday($cutoff) THEN 1
                        ELSE NOT EXISTS(SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id) END
               AND NOT EXISTS(

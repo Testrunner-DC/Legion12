@@ -160,6 +160,29 @@ public sealed class CardAnalyticsFairnessTests
     }
 
     [Fact]
+    public async Task UnexpiredRankedDrawsCannotCrowdOutEligibleCasualFacts()
+    {
+        var now = new DateTimeOffset(2026, 9, 9, 0, 0, 0, TimeSpan.Zero);
+        var path = Path.Combine(TestDirectory("maintenance-ranked-cutoff"), "matches.db");
+        await using var recorder = new MatchRecorder(path, () => now);
+        await recorder.InitializeAsync();
+        await using var db = new SqliteConnection($"Data Source={path}");
+        await db.OpenAsync();
+        for (var i = 0; i < 25; i++)
+            await SeedRetentionFactAsync(db, $"draw-{i:D2}", "ranked", 2, "effects",
+                now.AddDays(-6), null);
+        await SeedRetentionFactAsync(db, "boundary", "ranked", 2, "effects", now.AddDays(-7), null);
+        await SeedRetentionFactAsync(db, "eligible", "casual", 0, null, now.AddDays(-4), null);
+
+        Assert.Equal((0, 1), await recorder.RunCardFactStorageMaintenanceIfDueAsync(now, maxBatches: 1));
+        Assert.False(recorder.LastCardFactMaintenance?.BudgetReached);
+        Assert.Null(recorder.LastCardFactMaintenance?.OldestPendingEndedAt);
+        using var remaining = db.CreateCommand();
+        remaining.CommandText = "SELECT COUNT(DISTINCT match_id) FROM match_card_facts WHERE match_id<>'eligible'";
+        Assert.Equal(26L, await remaining.ExecuteScalarAsync());
+    }
+
+    [Fact]
     public async Task MaintenanceConsumesSeveralSmallBatchesWithoutWaitingAnotherDay()
     {
         var now = new DateTimeOffset(2026, 9, 9, 4, 0, 0, TimeSpan.FromHours(8));

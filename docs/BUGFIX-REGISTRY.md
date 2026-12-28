@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-CANDIDATES｜未到期排位挤占低峰清理名额
+
+- 状态为 local_verified_not_deployed。旧版以三天初筛无需汇总的排位，删除时才检查七天，导致整页无效事务。单批上限一页的隔离回归原返回清理 0 场，期望 1 场。
+- 核查 MatchRecorder.CardAnalyticsStorage.cs 的候选、删除和积压查询，对齐排位七天期限，保留事务内校验。MatchRecorder.PlayerReplayRetention.cs 两席排序及逐场复核先按日期索引筛选，精确边界仍参与计数，日期不可解析时保留。
+- UnexpiredRankedDrawsCannotCrowdOutEligibleCasualFacts 验证仅清到期休闲且保留 26 场排位。RecentWindowIncludesTheExactCutoffAndPreservesUnparseableDates 验证总数超限、另一席保护及异常时间。专项 23 项和完整 Batch 通过，未据此认定线上积压已消除。
+
 ## PLATFORM-20261229-STORAGE｜低峰任务耗尽预算后无法继续清理
 
 - 状态：local_verified_not_deployed

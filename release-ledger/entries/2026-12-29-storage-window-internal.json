@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-storage-window-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "缩小后台回放排序范围，避免尚未到期的排位明细占用清理批次。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsStorage.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerReplayRetention.cs"
+  ]
+}

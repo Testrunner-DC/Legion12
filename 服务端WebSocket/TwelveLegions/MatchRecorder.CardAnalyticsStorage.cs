@@ -269,6 +269,7 @@ public sealed partial class MatchRecorder
                 FROM matches m
                 WHERE m.mode_id IN ('casual','friendly','ranked') AND m.ended_utc IS NOT NULL
                   AND m.ended_utc<$nonAnalyticCutoff
+                  AND (m.mode_id<>'ranked' OR m.ended_utc<$analyticCutoff)
                   AND (m.ended_utc,m.match_id)>($after,$afterId)
                   AND NOT EXISTS (SELECT 1 FROM match_card_fact_compactions done
                                   WHERE done.match_id=m.match_id AND done.details_pruned_utc IS NOT NULL)

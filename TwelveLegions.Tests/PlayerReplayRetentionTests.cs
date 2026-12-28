@@ -222,6 +222,43 @@ public sealed class PlayerReplayRetentionTests
     }
 
     [Fact]
+    public async Task RecentWindowIncludesTheExactCutoffAndPreservesUnparseableDates()
+    {
+        var now = new DateTimeOffset(2026, 9, 20, 0, 0, 0, TimeSpan.Zero);
+        var path = Path.Combine(TestDirectory("recent-cutoff"), "matches.db");
+        await using var recorder = new MatchRecorder(path, () => now);
+        await recorder.InitializeAsync();
+        var cutoff = now.AddDays(1) - MatchRecorder.PlayerReplayMaximumAge;
+        await using (var db = new SqliteConnection($"Data Source={path}"))
+        {
+            await db.OpenAsync();
+            using var tx = db.BeginTransaction();
+            for (var i = 0; i < MatchRecorder.PlayerReplayWindowSize; i++)
+                await SeedMatchAsync(db, tx, $"newer-{i}", "casual", "a", "b",
+                    cutoff.AddHours(i), cutoff.AddHours(i + 1));
+            await SeedMatchAsync(db, tx, "outside-count", "casual", "a", "b",
+                cutoff.AddMinutes(-20), cutoff);
+            await SeedMatchAsync(db, tx, "other-seat", "casual", "a", "c",
+                cutoff.AddMinutes(-20), cutoff);
+            await SeedMatchAsync(db, tx, "unknown-age", "casual", "a", "b",
+                cutoff.AddMinutes(-20), cutoff);
+            using var damage = db.CreateCommand();
+            damage.Transaction = tx;
+            damage.CommandText = "UPDATE matches SET ended_utc='invalid' WHERE match_id='unknown-age'";
+            await damage.ExecuteNonQueryAsync();
+            await tx.CommitAsync();
+        }
+
+        now = now.AddDays(1);
+        var result = await recorder.RunPlayerReplayCleanupIfDueAsync(utcNow: now);
+        Assert.Equal(1, result.PurgedMatches);
+        Assert.False(result.HasMoreEligibleMatches);
+        await AssertPayloadPurgedPreservingArchiveAsync(path, "outside-count");
+        Assert.NotNull((await ReadRowsAsync(path, "other-seat")).InitialStateJson);
+        Assert.NotNull((await ReadRowsAsync(path, "unknown-age")).InitialStateJson);
+    }
+
+    [Fact]
     public async Task SevenDayLimitExpiresPayloadEvenWhenMatchIsStillWithinCountWindow()
     {
         var directory = TestDirectory("age-limit");
