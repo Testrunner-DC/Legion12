@@ -50,3 +50,31 @@ export function acquireAuthoritativeCardVisibility(target: HTMLElement) {
     surface.style.visibility = current.originalVisibility
   }
 }
+
+/** Per-animation target. Coordinators still own cancellation and completion. */
+export type CardVisibilityOwner = {
+  coveredTarget?: HTMLElement
+  coveredVisibilitySurface?: HTMLElement | null
+  releaseTargetVisibility?: () => void
+}
+
+export function coverCardTarget(owner: CardVisibilityOwner, target: HTMLElement) {
+  const surface = resolveAuthoritativeCardVisibilitySurface(target)
+  if (owner.coveredTarget === target && owner.coveredVisibilitySurface === surface
+    && owner.releaseTargetVisibility) return
+  // A stable zone can replace its face. Hide the new pixels before the old lease ends.
+  const releaseNext = acquireAuthoritativeCardVisibility(target)
+  const releasePrevious = owner.releaseTargetVisibility
+  owner.coveredTarget = target
+  owner.coveredVisibilitySurface = surface
+  owner.releaseTargetVisibility = releaseNext
+  releasePrevious?.()
+}
+
+export function releaseCardTarget(owner: CardVisibilityOwner) {
+  const release = owner.releaseTargetVisibility
+  owner.releaseTargetVisibility = undefined
+  owner.coveredTarget = undefined
+  owner.coveredVisibilitySurface = undefined
+  release?.()
+}

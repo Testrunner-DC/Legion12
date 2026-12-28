@@ -3,12 +3,12 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { l12AnimationDuration, l12BattleMotionDisabled } from '../audioPreferences'
 import { landscapeTeleportElement, settleElementGeometry, viewportLayoutRect } from '../mobileViewport'
 import type { ActionEvent, PlayerView } from '../types'
-import { acquireAuthoritativeCardVisibility } from './authoritativeCardVisibility'
+import { coverCardTarget, releaseCardTarget, type CardVisibilityOwner } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
 import { battleMotionStrength, claimCardStateTransitions, collectVisualFieldState, createCardStateClaimState, resetCardStateClaimState, returnedMasterLegion } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
-type Transition = {
+type Transition = CardVisibilityOwner & {
   key: string
   instanceId: string
   // 被弹窗打断后重建时要用同一个排序序号，否则重播会插到别的动画后面。
@@ -28,8 +28,6 @@ type Transition = {
   settled?: boolean
   holderWrapper: HTMLElement
   visualOwner: PreparedVisualOwner
-  coveredTarget?: HTMLElement
-  releaseTargetVisibility?: () => void
   presentationStarted?: boolean
   visualPreparation: AbortController
   visualReady: Promise<boolean>
@@ -54,18 +52,11 @@ const stateClaims = createCardStateClaimState()
 let awaitingMatchBaseline = true
 
 function revealTransitionTarget(transition: Transition) {
-  transition.releaseTargetVisibility?.()
-  transition.releaseTargetVisibility = undefined
-  transition.coveredTarget = undefined
+  releaseCardTarget(transition)
 }
 
 function coverTransitionTarget(transition: Transition, target: HTMLElement) {
-  if (transition.coveredTarget === target && transition.releaseTargetVisibility) return
-  const releaseNext = acquireAuthoritativeCardVisibility(target)
-  const releasePrevious = transition.releaseTargetVisibility
-  transition.coveredTarget = target
-  transition.releaseTargetVisibility = releaseNext
-  releasePrevious?.()
+  coverCardTarget(transition, target)
 }
 let wrapper: HTMLElement | null = null
 let animation: Animation | null = null

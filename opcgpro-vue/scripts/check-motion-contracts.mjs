@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import './test-battle-animation-precedence.mjs'
+import './test-master-zone-lifecycle-20261026.mjs'
 import './test-entry-drop-impact.mjs'
 import './test-entry-before-effect-lifecycle-20261026.mjs'
 import './test-battlefield-impact-context-20261026.mjs'
@@ -177,7 +178,7 @@ const checks = [
     && motion.includes('.mobile-safe-overlay:not(.passive-waiting) > :not(button)')],
   ['ready and rest snapshot handoff', board.includes('<CardStateTransitionLayer') && stateTransition.includes("flush: 'pre', immediate: true")
     && stateTransition.includes('const sourceGhost = source.cloneNode(true)') && stateTransition.includes('sourceGhost.style.visibility = \'visible\'')
-    && stateTransition.includes('sourceRect: { left: sourceRect.left') && stateTransition.includes('acquireAuthoritativeCardVisibility(target)')],
+    && stateTransition.includes('sourceRect: { left: sourceRect.left') && stateTargetCover.includes('coverCardTarget(transition, target)')],
   ['zone movement clones never inherit a temporary hidden authority lease', hasZoneCloneOwnership(movement)],
   ['disaster reveal owns an official back before decoded face and releases the exact current slot',
     movement.includes("back.src = '/assets/l12/card-back-disaster-v3.webp'")
@@ -252,8 +253,8 @@ const checks = [
   ['overlapping presentation layers share one visibility lease', movement.includes("from './authoritativeCardVisibility'")
     && stateTransition.includes("from './authoritativeCardVisibility'")
     && movement.includes('coverTarget(movement, destination)')
-    && zoneTargetCover.includes('acquireAuthoritativeCardVisibility(target)')
-    && stateTransition.includes('acquireAuthoritativeCardVisibility(target)')
+    && zoneTargetCover.includes('coverCardTarget(movement, target)')
+    && stateTargetCover.includes('coverCardTarget(transition, target)')
     && !movement.includes('hiddenTargetVisibility') && !stateTransition.includes('hiddenTargetVisibility')
     && visibilityLease.includes('new WeakMap<HTMLElement, VisibilityLeaseState>()')
     && visibilityLease.includes('if (current.count > 0) return')
@@ -370,11 +371,8 @@ const checks = [
     && board.includes('const inlinePromptIds = new Set(activeBoardPromptIds.value)')
     && board.includes('!inlinePromptIds.has(item.promptId)')
     && board.includes('&& routedPromptModal.value && !promptMinimized.value')],
-  ['replacement DOM is covered before the prior target lease is released',
-    [zoneTargetCover, stateTargetCover].every(source => source.includes('coveredTarget === target')
-      && source.includes('const releaseNext = acquireAuthoritativeCardVisibility(target)')
-      && source.includes('const releasePrevious =') && source.includes('releasePrevious?.()')
-      && source.indexOf('acquireAuthoritativeCardVisibility(target)') < source.indexOf('releasePrevious?.()'))],
+  ['both motion owners release through the shared target lease tested by test-master-zone-lifecycle',
+    movement.includes('releaseCardTarget(movement)') && stateTransition.includes('releaseCardTarget(transition)')],
   ['movement terminal posture belongs to its action and discarded successors cannot retain owners',
     movement.includes('movement.toRotation = movementTerminalTapped(movement.to, movement.card,')
     && visualProjection.includes('publicPlacement?.instanceId === eventCard.instanceId')

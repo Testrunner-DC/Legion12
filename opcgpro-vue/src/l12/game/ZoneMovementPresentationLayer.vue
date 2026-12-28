@@ -5,7 +5,7 @@ import { landscapeTeleportElement, landscapeTeleportTarget, settleElementGeometr
 import { canShowCardFace } from './battlefieldTargetPresentation'
 import { CARD_IMAGE_PLACEHOLDER, peekCardAsset, resolveCardAssetUrls } from '../cardAssets'
 import type { ActionEvent, Card, PlayerView, Prompt } from '../types'
-import { acquireAuthoritativeCardVisibility, resolveAuthoritativeCardVisibilitySurface } from './authoritativeCardVisibility'
+import { coverCardTarget, releaseCardTarget, resolveAuthoritativeCardVisibilitySurface, type CardVisibilityOwner } from './authoritativeCardVisibility'
 import { snapshotDecodedAuthoritativeCardVisual } from './authoritativeCardVisualSnapshot'
 import { battlefieldImpactStrengthFromTroops, startBattlefieldImpact, type BattlefieldImpactRun } from './battlefieldImpactPresentation'
 import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, createLeaveMatcher, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
@@ -14,7 +14,7 @@ import type { PreparedVisualOwner, PresentationReservation, PresentationSequence
 type Zone = VisualZone
 type AnchorRect = { x: number; y: number; width: number; height: number }
 type LegionEntryImpactTier = 'light' | 'medium' | 'heavy'
-type Movement = {
+type Movement = CardVisibilityOwner & {
   key: string
   sequence: number
   playerIndex: number
@@ -45,9 +45,6 @@ type Movement = {
   presentationReservation?: PresentationReservation
   holderWrapper?: HTMLElement
   visualOwner?: PreparedVisualOwner
-  coveredTarget?: HTMLElement
-  coveredVisibilitySurface?: HTMLElement | null
-  releaseTargetVisibility?: () => void
   presentationStarted?: boolean
   destinationObserver?: { root: HTMLElement; disconnect: () => void }
   playedCard: boolean
@@ -879,13 +876,9 @@ function restorePendingMovementAnimationStart(animation: Animation, timelineTime
 }
 function revealTarget(movement: Movement | null = active.value) {
   movement?.destinationObserver?.disconnect()
-  if (movement) movement.destinationObserver = undefined
-  movement?.releaseTargetVisibility?.()
-  if (movement) {
-    movement.releaseTargetVisibility = undefined
-    movement.coveredTarget = undefined
-    movement.coveredVisibilitySurface = undefined
-  }
+  if (!movement) return
+  movement.destinationObserver = undefined
+  releaseCardTarget(movement)
 }
 // The holder's show() already covered the current node synchronously.
 // Share only observation, never the individual card visibility leases.
@@ -945,19 +938,7 @@ function createDestinationObserver(root: HTMLElement) {
   return group
 }
 function coverTarget(movement: Movement, target: HTMLElement) {
-  const visibilitySurface = resolveAuthoritativeCardVisibilitySurface(target)
-  if (movement.coveredTarget === target
-    && movement.coveredVisibilitySurface === visibilitySurface
-    && movement.releaseTargetVisibility) return
-  // A keyed battlefield card can receive a new DOM node after a row/slot move.
-  // Cover the replacement before releasing the old node so authority never
-  // flashes between a prepared holder and its eventual destination.
-  const releaseNext = acquireAuthoritativeCardVisibility(target)
-  const releasePrevious = movement.releaseTargetVisibility
-  movement.coveredTarget = target
-  movement.coveredVisibilitySurface = visibilitySurface
-  movement.releaseTargetVisibility = releaseNext
-  releasePrevious?.()
+  coverCardTarget(movement, target)
 }
 
 function cleanupEntryImpact(movement: Movement) {

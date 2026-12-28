@@ -20,6 +20,7 @@ const output = ts.transpileModule(visibilitySource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const {
+  coverCardTarget, releaseCardTarget,
   acquireAuthoritativeCardVisibility,
   authoritativeCardVisibilityLeaseCount,
   resolveAuthoritativeCardVisibilitySurface,
@@ -93,11 +94,45 @@ assert.equal(ordinaryCard.style.visibility, 'hidden', 'ordinary cards preserve t
 releaseOrdinary()
 assert.equal(ordinaryCard.style.visibility, '')
 
-assert.match(movement, /coveredVisibilitySurface\?: HTMLElement \| null/,
-  'zone movement must remember the concrete visual body, not only the stable outer master anchor')
-assert.match(movement,
-  /movement\.coveredTarget === target[\s\S]*movement\.coveredVisibilitySurface === visibilitySurface/,
-  'an unchanged outer master anchor may early-return only while its internal visual body is also unchanged')
+// A stable anchor can receive a new face before an old animation is cancelled.
+const flight = {}, transition = {}
+currentFace.current = firstFace
+coverCardTarget(flight, masterZone)
+coverCardTarget(flight, masterZone)
+assert.equal(authoritativeCardVisibilityLeaseCount(masterZone),1)
+coverCardTarget(transition, masterZone)
+assert.equal(authoritativeCardVisibilityLeaseCount(masterZone),2)
+currentFace.current = newFace
+coverCardTarget(flight, masterZone)
+assert.equal(firstFace.style.visibility,'hidden')
+assert.equal(newFace.style.visibility,'hidden')
+releaseCardTarget(transition)
+releaseCardTarget(transition)
+assert.equal(firstFace.style.visibility,'')
+assert.equal(newFace.style.visibility,'hidden')
+currentFace.current = null
+coverCardTarget(flight, masterZone)
+assert.equal(newFace.style.visibility,'visible')
+assert.equal(masterZone.style.visibility,'')
+currentFace.current = newFace
+coverCardTarget(flight, masterZone)
+assert.equal(newFace.style.visibility,'hidden')
+const replacement = element()
+let previousVisibility = 'hidden'
+Object.defineProperty(newFace.style,'visibility',{
+  get: () => previousVisibility,
+  set(value) {
+    assert.equal(replacement.style.visibility,'hidden','replacement covered before prior release')
+    previousVisibility = value
+  },
+})
+coverCardTarget(flight, replacement)
+assert.equal(previousVisibility,'visible')
+releaseCardTarget(flight)
+assert.equal(replacement.style.visibility,'')
+assert.equal(flight.coveredTarget, undefined)
+assert.equal(authoritativeCardVisibilityLeaseCount(replacement),0)
+
 assert.match(movement, /attributeFilter:\['data-card-instance-id'\]/,
   'the destination observer remains identity-scoped and must not self-loop on style visibility')
 
