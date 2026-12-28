@@ -1,3 +1,4 @@
+import { importTs } from './memory-sfc.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import ts from 'typescript'
@@ -20,7 +21,9 @@ function createActualRouter({ verified = true, account = { id: 'synthetic-user' 
   const canAccessAdmin = { value: admin }
   let refreshCalls = 0
   const module = { exports: {} }
+  const reentry = importTs('gameReentry.ts')
   const syntheticRequire = id => {
+    if (id === '@/l12/gameReentry') return reentry
     if (id === 'vue') return { watch }
     if (id === 'vue-router') return { createRouter, createWebHistory: createMemoryHistory }
     if (id === '@/l12/platform') return {
@@ -48,6 +51,7 @@ function createActualRouter({ verified = true, account = { id: 'synthetic-user' 
   )
   return {
     router: module.exports.router,
+    loadGameRouter: reentry.loadGameRouter,
     authState,
     platformState,
     canAccessAdmin,
@@ -67,6 +71,8 @@ const guest = createActualRouter({ verified: false, account: null, admin: false 
 const unknownTarget = '/missing-page?source=shared#details'
 assert.equal(guest.router.resolve(unknownTarget).name, 'not-found', 'unknown URL must match the actual named not-found route'); checks++
 let route = await navigate(guest.router, unknownTarget)
+assert.deepEqual((await guest.loadGameRouter()).currentRoute(),
+  { path: '/missing-page', fullPath: unknownTarget, replay: false }); checks++
 assert.equal(route.name, 'not-found'); assert.equal(route.fullPath, unknownTarget); checks += 2
 assert.equal(guest.refreshCalls(), 0, 'public not-found navigation must not invoke an account refresh'); checks++
 
