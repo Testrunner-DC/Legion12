@@ -121,6 +121,7 @@ internal struct L12SavePhases
     internal int AuditRows, ReusedAuditRows;
     internal string? SuffixOutcome;
     internal bool ReusedHistory;
+    internal bool DirectRankedSettlement;
     private long _start;
 
     internal void Start()
@@ -178,6 +179,8 @@ internal sealed class L12ExperienceMetrics
     private readonly long[] _last = new long[4096];
     private readonly long[] _client = new long[22];
     private readonly Histogram[] _steps = Rows<Histogram>(7);
+    private readonly Histogram _directSettlements = new();
+    private readonly Histogram _otherRankedSaves = new();
     private readonly Histogram[] _rooms = Rows<Histogram>(Enum.GetValues<ExperienceMode>().Length * StageCount);
     private readonly SaveRow[] _saves = Rows<SaveRow>(Enum.GetValues<SaveEntry>().Length);
     private const int StageCount = (int)ExperienceStage.Send + 1;
@@ -269,7 +272,13 @@ internal sealed class L12ExperienceMetrics
         if (!Enabled) return;
         var row = _saves[(int)entry];
         Interlocked.Increment(ref row.Attempts);
-        if (metric.Available) row.Total.Add(metric.DurationMilliseconds, !success);
+        if (metric.Available)
+        {
+            row.Total.Add(metric.DurationMilliseconds, !success);
+            if (entry == SaveEntry.Ranked)
+                (phases.DirectRankedSettlement ? _directSettlements : _otherRankedSaves)
+                    .Add(metric.DurationMilliseconds, !success);
+        }
         else if (!success) Interlocked.Increment(ref row.Total.Failures);
         if (phases.BeginTransaction is { } beginMs) row.Begin.Add(beginMs, !phases.BeginSucceeded);
         if (commitMs >= 0) row.Commit.Add(commitMs, !committed);
@@ -449,6 +458,9 @@ internal sealed class L12ExperienceMetrics
         foreach (var mode in Enum.GetValues<ExperienceMode>())
             foreach (var stage in Enum.GetValues<ExperienceStage>())
                 _rooms[(int)mode * StageCount + (int)stage].Copy(timings, $"{mode}.{stage}");
+        // Diagnostic subsets of save.Ranked. Never count them as additional saves.
+        _directSettlements.Copy(timings, "rankedSave.DirectSettlement");
+        _otherRankedSaves.Copy(timings, "rankedSave.Other");
         var saves = new Dictionary<string, L12SaveTotals>();
         foreach (var entry in Enum.GetValues<SaveEntry>())
         {

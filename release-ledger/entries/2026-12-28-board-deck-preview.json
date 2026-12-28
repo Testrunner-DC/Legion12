@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "20261228-board-deck-preview",
+  "date": "2026-12-28",
+  "audience": "players",
+  "title": "对局操作与牌库预览",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "竖屏调度时，双方的计时都能看清。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.portrait.css"
+      ]
+    },
+    {
+      "category": "battle",
+      "text": "切换试炼卡后，之前打开的选项不会误用于另一张卡。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PlayerMat.vue",
+        "opcgpro-vue/src/l12/game/board/trialAbility.ts",
+        "opcgpro-vue/src/l12/game/board/placementDraft.ts"
+      ]
+    },
+    {
+      "category": "decks",
+      "text": "连续查看不同公开牌库时，上一份牌库的预览图不会再覆盖当前预览。",
+      "paths": [
+        "opcgpro-vue/src/l12/site/PublicDeckDetailPage.vue",
+        "opcgpro-vue/src/l12/site/deckImagePreview.ts"
+      ]
+    },
+    {
+      "category": "ui",
+      "text": "异画信息加载异常时，再次查看可以重新加载。",
+      "paths": [
+        "opcgpro-vue/src/l12/publicArtProjection.ts",
+        "opcgpro-vue/src/l12/platform.ts"
+      ]
+    }
+  ]
+}

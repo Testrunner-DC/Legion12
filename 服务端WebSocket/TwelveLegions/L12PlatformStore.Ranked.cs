@@ -1554,7 +1554,7 @@ public sealed partial class L12PlatformStore
                 _data.RankedBroadcasts.RemoveAll(row => removedIds.Contains(row.Id));
                 _data.RankedBroadcastDeliveries.RemoveAll(row => removedIds.Contains(row.BroadcastId));
             }
-            SaveFrom(SaveEntry.Ranked);
+            SaveRankedSettlement();
             return new(ToView(firstSettlement), ToView(secondSettlement), broadcasts.Select(ToView).ToArray());
         }
     }
@@ -1625,7 +1625,7 @@ public sealed partial class L12PlatformStore
             _data.RankedSettlements.Add(secondSettlement);
             EnsureRankedIntegrityAuditLocked(matchId, firstAccountId, secondAccountId, null,
                 firstMasterId, secondMasterId, integrity, seasonId);
-            SaveFrom(SaveEntry.Ranked);
+            SaveRankedSettlement();
             return new(ToView(firstSettlement), ToView(secondSettlement), []);
         }
     }

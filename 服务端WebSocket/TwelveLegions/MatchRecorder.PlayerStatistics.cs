@@ -4,6 +4,27 @@ namespace TwelveLegions.Server;
 
 public sealed partial class MatchRecorder
 {
+    // Summaries keep the first name seen for each master. Preserve the reverse
+    // ix_matches_admin_status tie order even when the planner uses seat indexes.
+    internal const string StatisticsSummaryOrder =
+        " ORDER BY m.ended_utc DESC, m.started_utc ASC, m.match_id ASC";
+
+    internal const string PlayerStatisticsSelect = """
+        SELECT m.mode_id,m.winner,m.first_player,m.ended_utc,
+               CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END AS player_index,
+               COALESCE(p.master_id,''),COALESCE(p.master_name,''),
+               CASE WHEN p.account_id=$account AND
+                 ((p.player_index=0 AND m.account_0=$account) OR (p.player_index=1 AND m.account_1=$account))
+                 THEN p.deck_name END
+        FROM matches m
+        LEFT JOIN match_participants p ON p.match_id=m.match_id
+          AND p.player_index=CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END
+        WHERE m.ended_utc IS NOT NULL AND COALESCE(m.error,'')='' AND COALESCE(m.mode_id,'legacy')<>'sandbox'
+          AND (m.account_0=$account OR m.account_1=$account
+               OR (m.account_0 IS NULL AND m.player_0=$player)
+               OR (m.account_1 IS NULL AND m.player_1=$player))
+        """;
+
     internal Task<L12PlayerStatisticsView> ReadPlayerStatisticsAsync(
         L12PlayerStatisticsQuery query, CancellationToken cancellationToken) =>
         PlayerStatisticsAsync(query.AccountId, query.LegacyPlayerName, query.Scope.ExcludedMatches,
@@ -50,21 +71,7 @@ public sealed partial class MatchRecorder
             exclusions += "\n  AND m.season_id=$seasonId";
             command.Parameters.AddWithValue("$seasonId", seasonId);
         }
-        command.CommandText = """
-            SELECT m.mode_id,m.winner,m.first_player,m.ended_utc,
-                   CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END AS player_index,
-                   COALESCE(p.master_id,''),COALESCE(p.master_name,''),
-                   CASE WHEN p.account_id=$account AND
-                     ((p.player_index=0 AND m.account_0=$account) OR (p.player_index=1 AND m.account_1=$account))
-                     THEN p.deck_name END
-            FROM matches m
-            LEFT JOIN match_participants p ON p.match_id=m.match_id
-              AND p.player_index=CASE WHEN m.account_0=$account OR (m.account_0 IS NULL AND m.player_0=$player) THEN 0 ELSE 1 END
-            WHERE m.ended_utc IS NOT NULL AND COALESCE(m.error,'')='' AND COALESCE(m.mode_id,'legacy')<>'sandbox'
-              AND (m.account_0=$account OR m.account_1=$account
-                   OR (m.account_0 IS NULL AND m.player_0=$player)
-                   OR (m.account_1 IS NULL AND m.player_1=$player))
-            """ + exclusions + "\nORDER BY m.ended_utc DESC;";
+        command.CommandText = PlayerStatisticsSelect + exclusions + StatisticsSummaryOrder;
         command.Parameters.AddWithValue("$account", accountId);
         command.Parameters.AddWithValue("$player", legacyPlayerName);
         var summary = new L12StatisticsSummary();

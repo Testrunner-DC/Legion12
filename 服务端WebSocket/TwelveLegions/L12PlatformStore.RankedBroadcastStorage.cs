@@ -398,6 +398,13 @@ public sealed partial class L12PlatformStore
         var generation = ReadRankedBroadcastGeneration(connection, transaction);
         var broadcasts = ReadRankedBroadcastDefinitions(connection, transaction, generation);
         var deliveries = ReadRankedBroadcastDeliveries(connection, transaction, generation);
+        ApplyRankedBroadcastProjection(data, broadcasts, deliveries, generation,
+            ReadRankedBroadcastCutover(connection, transaction));
+    }
+
+    private static void ApplyRankedBroadcastProjection(DataFile data, List<RankedBroadcastRow> broadcasts,
+        List<RankedBroadcastDeliveryRow> deliveries, long generation, DateTimeOffset? cutover)
+    {
         var broadcastIds = broadcasts.Select(row => row.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var accountIds = data.Accounts.Select(row => row.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (broadcasts.Count > 300
@@ -407,7 +414,7 @@ public sealed partial class L12PlatformStore
         data.RankedBroadcasts = broadcasts;
         data.RankedBroadcastDeliveries = deliveries;
         data.RankedBroadcastGeneration = generation;
-        data.RankedBroadcastDeliveryCutover = ReadRankedBroadcastCutover(connection, transaction);
+        data.RankedBroadcastDeliveryCutover = cutover;
     }
 
     private static void SynchronizeRankedBroadcastObjectsForFullSave(SqliteConnection connection,
@@ -443,33 +450,38 @@ public sealed partial class L12PlatformStore
         var currentCutover = ReadRankedBroadcastCutover(connection, transaction);
         var changed = removed.Length != 0 || added.Length != 0 || addedDeliveries.Length != 0
                       || desiredCutover != currentCutover;
-        if (changed)
+        // No SQL has changed between the validated reads above and this point.
+        // Keep the database's current claims, never the caller's stale projection.
+        if (!changed)
         {
-            var requestedGeneration = allowLegacyDeliveryImport
-                ? data.RankedBroadcasts.Select(row => row.Generation)
-                    .Concat(data.RankedBroadcastDeliveries.Select(row => row.Generation))
-                    .Append(data.RankedBroadcastGeneration).DefaultIfEmpty(0).Max()
-                : 0;
-            var nextGeneration = Math.Max(checked(currentGeneration + 1), requestedGeneration);
-            foreach (var id in removed)
-            {
-                using var delete = connection.CreateCommand();
-                delete.Transaction = transaction;
-                delete.CommandText = "DELETE FROM ranked_broadcast_definitions WHERE broadcast_id=$id;";
-                delete.Parameters.AddWithValue("$id", id);
-                if (delete.ExecuteNonQuery() != 1)
-                    throw new InvalidDataException("排位广播定义删除丢行");
-            }
-            foreach (var row in added)
-                InsertRankedBroadcastDefinition(connection, transaction, row,
-                    allowLegacyDeliveryImport && row.Generation > 0 ? row.Generation : nextGeneration);
-            foreach (var row in addedDeliveries)
-                InsertRankedBroadcastDelivery(connection, transaction, row,
-                    allowLegacyDeliveryImport && row.Generation > 0 ? row.Generation : nextGeneration);
-            SetStorageMeta(connection, transaction, RankedBroadcastCutoverKey,
-                FormatRankedBroadcastCutover(desiredCutover));
-            AdvanceRankedBroadcastGeneration(connection, transaction, currentGeneration, nextGeneration);
+            ApplyRankedBroadcastProjection(data, current, currentDeliveries, currentGeneration, currentCutover);
+            return;
         }
+
+        var requestedGeneration = allowLegacyDeliveryImport
+            ? data.RankedBroadcasts.Select(row => row.Generation)
+                .Concat(data.RankedBroadcastDeliveries.Select(row => row.Generation))
+                .Append(data.RankedBroadcastGeneration).DefaultIfEmpty(0).Max()
+            : 0;
+        var nextGeneration = Math.Max(checked(currentGeneration + 1), requestedGeneration);
+        foreach (var id in removed)
+        {
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM ranked_broadcast_definitions WHERE broadcast_id=$id;";
+            delete.Parameters.AddWithValue("$id", id);
+            if (delete.ExecuteNonQuery() != 1)
+                throw new InvalidDataException("排位广播定义删除丢行");
+        }
+        foreach (var row in added)
+            InsertRankedBroadcastDefinition(connection, transaction, row,
+                allowLegacyDeliveryImport && row.Generation > 0 ? row.Generation : nextGeneration);
+        foreach (var row in addedDeliveries)
+            InsertRankedBroadcastDelivery(connection, transaction, row,
+                allowLegacyDeliveryImport && row.Generation > 0 ? row.Generation : nextGeneration);
+        SetStorageMeta(connection, transaction, RankedBroadcastCutoverKey,
+            FormatRankedBroadcastCutover(desiredCutover));
+        AdvanceRankedBroadcastGeneration(connection, transaction, currentGeneration, nextGeneration);
 
         HydrateRankedBroadcastObjects(connection, data, transaction);
     }

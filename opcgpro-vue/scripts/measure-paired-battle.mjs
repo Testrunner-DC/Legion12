@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { startPairedTiming } from '../../scripts/paired-battle/paired-timing.mjs'
+import { frameGates } from '../../scripts/paired-battle/paired-recovery.mjs'
 import { observeRecoveryGates, recoveryBreakdown } from './measure-recovery-gates.mjs'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { measurePublicReveal, observePublicReveal } from './measure-public-reveal.mjs'
@@ -134,6 +135,7 @@ window.pair = {
       const prefix = actor ? 'l12-pair-actor-' : 'l12-pair-peer-'
       window.pairedMark = key => performance.mark(prefix + key)
       t.reveals = []
+      t.revealOrigin = performance.timeOrigin
       window.revealMark = (phase, budget) => t.reveals.push({ phase, budget, at: performance.now() })
     }
     window.pairedScene = undefined
@@ -577,6 +579,8 @@ try {
       ...stages('actor', own), ...stages('peer', peer),
       ...(measureGates ? recoveryBreakdown('actor', own) : {}),
       ...(measureGates ? recoveryBreakdown('peer', peer) : {}),
+      ...(measureGates ? frameGates('actor', own) : {}),
+      ...(measureGates ? frameGates('peer', peer) : {}),
       play: Number(play), decision: Number(decision), cpuRate, motionIndex, entryTimerOnly: Number(entryTimerOnly),
       entryFrameOnly: Number(process.env.L12_PAIRED_ENTRY_FRAME_ONLY === '1'),
       targetMatched: Number(play && targetMatched),

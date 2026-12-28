@@ -94,6 +94,11 @@ public sealed partial class MatchRecorder
                 ON matches(mode_id, started_utc DESC, match_id DESC);
             CREATE INDEX IF NOT EXISTS ix_matches_admin_status
                 ON matches(ended_utc, started_utc DESC, match_id DESC);
+            -- Each seat supports account lookups and the legacy (NULL account, exact name) branch.
+            CREATE INDEX IF NOT EXISTS ix_matches_account_player_0
+                ON matches(account_0, player_0);
+            CREATE INDEX IF NOT EXISTS ix_matches_account_player_1
+                ON matches(account_1, player_1);
             CREATE INDEX IF NOT EXISTS ix_match_participants_account
                 ON match_participants(account_id, match_id, player_index);
             CREATE INDEX IF NOT EXISTS ix_match_participants_name

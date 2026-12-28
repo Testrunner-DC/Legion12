@@ -40,7 +40,7 @@ public sealed partial class MatchRecorder
         var ownIndex = "CASE WHEN m.account_0=$account THEN 0 ELSE 1 END";
         var summary = new L12StatisticsSummary();
         using (var query = Query($"m.mode_id,m.winner,m.first_player,m.ended_utc,{ownIndex},COALESCE(p.master_id,''),COALESCE(p.master_name,'')",
-            $"LEFT JOIN match_participants p ON p.match_id=m.match_id AND p.player_index={ownIndex}", " ORDER BY m.ended_utc DESC"))
+            $"LEFT JOIN match_participants p ON p.match_id=m.match_id AND p.player_index={ownIndex}", StatisticsSummaryOrder))
         {
             await using var reader = await query.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))

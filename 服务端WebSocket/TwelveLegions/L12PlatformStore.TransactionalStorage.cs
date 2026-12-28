@@ -375,13 +375,13 @@ public sealed partial class L12PlatformStore
     private void PersistTransactionalData(bool businessChange,
         Action<SqliteConnection, SqliteTransaction>? objectWrite,
         bool privateDeckObjectWrite, SaveEntry entry, AccountRow? audioOnly = null,
-        AccountWrite accountWrite = AccountWrite.None, bool auditOutcome = false)
+        Action<SqliteConnection, SqliteTransaction>? scopedSync = null, bool auditOutcome = false)
     {
         var operationMetric = L12PlatformOperationMetrics.Begin();
         var walBefore = L12ExperienceMetrics.WalSize(_databasePath);
         long changes = -1, snapshotBytes = 0;
         double commitMs = -1;
-        var phases = new L12SavePhases();
+        var phases = new L12SavePhases { DirectRankedSettlement = entry == SaveEntry.Ranked && scopedSync is not null };
         var committed = false;
         var operationSucceeded = false;
         LastAuditReusedRows = 0;
@@ -413,7 +413,7 @@ public sealed partial class L12PlatformStore
             var connection = writer.Connection;
             if (audioOnly is null)
             {
-                if (accountWrite != AccountWrite.None) ConfigureAccountWrite(connection);
+                if (scopedSync is not null) ConfigureAccountWrite(connection);
                 else if (objectWrite is null) InitializeStorageSchema(connection);
             }
             var expectedRevision = _data.Version;
@@ -446,7 +446,7 @@ public sealed partial class L12PlatformStore
             phases.OpenAndSchema = phases.ElapsedMs();
             phases.Start();
             using var transaction = BeginSaveTransaction(connection, ref phases);
-            if (accountWrite != AccountWrite.None) RequireAccountWriteSchema(connection, transaction);
+            if (scopedSync is not null) RequireAccountWriteSchema(connection, transaction);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
             // Filter migrated identities once, inside this transaction.
             var beforeMerge = phases.ElapsedMs();
@@ -485,8 +485,8 @@ public sealed partial class L12PlatformStore
             }
             else
             {
-                if (accountWrite != AccountWrite.None)
-                    SynchronizeAccountChange(connection, transaction, _data, accountWrite);
+                if (scopedSync is not null)
+                    scopedSync(connection, transaction);
                 else
                 {
                     if (objectWrite is null) PersistDeckDomainSnapshot(connection, transaction, _data);

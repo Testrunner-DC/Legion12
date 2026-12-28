@@ -661,9 +661,10 @@ public sealed partial class L12PlatformStore
             var row = new AccountRow { Username = username, Role = "player" };
             ApplyPassword(row, credential);
             _data.Accounts.Add(row);
+            var firstPreset = _data.Decks.Count;
             SeedOfficialDecks(row.Id);
             var token = IssueToken(row.Id);
-            SaveFrom(SaveEntry.Registration);
+            SaveRegistration(row.Id, firstPreset);
             return (true, "注册成功", ToView(row), token);
         }
     }

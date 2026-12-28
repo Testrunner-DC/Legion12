@@ -19,13 +19,59 @@ public sealed partial class L12PlatformStore
             AccountWrite.Preferences => SaveEntry.Settings,
             _ => throw new ArgumentOutOfRangeException(nameof(change)),
         };
-        var businessChange = change != AccountWrite.LoginDenied;
+        SaveScopedChange(entry, (db, tx) => SynchronizeAccountChange(db, tx, _data, change),
+            businessChange: change != AccountWrite.LoginDenied);
+    }
+
+    private void SaveRegistration(string accountId, int firstPreset)
+    {
+        SaveScopedChange(SaveEntry.Registration, (db, tx) =>
+        {
+            // Only this new account's presets were appended while the caller held _gate.
+            // The default-off recovery path must reconcile the entire deck domain,
+            // even when this store was reopened without preset definitions.
+            if (!PrivateDeckObjectPersistenceEnabled)
+                PersistDeckDomainSnapshot(db, tx, _data);
+            else
+            {
+                for (int i = firstPreset; i < _data.Decks.Count; i++)
+                {
+                    var deck = _data.Decks[i];
+                    if (deck.AccountId != accountId)
+                        throw new InvalidDataException("注册预组归属错误");
+                    EnsurePrivateDeckIdentity(deck);
+                    try
+                    {
+                        PersistPrivateDeckObject(db, tx, new(PrivateDeckMutationKind.Create,
+                            accountId, deck.Id, null, deck));
+                    }
+                    catch (L12PrivateDeckMutationConflictException conflict)
+                    {
+                        // Preset conflicts are configuration errors, not an editable deck conflict.
+                        throw new InvalidDataException("注册预组写入冲突", conflict);
+                    }
+                }
+            }
+            SynchronizeRankedBroadcastObjectsForFullSave(db, tx, _data);
+            // IssueToken can also prune expired sessions owned by other accounts.
+            SynchronizeAccountSessionRows(db, tx, _data.Sessions);
+        });
+    }
+
+    // Only newly settled matches call this. Replays, repairs, held matches and
+    // composite administrator transactions retain their original save paths.
+    private void SaveRankedSettlement() => SaveScopedChange(SaveEntry.Ranked,
+        (db, tx) => SynchronizeRankedBroadcastObjectsForFullSave(db, tx, _data));
+
+    private void SaveScopedChange(SaveEntry entry, Action<SqliteConnection, SqliteTransaction> synchronize,
+        bool businessChange = true)
+    {
         if (_adminTransactionDepth != 0 || _pendingChatAccountDeletions.Count != 0)
         {
             SaveFrom(entry, businessChange);
             return;
         }
-        PersistTransactionalData(businessChange, null, false, entry, accountWrite: change);
+        PersistTransactionalData(businessChange, null, false, entry, scopedSync: synchronize);
     }
 
     private void SaveRevocation(bool self)
