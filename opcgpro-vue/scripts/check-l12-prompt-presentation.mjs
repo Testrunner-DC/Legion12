@@ -79,8 +79,8 @@ assert(footerContract.pending,'Every footer action must retain its pending-actio
 assert(footerContract.noExtraDeclineRow,'Do not restore the extra decline-only row')
 assert(source.includes('.prompt-action-footer>.prompt-footer-choice,.prompt-action-footer>.prompt-confirm-choice'))
 assert(source.includes('.prompt-action-footer>button{box-sizing:border-box;width:132px;min-width:132px;max-width:132px;height:48px;min-height:48px;max-height:48px'))
-for(const field of ['promptId','activationId','sourceInstanceId','sourceCardId','step','createdRevision','controller'])
- assert(source.includes(`${field}: p.${field}`),'Preserve authoritative binding '+field)
+// Verify promptId and all six binding fields on actual submissions from both entry points.
+await import('./test-prompt-command-behavior.mjs')
 assert(playerCopy.includes('prompt.data?.effectText?.trim()') && source.includes('promptSituationCopy(prompt.value)'), 'Effect decision must display the authoritative full effect text through shared copy')
 assert(source.includes('prompt.value?.presentation?.title'),'New snapshots must prefer the authoritative narrative title')
 assert(playerCopy.includes('prompt.presentation?.situation'),'New snapshots must prefer the authoritative situation')
