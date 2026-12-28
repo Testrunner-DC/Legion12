@@ -3600,7 +3600,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     StatusCodes.Status400BadRequest);
             }
         });
-        MapPublicContentEndpoints();
+        MapPublicContentEndpoints(_app);
         _app.MapGet("/api/admin/articles", (HttpRequest request, string? status, string? category,
             string? search, int? limit, string? kind) =>
         {
