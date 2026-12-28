@@ -19,24 +19,42 @@ public sealed partial class L12WebSocketServer
         });
     }
 
+    private void MapPlayerStatisticsRoute()
+    {
+        _app!.MapGet("/api/me/statistics", async (HttpRequest request, string? range) =>
+        {
+            var account = _platform.Authenticate(request.Headers.Authorization);
+            if (account is null) return Results.Unauthorized();
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                return Results.Ok(await _historyReads.OwnAsync(account.Id, account.Username, range,
+                    request.HttpContext.RequestAborted));
+            }
+            catch (ArgumentException error)
+            {
+                return ApiError(request, "invalid_statistics_range", error.Message,
+                    StatusCodes.Status400BadRequest);
+            }
+        });
+    }
+
     private void MapFriendHistoryReadRoute()
     {
         _app!.MapGet("/api/friends/{accountId}/history", async (HttpRequest request, string accountId, string? range) =>
         {
             request.HttpContext.Response.Headers.CacheControl = "no-store";
             var selectedRange = string.IsNullOrWhiteSpace(range) ? "season" : range.Trim().ToLowerInvariant();
-            if (selectedRange is not ("season" or "7d" or "30d"))
-                return ApiError(request, "invalid_statistics_range", "战绩时间范围只支持 7d、30d 或 season", StatusCodes.Status400BadRequest);
+            if (!L12StatisticsWindow.SupportsHistory(selectedRange))
+                return ApiError(request, "invalid_statistics_range", L12StatisticsWindow.InvalidRange, StatusCodes.Status400BadRequest);
             var authorization = request.Headers.Authorization.ToString();
             var capture = _platform.CaptureFriendHistoryRead(authorization, accountId);
             if (capture.Lease is not { } lease) return FriendHistoryFailure(request, capture.Status);
             try
             {
-                var history = await _recorder.ReadFriendHistoryAsync(lease, selectedRange, request.HttpContext.RequestAborted);
-                history = history with { Statistics = _platform.MergeTestRunAcceptanceStatistics(lease.TargetId, history.Statistics) };
-                var status = _platform.RevalidateFriendHistoryRead(authorization, lease);
-                if (status != "available") return FriendHistoryFailure(request, status);
-                return Results.Ok(history);
+                var result = await _historyReads.FriendAsync(authorization, lease, selectedRange,
+                    request.HttpContext.RequestAborted);
+                return result.Value is { } value ? Results.Ok(value) : FriendHistoryFailure(request, result.Status);
             }
             catch (ArgumentException error)
             {

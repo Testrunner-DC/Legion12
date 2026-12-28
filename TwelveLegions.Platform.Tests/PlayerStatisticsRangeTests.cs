@@ -89,7 +89,14 @@ public sealed class PlayerStatisticsRangeTests
             server = new L12WebSocketServer(new L12RoomManager(catalog, recorder, store), recorder, store, catalog);
             await server.StartAsync(0);
             using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(server.Addresses)) };
+            using (var anonymous = await client.GetAsync("/api/me/statistics?range=invalid"))
+                Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+            using (var own = await client.GetAsync("/api/me/statistics?range=7d"))
+            {
+                Assert.True(own.Headers.CacheControl?.NoStore);
+                Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+            }
 
             var apiSevenDays = await client.GetFromJsonAsync<L12PlayerStatisticsView>(
                 "/api/me/statistics?range=7d");

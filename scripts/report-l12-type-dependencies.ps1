@@ -41,4 +41,7 @@ $files = git -C $root -c core.quotepath=false ls-files -- '服务端WebSocket/*.
 if ($LASTEXITCODE -or -not $files) { throw 'No tracked server sources' }
 $source = @($files | ForEach-Object { Join-Path $root $_ })
 $source += "$BuildRoot/obj/GrandUMIServer/release/GrandUMIServer.GlobalUsings.g.cs"
-[L12.Tools.TypeDependencies]::Scan($source, $assemblies, $regexGenerator) | ConvertTo-Json -Depth 5 -Compress
+. "$PSScriptRoot/lib/l12-history-dependencies.ps1"
+$report = [L12.Tools.TypeDependencies]::Scan($source, $assemblies, $regexGenerator)
+Test-L12HistoryDependencies $report.dependencies
+$report | ConvertTo-Json -Depth 5 -Compress

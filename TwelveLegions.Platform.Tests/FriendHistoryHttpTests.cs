@@ -49,6 +49,8 @@ public sealed class FriendHistoryHttpTests
         var body = await response.Content.ReadAsStringAsync();
         using var json = JsonDocument.Parse(body);
         var root = json.RootElement;
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.False(root.GetProperty("statistics").TryGetProperty("decks", out _));
         var overall = root.GetProperty("statistics").GetProperty("overall");
         Assert.Equal(12, overall.GetProperty("games").GetInt32());
         Assert.Equal(4, overall.GetProperty("wins").GetInt32());
@@ -65,7 +67,7 @@ public sealed class FriendHistoryHttpTests
         Assert.Equal(13, longerJson.RootElement.GetProperty("statistics").GetProperty("overall").GetProperty("games").GetInt32());
         var capture = f.Store.CaptureFriendHistoryRead(f.BearerA, f.TargetId).Lease!;
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Recorder.ReadFriendHistoryAsync(capture, "7d", canceled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Recorder.ReadFriendHistoryAsync(capture.Query, "7d", canceled.Token));
         using var forbiddenReplay = new HttpRequestMessage(HttpMethod.Get, "/api/matches/recent0/replay");
         // The viewer participates in these synthetic rows, but no replay payload exists and this feature grants none.
         forbiddenReplay.Headers.Authorization = AuthenticationHeaderValue.Parse(f.BearerC);
@@ -85,7 +87,7 @@ public sealed class FriendHistoryHttpTests
     {
         await using var f = await Fixture.Start();
         var captured = f.Store.CaptureFriendHistoryRead(f.BearerA, f.TargetId).Lease!;
-        _ = await f.Recorder.ReadFriendHistoryAsync(captured, "7d", CancellationToken.None);
+        _ = await f.Recorder.ReadFriendHistoryAsync(captured.Query, "7d", CancellationToken.None);
         switch (change)
         {
             case "private": f.Store.SetOwnHistoryPreference(f.BearerB, false); break;
@@ -116,6 +118,52 @@ public sealed class FriendHistoryHttpTests
         using (var invalid = await f.Get("all")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var anonymousPut = await f.Client.PutAsJsonAsync("/api/me/history-preferences", new { publicHistory = false });
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousPut.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReadPipelineKeepsCancellationAccountScopeAndFinalPermissionCheck()
+    {
+        await using var f = await Fixture.Start();
+        using var source = new CancellationTokenSource();
+        var token = source.Token;
+        var capture = f.Store.CaptureFriendHistoryRead(f.BearerA, f.TargetId).Lease!;
+        var calls = new List<string>();
+        var empty = new L12PlayerStatLine(0, 0, 0, 0, 0, 0, 0, 0);
+        var privateStats = new L12PlayerStatisticsView(empty, empty, [], null,
+            Decks: [new("PRIVATE_DECK", "m", "name", empty, empty)]);
+        var revoke = false;
+        var reads = new L12HistoryReads(f.Store, (request, ct) =>
+        {
+            calls.Add("self");
+            Assert.Equal(token, ct);
+            Assert.Equal("season", request.Range);
+            Assert.Equal(f.TargetId, request.AccountId);
+            Assert.Equal("legacy", request.LegacyPlayerName);
+            return Task.FromResult(privateStats);
+        }, async (query, range, ct) =>
+        {
+            calls.Add("friend");
+            Assert.Equal(capture.Query, query);
+            Assert.Equal("7d", range);
+            Assert.Equal(token, ct);
+            if (revoke)
+            {
+                using var result = await f.Put(false);
+                Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            }
+            return new L12FriendHistoryView(query.TargetId, query.TargetName, privateStats, []);
+        });
+        var self = await reads.OwnAsync(f.TargetId, "legacy", null, token);
+        Assert.Equal("PRIVATE_DECK", Assert.Single(self.Decks!).Name);
+        var visible = await reads.FriendAsync(f.BearerA, capture, "7d", token);
+        Assert.Equal("available", visible.Status);
+        Assert.Null(visible.Value!.Statistics.Decks);
+        Assert.NotNull(self.Decks);
+        revoke = true;
+        var denied = await reads.FriendAsync(f.BearerA, capture, "7d", token);
+        Assert.Equal("private", denied.Status);
+        Assert.Null(denied.Value);
+        Assert.Equal(new[] { "self", "friend", "friend" }, calls);
     }
 
     private sealed class Fixture : IAsyncDisposable

@@ -33,6 +33,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
     private readonly L12RoomManager _rooms;
     private readonly MatchRecorder _recorder;
     private readonly L12PlatformStore _platform;
+    private readonly L12HistoryReads _historyReads;
     private readonly L12AdminCommandBus _adminCommands;
     private readonly L12ModianImportService _modianImports;
     private readonly IL12ReleaseControlAdapter _releaseControl;
@@ -111,6 +112,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _rooms = rooms;
         _recorder = recorder;
         _platform = platform;
+        _historyReads = new(platform, recorder.ReadPlayerStatisticsAsync, recorder.ReadFriendHistoryAsync);
         _deploymentController = rooms.DeploymentDrain is { } coordinator
             ? new L12DeploymentDrainController(rooms, recorder, platform, coordinator) : null;
         _adminCommands = new L12AdminCommandBus(platform);
@@ -1271,25 +1273,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 () => _platform.ReadOwnTournamentReputation(request.Headers.Authorization,
                     page ?? 1, pageSize ?? 20, expectedRevision));
         });
-        _app.MapGet("/api/me/statistics", async (HttpRequest request, string? range) =>
-        {
-            var account = _platform.Authenticate(request.Headers.Authorization);
-            if (account is null) return Results.Unauthorized();
-            request.HttpContext.Response.Headers.CacheControl = "no-store";
-            try
-            {
-                var recorded = await _recorder.PlayerStatisticsAsync(account.Id, account.Username,
-                    _platform.RankedIntegrityExcludedMatchIds(), _platform.StatisticsExcludedAccountIds(),
-                    range ?? "season", _platform.CaptureOperationsPolicy().Season,
-                    request.HttpContext.RequestAborted);
-                return Results.Ok(_platform.MergeTestRunAcceptanceStatistics(account.Id, recorded));
-            }
-            catch (ArgumentException error)
-            {
-                return ApiError(request, "invalid_statistics_range", error.Message,
-                    StatusCodes.Status400BadRequest);
-            }
-        });
+        MapPlayerStatisticsRoute();
         _app.MapGet("/api/auth/username-change-status", (HttpRequest request) =>
         {
             var authenticated = _platform.AuthenticateSession(request.Headers.Authorization);

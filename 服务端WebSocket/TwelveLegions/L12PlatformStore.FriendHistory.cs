@@ -2,8 +2,7 @@ namespace TwelveLegions.Server;
 
 public sealed record L12HistoryPreferenceView(string AccountId, bool PublicHistory);
 internal sealed record L12FriendHistoryReadLease(string ViewerId, string SessionId, int PermissionVersion,
-    string TargetId, string TargetName, IReadOnlyList<string> ExcludedMatches,
-    IReadOnlyList<string> ExcludedAccounts, L12SeasonConfig Season);
+    L12FriendHistoryQuery Query);
 
 public sealed partial class L12PlatformStore
 {
@@ -38,8 +37,7 @@ public sealed partial class L12PlatformStore
                     || item.AccountId == targetId && item.BlockedAccountId == viewer.Account.Id)) return ("not_found", null);
             if (!target.PublicHistory) return ("private", null);
             return ("available", new(viewer.Account.Id, viewer.SessionId, viewer.Account.PermissionVersion,
-                target.Id, PublicUsername(target), RankedIntegrityExcludedMatchIds().Order(StringComparer.Ordinal).ToArray(),
-                StatisticsExcludedAccountIds().Order(StringComparer.Ordinal).ToArray(), CaptureOperationsPolicy().Season));
+                new(target.Id, PublicUsername(target), CaptureStatisticsScope(ordered: true))));
         }
     }
 
@@ -47,12 +45,13 @@ public sealed partial class L12PlatformStore
     {
         lock (_gate)
         {
-            var current = CaptureFriendHistoryRead(authorization, lease.TargetId);
+            var current = CaptureFriendHistoryRead(authorization, lease.Query.TargetId);
             if (current.Lease is not { } next) return current.Status;
             if (next.ViewerId != lease.ViewerId || next.SessionId != lease.SessionId
                 || next.PermissionVersion != lease.PermissionVersion) return "unauthorized";
-            return next.TargetName != lease.TargetName || !next.ExcludedMatches.SequenceEqual(lease.ExcludedMatches)
-                || !next.ExcludedAccounts.SequenceEqual(lease.ExcludedAccounts) ? "read_conflict" : "available";
+            return next.Query.TargetName != lease.Query.TargetName
+                || !next.Query.Scope.ExcludedMatches.SequenceEqual(lease.Query.Scope.ExcludedMatches)
+                || !next.Query.Scope.ExcludedAccounts.SequenceEqual(lease.Query.Scope.ExcludedAccounts) ? "read_conflict" : "available";
         }
     }
 }
