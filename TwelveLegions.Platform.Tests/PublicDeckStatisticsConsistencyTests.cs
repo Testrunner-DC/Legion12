@@ -160,7 +160,15 @@ public sealed class PublicDeckStatisticsConsistencyTests
     {
         var source = File.ReadAllText(RepositoryFile("服务端WebSocket", "TwelveLegions",
             "L12PlatformStore.PublicDeckStatisticsQueries.cs")).ReplaceLineEndings("\n");
-        Assert.Equal(2, Occurrences(source, "transaction.Commit();\n            var excludedMatches = "));
+        const string capture = "CaptureStatisticsExclusions(ordered: true)";
+        Assert.Equal(2, Occurrences(source, capture));
+        Assert.Equal(2, Occurrences(source, "transaction.Commit();\n            var exclusions = " + capture));
+        Assert.Equal(2, Occurrences(source, "PublicDeckStatisticsExclusionFingerprint(exclusions)"));
+        var helper = File.ReadAllText(RepositoryFile("服务端WebSocket", "TwelveLegions",
+            "L12PlatformStore.StatisticsReads.cs"));
+        Assert.Contains("RankedIntegrityExcludedMatchIds()", helper);
+        Assert.Contains("StatisticsExcludedAccountIds()", helper);
+        Assert.Equal(2, Occurrences(helper, ".Order(StringComparer.Ordinal).ToArray()"));
     }
 
     private static int Occurrences(string source, string value)

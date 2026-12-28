@@ -4,6 +4,7 @@ import fs from 'node:fs'
 const read = relative => fs.readFileSync(new URL(relative, import.meta.url), 'utf8')
 const models = read('../../服务端WebSocket/TwelveLegions/L12PlatformStore.cs')
 const recorder = read('../../服务端WebSocket/TwelveLegions/MatchRecorder.PublicDecks.cs')
+const stats = read('../../服务端WebSocket/TwelveLegions/L12PublicDeckStatisticsReads.cs')
 const server = read('../../服务端WebSocket/TwelveLegions/L12WebSocketServer.cs')
 const tests = read('../../TwelveLegions.Platform.Tests/PublicDeckMatchBindingTests.cs')
 const platform = read('../src/l12/platform.ts')
@@ -14,7 +15,9 @@ const checks = [
   ['聚合键限定为版本和双方主宰', recorder.includes('GROUP BY b.version,player.master_id,opponent.master_id') && recorder.includes('COUNT(*)') && recorder.includes('SUM(CASE WHEN m.winner=b.player_index')],
   ['统计窗口固定为最近90天且小样本不返回', recorder.includes('PublicDeckStatisticsRecentDays = 90') && recorder.includes('PublicDeckStatisticsMinimumGroupGames = 3') && recorder.includes('m.ended_utc>=$from AND m.ended_utc<=$to') && recorder.includes('group.Games >= PublicDeckStatisticsMinimumGroupGames') && recorder.includes('"insufficient"')],
   ['查询结果不返回单局与录像', recorder.includes('PublicDeckVersionStatisticsAsync') && !recorder.includes('PublicDeckMatchesAsync') && !recorder.includes('viewerAccountId') && !recorder.includes('ReplayPath') && !recorder.includes('ListRecentPlayerReplayMatchesAsync')],
-  ['公开接口对所有访问者复用同一匿名统计', (server.includes('PublicDeckDetailsWithStatisticsAsync(item.Id)') || server.includes('PublicDeckDetailsWithStatisticsAsync(published.Id)')) && !server.includes('PublicDeckDetailsWithMatchesAsync') && server.includes('MatchStatistics = statistics')],
+  ['公开接口对所有访问者复用同一匿名统计', server.includes('_deckStatistics.DetailsAsync(item.Id)') && server.includes('_deckStatistics.DetailsAsync(published.Id)')
+    && ![server, stats].some(source => source.includes('PublicDeckDetailsWithMatchesAsync'))
+    && stats.includes('MatchStatistics = statistics') && stats.includes('readDetails(published.Id, platform.CaptureStatisticsExclusions())')],
   ['前端数据契约没有单局与录像字段', platform.includes('PublicDeckMatchStatistics') && platform.includes('PublicDeckVersionStatistic') && !platform.includes('matchId: string; version: number; playedAt') && !platform.includes('replayPath: string | null')],
   // These leaves preserve the original anonymous-display risks after the DTO
   // split. The mandatory read-consumer suite executes real validators and

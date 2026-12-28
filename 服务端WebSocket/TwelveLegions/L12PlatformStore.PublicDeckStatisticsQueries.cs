@@ -10,7 +10,7 @@ public sealed record L12PublicDeckStatisticsPage(string Id, string PublicCode, s
 
 internal sealed record L12PublicDeckStatisticsReadLease(string Id, string PublicCode, int PublicationVersion,
     string ReadToken, string CatalogVersion, long PolicyVersion, string? ViewerId, string? SessionId,
-    int? PermissionVersion, IReadOnlyList<string> ExcludedMatchIds, IReadOnlyList<string> ExcludedAccountIds,
+    int? PermissionVersion, L12StatisticsExclusions Exclusions,
     string ExclusionFingerprint);
 internal sealed record L12PublicDeckStatisticsReadCapture(string Status,
     L12PublicDeckStatisticsReadLease? Lease = null);
@@ -38,12 +38,11 @@ public sealed partial class L12PlatformStore
             // The head is fully materialized. Exclusions are in-memory under
             // _gate, so their scans and digest need not pin a WAL snapshot.
             transaction.Commit();
-            var excludedMatches = RankedIntegrityExcludedMatchIds().Order(StringComparer.Ordinal).ToArray();
-            var excludedAccounts = StatisticsExcludedAccountIds().Order(StringComparer.Ordinal).ToArray();
-            var fingerprint = PublicDeckStatisticsExclusionFingerprint(excludedMatches, excludedAccounts);
+            var exclusions = CaptureStatisticsExclusions(ordered: true);
+            var fingerprint = PublicDeckStatisticsExclusionFingerprint(exclusions);
             return new("available", new(head.Id, row.PublicCode, head.Version, head.Token, head.CatalogVersion,
                 policy.Version, viewer?.Account.Id, viewer?.SessionId, viewer?.Account.PermissionVersion,
-                excludedMatches, excludedAccounts, fingerprint));
+                exclusions, fingerprint));
         }
     }
 
@@ -67,9 +66,8 @@ public sealed partial class L12PlatformStore
             // The head is fully materialized. Exclusions are in-memory under
             // _gate, so their scans and digest need not pin a WAL snapshot.
             transaction.Commit();
-            var excludedMatches = RankedIntegrityExcludedMatchIds().Order(StringComparer.Ordinal).ToArray();
-            var excludedAccounts = StatisticsExcludedAccountIds().Order(StringComparer.Ordinal).ToArray();
-            var fingerprint = PublicDeckStatisticsExclusionFingerprint(excludedMatches, excludedAccounts);
+            var exclusions = CaptureStatisticsExclusions(ordered: true);
+            var fingerprint = PublicDeckStatisticsExclusionFingerprint(exclusions);
             return row.PublicCode != lease.PublicCode || head.Version != lease.PublicationVersion
                 || head.Token != lease.ReadToken || head.CatalogVersion != lease.CatalogVersion
                 || policy.Version != lease.PolicyVersion || fingerprint != lease.ExclusionFingerprint
@@ -77,11 +75,10 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    private static string PublicDeckStatisticsExclusionFingerprint(IReadOnlyList<string> excludedMatchIds,
-        IReadOnlyList<string> excludedAccountIds)
+    private static string PublicDeckStatisticsExclusionFingerprint(L12StatisticsExclusions exclusions)
         => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Matches = excludedMatchIds,
-            Accounts = excludedAccountIds,
+            exclusions.Matches,
+            exclusions.Accounts,
         }))).ToLowerInvariant();
 }

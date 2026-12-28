@@ -112,15 +112,9 @@ public sealed partial class L12WebSocketServer
             // The same visibility/token/exclusion lease used by the existing public-deck statistics.
             if (request.Query.Keys.Any(k => k != "expectedReadToken") || request.Query["expectedReadToken"].Count > 1)
                 return ApiError(request, "invalid_disaster_query", "公开禁用统计不支持拆分筛选。", 400);
-            var read = _platform.CapturePublicDeckStatisticsRead(_catalog, reference,
-                QueryValue(request, "expectedReadToken"), captured);
-            if (read.Status != "available") return PublicDeckStatisticsStatus(read.Status);
-            var lease = read.Lease!;
-            var report = await _recorder.ReadPublicDeckDisasterStatisticsAsync(lease.Id,
-                new(lease.ExcludedMatchIds, lease.ExcludedAccountIds), request.HttpContext.RequestAborted);
-            var state = _platform.RevalidatePublicDeckStatisticsRead(_catalog, lease, captured);
-            if (state != "available") return PublicDeckStatisticsStatus(state);
-            return Results.Ok(report);
+            var result = await _deckStatistics.DisastersAsync(reference, QueryValue(request, "expectedReadToken"),
+                captured, request.HttpContext.RequestAborted);
+            return result.Status == "available" ? Results.Ok(result.Value) : PublicDeckStatisticsStatus(result.Status);
         }));
     }
 }

@@ -35,6 +35,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
     private readonly L12PlatformStore _platform;
     private readonly L12HistoryReads _historyReads;
     private readonly L12RankingReads _rankingReads;
+    private readonly L12PublicDeckStatisticsReads _deckStatistics;
     private readonly L12AdminCommandBus _adminCommands;
     private readonly L12ModianImportService _modianImports;
     private readonly IL12ReleaseControlAdapter _releaseControl;
@@ -137,6 +138,12 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             delay: (duration, token) => PresenceDelayForTests?.Invoke(duration, token) ?? Task.Delay(duration, token),
             onEmitFailure: error => L12Log.Error("websocket", $"在线状态合并刷新失败：{error.GetType().Name}"));
         _catalog = catalog;
+        _deckStatistics = new(platform, catalog,
+            (id, excluded) => recorder.PublicDeckVersionStatisticsAsync(id, excluded.Matches, excluded.Accounts),
+            (id, page, size, excluded, token) => recorder.PublicDeckVersionStatisticsPageAsync(id,
+                page, size, excluded.Matches, excluded.Accounts, token),
+            (id, excluded, token) => recorder.ReadPublicDeckDisasterStatisticsAsync(id,
+                new(excluded.Matches, excluded.Accounts), token));
         _cardCount = catalog.Cards.Count;
         _platform.SessionsRevoked += HandlePlatformSessionsRevoked;
         InitializeChatRuntime(chatEnabled);
@@ -1795,19 +1802,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 return Results.BadRequest(new { message = "牌库统计查询参数无效" });
             try
             {
-                var captured = _platform.CapturePublicDeckStatisticsRead(_catalog, reference,
-                    query.ExpectedReadToken, viewer);
-                if (captured.Status != "available") return PublicDeckStatisticsStatus(captured.Status);
-                var lease = captured.Lease!;
-                var statistics = await _recorder.PublicDeckVersionStatisticsPageAsync(lease.Id,
-                    query.Page, query.PageSize, lease.ExcludedMatchIds, lease.ExcludedAccountIds,
+                var result = await _deckStatistics.PageAsync(reference, query, viewer,
                     request.HttpContext.RequestAborted);
-                var status = _platform.RevalidatePublicDeckStatisticsRead(_catalog, lease, viewer);
-                if (status != "available") return PublicDeckStatisticsStatus(status);
-                return Results.Ok(new L12PublicDeckStatisticsPage(lease.Id, lease.PublicCode, lease.ReadToken,
-                    lease.CatalogVersion, lease.PolicyVersion, statistics.From, statistics.To,
-                    statistics.RecentDays, statistics.Games, statistics.SampleStatus, statistics.Groups,
-                    statistics.Total, statistics.Page, statistics.PageSize));
+                return result.Status == "available" ? Results.Ok(result.Value) : PublicDeckStatisticsStatus(result.Status);
             }
             catch (Exception error) when (error is not OperationCanceledException
                 && (PublicDeckReadUnavailable(error) || error is TimeoutException))
@@ -1873,7 +1870,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             {
                 SeasonCompliant = valid,
                 SeasonComplianceReason = valid ? null : error,
-                Details = await PublicDeckDetailsWithStatisticsAsync(item.Id),
+                Details = await _deckStatistics.DetailsAsync(item.Id),
             }));
         });
         _app.MapPost("/api/public-decks", (HttpRequest request, PublishedDeckRequest body) =>
@@ -1896,7 +1893,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 var published = _platform.PublishedDeckByPublicCode(id, account.Id);
                 if (published is null) return Results.NotFound();
                 var details = _platform.UpdatePublicDeckContent(account.Id, published.Id, body);
-                return details is null ? Results.NotFound() : Results.Ok(ProjectDeckDetails(request, await PublicDeckDetailsWithStatisticsAsync(published.Id)));
+                return details is null ? Results.NotFound() : Results.Ok(ProjectDeckDetails(request, await _deckStatistics.DetailsAsync(published.Id)));
             }
             catch (UnauthorizedAccessException error)
             {
@@ -4395,26 +4392,6 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         ScheduleNextOperationsTransition();
         ScheduleNextRulesContentTransition();
         L12Log.Info("websocket", $"HTTP: http://{host}:{port}  WebSocket: /ws");
-    }
-
-    private async Task<L12PublicDeckDetailsView?> PublicDeckDetailsWithStatisticsAsync(string id)
-    {
-        var published = _platform.PublishedDeck(id, null);
-        if (published is null) return null;
-        var details = _platform.PublicDeckDetails(published.Id);
-        if (details is null) return null;
-        var statistics = await _recorder.PublicDeckVersionStatisticsAsync(published.Id,
-            _platform.RankedIntegrityExcludedMatchIds(), _platform.StatisticsExcludedAccountIds());
-        return details with
-        {
-            MatchStatistics = statistics,
-            MatchBindingStatus = statistics.SampleStatus,
-            MatchBindingMessage = statistics.SampleStatus == "available"
-                ? $"过去 {statistics.RecentDays} 天，仅展示开局时已绑定公开版本且同组至少 3 场的匿名聚合统计。"
-                : statistics.SampleStatus == "insufficient"
-                    ? $"样本不足：过去 {statistics.RecentDays} 天各主宰组合均不足 3 场，暂不展示胜率。"
-                    : $"过去 {statistics.RecentDays} 天暂无可核验的公开版本对局统计。",
-        };
     }
 
     private async Task HandleConnectionAsync(HttpContext context, CancellationToken cancellationToken)
