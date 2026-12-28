@@ -1,5 +1,6 @@
 import './check-single-card-fields.mjs'
 import './test-shared-ui-dependencies.mjs'
+import './test-placement-draft.mjs'
 import './test-combat-selection.mjs'
 import './test-payment-selection.mjs'
 import './check-module-graph.mjs'

@@ -24,6 +24,7 @@ import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
 import { librarySelection } from './librarySearch'
 import TopCardReveal from './TopCardReveal.vue'
+import { usePlacementDraft } from './board/placementDraft'
 import { decisionKey, promptBindingFields } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import PassiveWaitNotice from './PassiveWaitNotice.vue'
@@ -251,11 +252,8 @@ watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () =
   if (panel && !panel.contains(document.activeElement) && !promptCovered())
     panel.focus({ preventScroll: true })
 }, { immediate: true })
-const placementTop = ref<string[]>([])
-const placementBottom = ref<string[]>([])
-const placementSelected = ref<string | null>(null)
-const draggedChoice = ref<string | null>(null)
-const placementOrder = ref<string[]>([])
+const { placementTop, placementBottom, placementSelected, draggedChoice, placementOrder,
+    returnToUnassigned, assignPlacement, selectSplitSwap, dropPlacement, reorderAll, selectSwapChoice } = usePlacementDraft(focusChoice, () => Boolean(props.busy || l12State.pendingAction))
 const animatedRolls = ref([1, 1])
 const diceSettled = ref(false)
 const diceAnimationReadyToSettle = ref(false)
@@ -1333,75 +1331,12 @@ function resolveSinglePlacement(destination: 'top' | 'bottom') {
   if (!p || activeSelected.value.length !== 1) return
   sendAction(withPromptBinding(p, { cardInstanceIds: [...activeSelected.value], destination }), p.playerIndex)
 }
-function removePlacement(id: string) {
-  placementTop.value = placementTop.value.filter(choice => choice !== id)
-  placementBottom.value = placementBottom.value.filter(choice => choice !== id)
-}
-function returnToUnassigned(id: string) {
-  removePlacement(id)
-  placementSelected.value = id
-}
-function assignPlacement(destination: 'top' | 'bottom', id = placementSelected.value) {
-  if (!id) return
-  removePlacement(id)
-  const target = destination === 'top' ? placementTop.value : placementBottom.value
-  target.push(id)
-  placementSelected.value = id
-}
-function selectSplitSwap(id: string) {
-  focusChoice(id)
-  if (!placementSelected.value) { placementSelected.value = id; return }
-  if (placementSelected.value === id) { placementSelected.value = null; return }
-  const locate = (choice: string) => placementTop.value.includes(choice) ? placementTop.value : placementBottom.value.includes(choice) ? placementBottom.value : null
-  const firstList = locate(placementSelected.value)
-  const secondList = locate(id)
-  if (firstList && secondList) {
-    const first = firstList.indexOf(placementSelected.value)
-    const second = secondList.indexOf(id)
-    ;[firstList[first], secondList[second]] = [secondList[second], firstList[first]]
-  }
-  placementSelected.value = null
-}
-function dropPlacement(destination: 'top' | 'bottom', beforeId?: string) {
-  const id = draggedChoice.value
-  if (!id) return
-  removePlacement(id)
-  const target = destination === 'top' ? placementTop.value : placementBottom.value
-  const index = beforeId ? target.indexOf(beforeId) : -1
-  if (index >= 0) target.splice(index, 0, id); else target.push(id)
-  placementSelected.value = id
-  draggedChoice.value = null
-}
 function confirmSplitPlacement() {
   const p = prompt.value
   if (!p || unassignedChoices.value.length) return
   sendAction(withPromptBinding(p, {
     topCardInstanceIds: [...placementTop.value], bottomCardInstanceIds: [...placementBottom.value],
   }), p.playerIndex)
-}
-function reorderAll(id: string, target: string) {
-  const next = [...placementOrder.value]
-  const from = next.indexOf(id), to = next.indexOf(target)
-  if (from < 0 || to < 0 || from === to || props.busy || l12State.pendingAction) return
-  next.splice(from,1)
-  next.splice(to,0,id)
-  placementOrder.value = next
-  placementSelected.value = null
-  focusChoice(id)
-}
-function selectSwapChoice(id: string) {
-  if (props.busy || l12State.pendingAction || !placementOrder.value.includes(id)) return
-  focusChoice(id)
-  if (!placementSelected.value) { placementSelected.value = id; return }
-  if (placementSelected.value === id) { placementSelected.value = null; return }
-  const first = placementOrder.value.indexOf(placementSelected.value)
-  const second = placementOrder.value.indexOf(id)
-  if (first >= 0 && second >= 0) {
-    const next = [...placementOrder.value]
-    ;[next[first], next[second]] = [next[second], next[first]]
-    placementOrder.value = next
-  }
-  placementSelected.value = null
 }
 function confirmAllPlacement(destination: 'top' | 'bottom') {
   const p = prompt.value
