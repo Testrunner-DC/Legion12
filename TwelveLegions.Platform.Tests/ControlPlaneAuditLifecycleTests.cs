@@ -62,6 +62,64 @@ public sealed class ControlPlaneAuditLifecycleTests
         Assert.Single(f.Store.AuditArchiveSegments(admin));
     }
 
+    [Fact]
+    public void IndependentColdRowsDoNotRebuildTheUnchangedRollbackAtEveryCommit()
+    {
+        using var f = new Fixture();
+        f.Seed(("keep", 1, "content", "recent"));
+        // Independent audit writes can be present in SQLite but absent from the in-memory window.
+        using (var db = new SqliteConnection($"Data Source={f.Store.TransactionalStoragePath};Pooling=False"))
+        {
+            db.Open();
+            using var tx = db.BeginTransaction();
+            using var cmd = db.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO admin_audit_events
+                (id,created_utc,category,outcome,actor_id,command_id,correlation_id,payload_json,payload_sha256)
+                VALUES($id,$time,'content','succeeded','fixture',NULL,NULL,$body,$hash);
+                """;
+            var time = f.Now.AddDays(-40);
+            cmd.Parameters.AddWithValue("$time", time.ToString("O"));
+            var id = cmd.Parameters.Add("$id", SqliteType.Text);
+            var body = cmd.Parameters.Add("$body", SqliteType.Text);
+            var hash = cmd.Parameters.Add("$hash", SqliteType.Text);
+            for (var i = 0; i < 999; i++)
+            {
+                var key = $"independent-{i}";
+                var payload = JsonSerializer.Serialize(new { Id = key, CreatedAt = time, ActorId = "fixture",
+                    Category = "content", Outcome = "succeeded", Action = "read", Target = "archived" });
+                id.Value = key;
+                body.Value = payload;
+                hash.Value = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(payload)));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+        var before = Rollback(f.Store);
+        var commits = 0;
+        f.Store.AuditLifecycleFailureInjector = stage =>
+        {
+            if (stage != "after-source-commit") return;
+            commits++;
+            Assert.Same(before, Rollback(f.Store));
+        };
+        var result = f.Store.RunAuditLifecycle(f.Now, Array.Empty<string>());
+        Assert.Equal(10, commits);
+        Assert.Equal(999, result.Archived);
+        Assert.Equal(999, f.Count("admin_audit_migrations"));
+        Assert.Equal(1, f.Count("admin_audit_events"));
+        TwelveLegions.Platform.Tests.PlatformRollbackMemoryTests.AssertCompleteCache(f.Store);
+        f.Reload();
+        Assert.Equal("keep", f.Scalar("SELECT id FROM admin_audit_events WHERE id='keep';"));
+        Assert.Equal(1, f.Count("admin_audit_events"));
+    }
+
+    private static byte[] Rollback(L12PlatformStore store) => (byte[])typeof(L12PlatformStore)
+        .GetField("_lastCommittedSnapshot", System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance)!.GetValue(store)!;
+
     [Theory]
     [InlineData("after-file-verified",false)]
     [InlineData("before-source-commit",false)]
@@ -70,9 +128,13 @@ public sealed class ControlPlaneAuditLifecycleTests
     {
         using var f = new Fixture(); f.Seed(("old",40,"content","title"));
         var stale = File.ReadAllText(f.PathName);
+        var before = Rollback(f.Store);
         f.Store.AuditLifecycleFailureInjector = stage => { if(stage==point) throw new IOException("injected"); };
         Assert.Throws<IOException>(()=>f.Store.RunAuditLifecycle(f.Now,Array.Empty<string>()));
         Assert.Equal(committed ? 1L : 0L,f.Count("admin_audit_migrations"));
+        if (committed) Assert.NotSame(before, Rollback(f.Store));
+        else Assert.Same(before, Rollback(f.Store));
+        TwelveLegions.Platform.Tests.PlatformRollbackMemoryTests.AssertCompleteCache(f.Store);
         Assert.Equal(committed ? null : "old",f.Scalar("SELECT id FROM admin_audit_events WHERE id='old';"));
         f.Reload();
         f.Store.RunAuditLifecycle(f.Now,Array.Empty<string>());

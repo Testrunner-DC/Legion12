@@ -257,8 +257,10 @@ public sealed partial class L12PlatformStore
             transaction.Commit();
         }
         var moved = events.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
-        _data.AdminAudit.RemoveAll(row => moved.Contains(row.Id));
-        _lastCommittedSnapshot = SerializeRollbackState(_data);
+        // SQLite can contain older independent events outside the hot audit window.
+        // Rebuild before any post-commit failure only when the in-memory rows changed.
+        if (_data.AdminAudit.RemoveAll(row => moved.Contains(row.Id)) != 0)
+            _lastCommittedSnapshot = SerializeRollbackState(_data);
         AuditLifecycleFailureInjector?.Invoke("after-source-commit");
     }
 
