@@ -17,6 +17,7 @@ import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType 
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDisasterIconUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
+import { usePaymentSelection } from './board/paymentSelection'
 import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
@@ -1027,12 +1028,11 @@ function inlinePromptExitSummary(prompt: Prompt, choice: string) {
 function inlinePromptConsequenceLead(prompt: Prompt) {
   return prompt.promptId === boardSlotPrompt.value?.promptId ? '选中后' : '确认后'
 }
-const mobilePaymentPrompt = computed(() => resourceSelectionPrompt.value
-  ?? (boardTargetPrompt.value?.data?.choiceMode === 'mixed-board-payment' ? boardTargetPrompt.value : null))
-const mixedBoardPayment = computed(() => mobilePaymentPrompt.value?.data?.choiceMode === 'mixed-board-payment')
-const selectedPaymentIds = computed(() => mixedBoardPayment.value ? boardTargetIds.value : paymentResourceIds.value)
-const paymentChoiceIds = computed(() => mobilePaymentPrompt.value
-  ?.validChoices.filter(id => id !== 'skip' && id !== 'cancel') ?? [])
+const { mobilePaymentPrompt, mixedBoardPayment, selectedPaymentIds, paymentChoiceIds,
+    togglePaymentResource, confirmResourcePayment, cancelResourcePayment } = usePaymentSelection(
+  resourceSelectionPrompt, boardTargetPrompt, paymentResourceIds, boardTargetIds,
+  () => Boolean(decisionLocked.value), continuePrompt,
+)
 // The compact resource strip is always a readable entry point on a phone.  A
 // real resource prompt additionally turns the same large sheet into a selector;
 // merely viewing morale never changes game state.
@@ -2357,31 +2357,6 @@ function ownSlot(row: number, slot: number, card: Card | null) {
   selectedId.value = null
   mode.value = 'play'
   playArmed.value = false
-}
-function togglePaymentResource(instanceId: string) {
-  const prompt = mobilePaymentPrompt.value
-  if (decisionLocked.value || !prompt || !paymentChoiceIds.value.includes(instanceId)) return
-  const selected = selectedPaymentIds.value
-  if (lockedIds(prompt).includes(instanceId)) return
-  const index = selected.indexOf(instanceId)
-  if (index >= 0) selected.splice(index, 1)
-  else if (selected.length < prompt.maxChoose) selected.push(instanceId)
-}
-function confirmResourcePayment(skip = false) {
-  const prompt = resourceSelectionPrompt.value
-  if (!prompt) return
-  if (skip) {
-    if (!prompt.validChoices.includes('skip')) return
-    continuePrompt(prompt, { cardInstanceIds: ['skip'] })
-    return
-  }
-  if (!canConfirmSelection(prompt, paymentResourceIds.value)) return
-  continuePrompt(prompt, { cardInstanceIds: [...paymentResourceIds.value] })
-}
-function cancelResourcePayment() {
-  const prompt = resourceSelectionPrompt.value
-  if (!prompt?.validChoices.includes('cancel')) return
-  continuePrompt(prompt, { cardInstanceIds: ['cancel'] })
 }
 function confirmMobileMoralePayment(skip = false) {
   if (mixedBoardPayment.value) resolveBoardTarget(skip)

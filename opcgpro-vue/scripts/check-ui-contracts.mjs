@@ -1,5 +1,6 @@
 import './check-single-card-fields.mjs'
 import './test-shared-ui-dependencies.mjs'
+import './test-payment-selection.mjs'
 import './check-module-graph.mjs'
 import './test-platform-site-content-reads.mjs'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -169,6 +170,7 @@ const catalogCardDetails = read('../src/l12/CatalogCardDetails.vue')
 const rulesCardSummary = read('../src/l12/site/RulesCardSummary.vue')
 const homePublishedCache = read('../src/l12/site/homePublishedCache.ts')
 const mainEntry = read('../src/main.ts')
+const paymentSelection = read('../src/l12/game/board/paymentSelection.ts')
 const moraleDecision = read('../src/l12/game/board/moraleDecision.ts')
 const playerMat = read('../src/l12/game/PlayerMat.vue')
 const boardSource = read('../src/l12/game/GameBoard.vue')
@@ -2178,8 +2180,9 @@ contracts.push(
     && mobileViewportCheck.includes("assert.equal(result.overflowY,'hidden')")
     && mobileViewportCheck.includes('result.stage.bottom<=result.board.bottom+1'),
     '移动端自动横屏与实际横屏必须同时按宽高完整缩放棋盘，禁止恢复最低缩放或双轴滚动，并覆盖短屏边界'],
-  [board.includes("filter(id => id !== 'skip' && id !== 'cancel')")
-    && board.includes('function cancelResourcePayment()')
+  [paymentSelection.includes("filter(id => id !== 'skip' && id !== 'cancel')")
+    && paymentSelection.includes('function cancelResourcePayment()')
+    && board.includes('@cancel="cancelResourcePayment"')
     && board.includes('resourceSelectionPrompt.validChoices.includes(\'cancel\')')
     && board.includes("promptChoiceText(resourceSelectionPrompt, 'cancel', resourceSelectionPrompt.data?.cancel ?? '取消打出')")
     && prompt.includes("'decline', 'cancel'")

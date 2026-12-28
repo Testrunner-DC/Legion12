@@ -95,7 +95,7 @@ export function inventory(files, load) {
 }
 
 export function projectInventory() {
-  const files = execFileSync('git', ['ls-files', '-z', '--', prefix, '*.csproj'], { cwd: root, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', prefix, '*.csproj'], { cwd: root, encoding: 'utf8' })
     .split('\0').filter(Boolean)
   return inventory(files, read)
 }
