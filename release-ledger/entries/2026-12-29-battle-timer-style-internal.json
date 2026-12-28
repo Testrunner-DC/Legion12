@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-battle-timer-style-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "减少对战计时读取动画设置时的同步样式计算，保持原有动画时长和清理行为。",
+  "paths": [
+    "opcgpro-vue/src/l12/game/battleAnimationScale.ts",
+    "opcgpro-vue/src/l12/game/DeckPulseLayer.vue",
+    "opcgpro-vue/src/l12/game/DrawFlightLayer.vue",
+    "opcgpro-vue/src/l12/game/PlayerMat.vue",
+    "opcgpro-vue/src/l12/game/TroopsDeltaFloats.vue"
+  ]
+}

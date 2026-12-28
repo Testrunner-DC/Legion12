@@ -284,6 +284,49 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void CurrentSchemaReopenDoesNotRewriteEitherVersionMarker()
+    {
+        using var f = new RankedIdentityFixture();
+        using var db = new SqliteConnection($"Data Source={f.Store.TransactionalStoragePath};Pooling=False");
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            CREATE TRIGGER reject_meta_update BEFORE UPDATE OF value ON storage_meta
+              WHEN NEW.key='schema_version' BEGIN SELECT RAISE(ABORT,'rewrote meta version'); END;
+            CREATE TRIGGER reject_state_update BEFORE UPDATE OF schema_version ON platform_state
+              BEGIN SELECT RAISE(ABORT,'rewrote state version'); END;
+            """;
+        cmd.ExecuteNonQuery();
+        var loaded = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(PlatformSchemaTestContract.Current, loaded.StorageStatus().SchemaVersion);
+        Assert.Contains(loaded.Accounts(), account => account.Id == f.Admin.Id);
+    }
+
+    [Theory]
+    [InlineData("DELETE FROM storage_meta WHERE key='schema_version';")]
+    [InlineData("UPDATE platform_state SET schema_version=schema_version-1;")]
+    [InlineData("UPDATE storage_meta SET value='0' WHERE key='schema_version';")]
+    public void SchemaMarkerCheckCannotSkipRepairOfEitherMarker(string damage)
+    {
+        using var f = new RankedIdentityFixture();
+        using var db = new SqliteConnection($"Data Source={f.Store.TransactionalStoragePath};Pooling=False");
+        db.Open();
+        using var transaction = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = damage;
+        Assert.Equal(1, cmd.ExecuteNonQuery());
+        var set = typeof(L12PlatformStore).GetMethod("SetStorageSchemaVersion",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        set.Invoke(null, [db, transaction, PlatformSchemaTestContract.Current]);
+        cmd.CommandText = "SELECT value FROM storage_meta WHERE key='schema_version';";
+        Assert.Equal(PlatformSchemaTestContract.Current.ToString(), cmd.ExecuteScalar());
+        cmd.CommandText = "SELECT schema_version FROM platform_state WHERE singleton_id=1;";
+        Assert.Equal((long)PlatformSchemaTestContract.Current, cmd.ExecuteScalar());
+        transaction.Rollback();
+    }
+
+    [Fact]
     public void ProfileLargeCommandSettlements()
     {
         if (Environment.GetEnvironmentVariable("L12_COMMAND_PROFILE") != "1") return;

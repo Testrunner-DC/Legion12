@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { battleTimerScale } from '../src/l12/game/battleAnimationScale.ts'
+
+// Real timer helper, including a preference change during one session.
+let inlineScale = '1'
+const node = { style: { getPropertyValue: key => {
+  assert.equal(key, '--l12-animation-scale')
+  return inlineScale
+} } }
+const originalStyle = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+let computedReads = 0
+try {
+  globalThis.getComputedStyle = root => {
+    assert.equal(root, node)
+    computedReads++
+    return { getPropertyValue: () => inlineScale === 'var(--theme)' ? '.75' : inlineScale }
+  }
+  for (const [value, expected] of [['1', 1], ['.55', .55], ['0', 1], ['0.55', .55], ['1', 1]]) {
+    inlineScale = value
+    assert.equal(battleTimerScale(node), expected)
+  }
+  assert.equal(computedReads, 0)
+  for (const [value, expected] of [['var(--theme)', .75], ['', 1], ['-1', 1], ['invalid', 1]]) {
+    inlineScale = value
+    assert.equal(battleTimerScale(node), expected)
+  }
+  assert.equal(computedReads, 4)
+} finally {
+  if (originalStyle) Object.defineProperty(globalThis, 'getComputedStyle', originalStyle)
+  else delete globalThis.getComputedStyle
+}
 
 // 2026-12-01 演出批次的守卫：把"只吃权威字段""隐藏信息不泄漏""不恢复 14px 下限""可跳过"四条
 // 契约钉在源码上，避免后续改动把这些行为悄悄退回去。只看源码形状与显式反例，不做语义猜测。

@@ -8,6 +8,7 @@ const { renderer, element, body } = createMemoryHost({ allowStatic: true })
 const leaf = vue.defineComponent({ render() { return vue.h('span') } })
 const portal = vue.defineComponent({ props: { lane: String }, inheritAttrs: false, setup(_props, { slots }) { return () => slots.default?.() } })
 const deps = {
+  './battleAnimationScale': importTs('game/battleAnimationScale.ts'),
   './nezhaTokens.json': { __esModule: true, default: JSON.parse(fs.readFileSync(
     new URL('../src/l12/game/nezhaTokens.json', import.meta.url), 'utf8')) },
   vue,

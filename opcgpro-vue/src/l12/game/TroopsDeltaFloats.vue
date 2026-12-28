@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { battleTimerScale } from './battleAnimationScale'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { ActionEvent } from '../types'
 
@@ -17,8 +18,7 @@ let serial = 0
 
 // 同 PlayerMat：跟随全局动画缩放，只读 CSS 变量，不 import 设置模块。
 function floatDuration() {
-  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
-  return Number.isFinite(raw) && raw > 0 ? Math.round(1100 * raw) : 1100
+  return Math.round(1100 * battleTimerScale())
 }
 
 function clearFloats() {

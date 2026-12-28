@@ -236,6 +236,16 @@ public sealed partial class L12PlatformStore
                 throw new InvalidDataException("偏好回填前禁止变更平台存储格式");
             return;
         }
+        // Session, throttle and relationship hydration can all reach this path
+        // on open. Preserve real migrations and repair either missing marker.
+        if (version == PlatformStorageSchemaVersion &&
+            ReadMeta(connection, "schema_version", transaction) == version.ToString())
+        {
+            using var current = connection.CreateCommand();
+            current.Transaction = transaction;
+            current.CommandText = "SELECT schema_version FROM platform_state WHERE singleton_id=1;";
+            if (current.ExecuteScalar() is long stored && stored == version) return;
+        }
         SetStorageMeta(connection, transaction, "schema_version", version.ToString());
         using var state = connection.CreateCommand();
         state.Transaction = transaction;

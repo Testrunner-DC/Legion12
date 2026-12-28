@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { battleTimerScale } from './battleAnimationScale'
 import BattleWindowActions from './BattleWindowActions.vue'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
@@ -557,8 +558,7 @@ function beginCardAbility(card: Card, zone: 'field' | 'relic' = 'field') {
 // 动效时长跟随全局动画缩放（MOV-06）：只读 CSS 变量，不 import 设置模块
 // （对局组件的依赖白名单不允许它们直连 audioPreferences，见批次六的回退记录）。
 function deltaFloatDuration() {
-  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
-  return Number.isFinite(raw) && raw > 0 ? Math.round(1100 * raw) : 1100
+  return Math.round(1100 * battleTimerScale())
 }
 // 资源类变化此前只重绘数字（台账 EFF-02）：以数值前后差给牌库/墓地/活跃士气加一次浮标，
 // 让"磨牌、抽取、费用扣除"这类原本只能从战报倒推的变化变得当场可见。只做可见性，不改规则。

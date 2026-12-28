@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { battleTimerScale } from './battleAnimationScale'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ActionEvent } from '../types'
 import { landscapeTeleportTarget, viewportLayoutRect, viewportRect } from '../mobileViewport'
@@ -33,11 +34,6 @@ let lastRevision = -1
 // 同上：-1 = 未建立基线，避免中途挂载时把历史抽牌一次性补播。
 let cursor = -1
 let serial = 0
-
-function scale() {
-  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
-  return Number.isFinite(raw) && raw > 0 ? raw : 1
-}
 
 // 回合开始的抽牌被服务端合并成一条 turn-begin（不再单独发 draw 事件），
 // 只认 draw 会让"摸牌牌背飞行"整体消失；这里同时从 turn-begin 的文案里取张数。
@@ -114,7 +110,7 @@ function processDrawEvents() {
       ? Math.min(handCard.height, handCard.width * 7 / 5)
       : Math.max(30, Math.min(56, to.height * .52))
     const width = height * 5 / 7
-    const duration = Math.max(160, Math.round(420 * scale()))
+    const duration = Math.max(160, Math.round(420 * battleTimerScale()))
     // turn-begin 可能一次报“摸N张”：按张数播放，每张错开 70ms。
     for (const [copy, target] of targets.entries()) {
       const delay = stagger

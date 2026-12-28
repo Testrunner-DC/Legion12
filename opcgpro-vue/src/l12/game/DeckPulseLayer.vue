@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { battleTimerScale } from './battleAnimationScale'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { ActionEvent } from '../types'
 
@@ -14,11 +15,6 @@ const timers = new Set<ReturnType<typeof setTimeout>>()
 // 同上：-1 = 未建立基线，避免中途挂载时把历史洗切一次性补播。
 let cursor = -1
 let serial = 0
-
-function scale() {
-  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--l12-animation-scale'))
-  return Number.isFinite(raw) && raw > 0 ? raw : 1
-}
 
 function pileRect(playerIndex: number | null) {
   const selector = playerIndex === null
@@ -55,7 +51,7 @@ watch(() => props.events, events => {
     const playerIndex = typeof event.playerIndex === 'number' ? event.playerIndex : null
     const rect = pileRect(playerIndex)
     if (!rect || !rect.width) continue
-    const duration = Math.max(360, Math.round(620 * scale()))
+    const duration = Math.max(360, Math.round(620 * battleTimerScale()))
     const key = `${event.sequence}:${++serial}`
     pulses.value = [...pulses.value, {
       key,

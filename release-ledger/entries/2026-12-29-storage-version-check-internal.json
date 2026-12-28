@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-storage-version-check-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "打开平台数据库时只在两份当前版本标记都已匹配时省去重复更新，保留原有迁移与保护检查。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CompactDeckPayloadStorage.cs"
+  ]
+}
