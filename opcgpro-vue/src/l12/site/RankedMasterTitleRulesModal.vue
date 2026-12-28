@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from '../dialogFocus'
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const dialog = ref<HTMLElement | null>(null)

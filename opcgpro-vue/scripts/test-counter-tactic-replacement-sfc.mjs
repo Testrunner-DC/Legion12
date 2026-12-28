@@ -72,7 +72,7 @@ const deps = {
   '../specialAssets': new Proxy({}, { get: () => '' }),
   '../mobileViewport': { landscapeTeleportTarget: () => 'body' },
   // The component now shares the dialog keyboard/focus lifecycle with the rest of the board.
-  '../site/bugFeedbackEntry': {
+  '../dialogFocus': {
     captureDialogOpener: () => null,
     restoreDialogOpener: async () => {},
     focusDialog: () => {},

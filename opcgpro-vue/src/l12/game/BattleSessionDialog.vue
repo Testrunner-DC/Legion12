@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { handleDialogKeydown } from '../dialogFocus'
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
 defineProps<{

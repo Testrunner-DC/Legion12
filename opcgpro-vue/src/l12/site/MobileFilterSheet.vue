@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { handleDialogKeydown } from './bugFeedbackEntry'
+import { handleDialogKeydown } from '../dialogFocus'
 import UiButton from './UiButton.vue'
 
 const props = withDefaults(defineProps<{

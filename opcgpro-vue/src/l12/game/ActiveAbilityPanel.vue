@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import BattleWindowActions from './BattleWindowActions.vue'
 import CardImage from '../CardImage.vue'
 import { activeAbilityCopy } from './activeAbilityCopy'
-import { focusDialog } from '../site/bugFeedbackEntry'
+import { focusDialog } from '../dialogFocus'
 
 type Entry = { id: string; label: string; enabled?: boolean; disabledReason?: string; triggerOnly?: boolean }
 const props = defineProps<{

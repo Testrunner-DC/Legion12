@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import BattleResumeActions from './BattleResumeActions.vue'
 import { warmGameAssets } from '@/l12/gameEntryAssets'
-import { handleDialogKeydown } from './bugFeedbackEntry'
+import { handleDialogKeydown } from '../dialogFocus'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { cancelMatchmaking, connect, createRoom, joinMatchmaking, joinRoom, l12State, leaveRoom, moveVariantSeat, selectCustomDeck, setReady, spectateRoom, updateRoomOptions, type RoomOptions } from '@/l12/net'

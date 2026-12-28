@@ -3,7 +3,7 @@ import BattleWindowActions from './BattleWindowActions.vue'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../dialogFocus'
 import type { PlayerView } from '../types'
 import CardImage from '../CardImage.vue'
 import ActiveAbilityPanel from './ActiveAbilityPanel.vue'

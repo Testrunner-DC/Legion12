@@ -7,7 +7,7 @@ import BattleSessionDialog from './BattleSessionDialog.vue'
 import SocialPopover from '../site/SocialPopover.vue'
 import { chatResource } from '../chatResource'
 import { landscapeTeleportTarget } from '../mobileViewport'
-import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { focusDialog, handleDialogKeydown } from '../dialogFocus'
 
 defineEmits<{ settings: [] }>()
 

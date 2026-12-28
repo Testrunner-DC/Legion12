@@ -5,7 +5,7 @@ import { captureBugClientDiagnostic, l12State } from '@/l12/net'
 import { platformState, submitBug } from '@/l12/platform'
 import { landscapeTeleportTarget } from '@/l12/mobileViewport'
 import { usesSiteUiStates } from './siteUiStateScope'
-import { visibleFocusTarget } from './bugFeedbackEntry'
+import { visibleFocusTarget } from '../dialogFocus'
 
 import { feedbackScene, sceneNote, type FeedbackScene } from './feedbackScene'
 const scene = ref<FeedbackScene | null>(null)

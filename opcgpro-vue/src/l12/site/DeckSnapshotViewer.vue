@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import './pickerSurfaces.css'
 import './pickerSurfaces.mobile.css'
-import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from './bugFeedbackEntry'
+import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from '../dialogFocus'
 import { platformState } from '@/l12/platform'
 import { encodeDeckCode, downloadDeckImage } from './deckShare'
 import DeckConstructionBrowser, { type ConstructionEntry } from './DeckConstructionBrowser.vue'

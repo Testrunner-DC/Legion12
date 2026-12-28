@@ -8,7 +8,7 @@ import {
   refreshBrowserNotificationState,
   toggleBrowserNotificationsFromUserGesture,
 } from '@/l12/notifications/browserNotifications'
-import { focusDialog, handleDialogKeydown } from './bugFeedbackEntry'
+import { focusDialog, handleDialogKeydown } from '../dialogFocus'
 
 const emit = defineEmits<{ close: []; feedback: [] }>()
 const modal = ref<HTMLElement | null>(null)

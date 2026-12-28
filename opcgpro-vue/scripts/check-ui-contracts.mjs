@@ -1,4 +1,5 @@
 import './check-single-card-fields.mjs'
+import './test-shared-ui-dependencies.mjs'
 import './test-platform-site-content-reads.mjs'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'

@@ -4,7 +4,7 @@ import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { useMobileBattleDock } from './mobileBattleDock'
 const mobileDock = useMobileBattleDock()
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../dialogFocus'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { landscapeTeleportTarget } from '../mobileViewport'

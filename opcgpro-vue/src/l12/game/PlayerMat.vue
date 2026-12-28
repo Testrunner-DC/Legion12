@@ -6,7 +6,7 @@ import BattleDockPortal from './BattleDockPortal.vue'
 import ActiveAbilityPanel from './ActiveAbilityPanel.vue'
 defineOptions({ inheritAttrs: false })
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../dialogFocus'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { trialByInstance } from './board/trialAbility'

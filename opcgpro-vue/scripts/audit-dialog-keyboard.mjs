@@ -11,7 +11,7 @@ const walk = dir => {
     const src = readFileSync(full, 'utf8')
     if (!src.includes('role="dialog"')) continue
     const rel = relative(root, full).replace(/\\/g, '/')
-    const helper = /from '[^']*bugFeedbackEntry'/.test(src) && src.includes('handleDialogKeydown')
+    const helper = /from '[^']*dialogFocus'/.test(src) && src.includes('handleDialogKeydown')
     const local = /addEventListener\('keydown'/.test(src) && /event\.key (?:===|!==) 'Escape'/.test(src)
     // Vue's .esc key modifier is an equivalent keyboard exit.
     const modifier = /@keydown(?:\.[a-z]+\.)*\.esc|@keydown\.esc/.test(src)

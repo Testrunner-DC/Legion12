@@ -4,7 +4,7 @@ import { loadDeckCatalog, type DeckCard } from '@/l12/decks'
 import { deckLibraryApi, type PublicDeckSummary, type PublicDeckSummaryQuery } from '@/l12/platform'
 import DeckCover from '@/l12/DeckCover.vue'
 import { landscapeTeleportTarget } from '@/l12/mobileViewport'
-import { handleDialogKeydown } from './bugFeedbackEntry'
+import { handleDialogKeydown } from '../dialogFocus'
 import { articlePublicDeckReference } from './articleBlocks'
 import { createSummaryRequestGate, validateSummaryPage } from './publicDeckSummary'
 

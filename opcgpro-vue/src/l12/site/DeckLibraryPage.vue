@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import DeckDeleteDialog from './DeckDeleteDialog.vue'
 import UiNotice from './UiNotice.vue'
-import { handleDialogKeydown } from './bugFeedbackEntry'
+import { handleDialogKeydown } from '../dialogFocus'
 import CardChoiceField from '../CardChoiceField.vue'
 import { optionalSessionStorage as sessionStorage } from '@/l12/browserStorage'
 import { createDeckImagePreview, type DeckImagePreview } from './deckImagePreview'

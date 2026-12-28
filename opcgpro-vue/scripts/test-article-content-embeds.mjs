@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
-import * as dialogHelpers from '../src/l12/site/bugFeedbackEntry.ts'
+import * as dialogHelpers from '../src/l12/dialogFocus.ts'
 import * as articleBlocks from '../src/l12/site/articleBlocks.ts'
 import * as deckCover from '../src/l12/deckCover.ts'
 
@@ -257,7 +257,7 @@ const pickerOutput = ts.transpileModule(pickerScript.content, {
 }).outputText
 const pickerModule = { exports: {} }
 const pickerImports = {
-  './bugFeedbackEntry': dialogHelpers,
+  '../dialogFocus': dialogHelpers,
   vue: Vue,
   '@/l12/decks': { loadDeckCatalog: () => activePickerHarness.loadCatalog() },
   '@/l12/platform': { deckLibraryApi: { summaries: query => activePickerHarness.summaries(query) } },
@@ -578,7 +578,7 @@ lateArt.unmount()
 let activeEditorHarness
 const editorModule = { exports: {} }
 const editorDescriptor = parse(editor, { filename: 'ArticleDocumentEditor.vue' }).descriptor
-const editorImports = { vue: Vue, './bugFeedbackEntry': dialogHelpers, './articleBlocks': articleBlocks, './articleCardArt': articleCardArt,
+const editorImports = { vue: Vue, '../dialogFocus': dialogHelpers, './articleBlocks': articleBlocks, './articleCardArt': articleCardArt,
   '@/l12/platform': { alternateArtApi: { gallery: () => activeEditorHarness.readArts() } },
   '@/l12/decks': { loadDeckCatalog: () => activeEditorHarness.loadCatalog() } }
 vm.runInNewContext(ts.transpileModule(compileScript(editorDescriptor, { id: 'article-editor-availability' }).content,

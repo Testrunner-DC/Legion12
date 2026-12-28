@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { focusDialog, handleDialogKeydown } from '../dialogFocus'
 import { observeBoardBusy } from '../perf/clientPerf'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { useMobileBattleReturn } from './useMobileBattleReturn'

@@ -5,7 +5,7 @@ const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'ut
 const ui = read('src/l12/site/uiSystem.css')
 const shell = read('src/l12/site/SiteShell.vue')
 const settings = read('src/l12/site/L12SettingsModal.vue')
-const focusEntry = read('src/l12/site/bugFeedbackEntry.ts')
+const focusEntry = read('src/l12/dialogFocus.ts')
 
 assert.match(ui, /:where\(\[role='dialog'\]\[aria-modal='true'\],\[role='alertdialog'\]\[aria-modal='true'\]\)>header:first-child:has\(>button\)\{[\s\S]*?position:sticky;[\s\S]*?top:0;/)
 assert.match(ui, /header:first-child:has\(>button\)\{[\s\S]*?--l12-sticky-dialog-background:rgb\(12,20,27\);[\s\S]*?background:var\(--l12-sticky-dialog-background\);/)
@@ -19,7 +19,7 @@ assert.match(shell, /handleDialogKeydown\(event, updateDialog\.value, closeSiteM
 assert.match(shell, /void closeSettingsAndRestore\(\(\) => \{ modal\.value = null \}, siteModalOpener\.value, mobileMenuButton\.value\)/)
 for (const className of ['site-mobile-head', 'site-sidebar', 'site-content'])
   assert.match(shell, new RegExp(`class="[^"]*${className}[^"]*"[^>]*:inert="Boolean\\(modal\\)"`), `${className} must be inert while a site modal is open`)
-assert.match(settings, /import \{ focusDialog, handleDialogKeydown \} from '\.\/bugFeedbackEntry'/)
+assert.match(settings, /import \{ focusDialog, handleDialogKeydown \} from '\.\.\/dialogFocus'/)
 assert.match(settings, /handleDialogKeydown\(event, modal\.value, \(\) => emit\('close'\)\)/)
 assert.match(settings, /focusDialog\(modal\.value\)/)
 assert.doesNotMatch(settings, /querySelectorAll<HTMLElement>/, 'settings must use the shared dialog focus lifecycle')

@@ -84,7 +84,7 @@ for (const scenario of ['success', 'failure', 'reopen-success', 'reopen-failure'
   stops.forEach(stop=>stop())
 }
 
-const focusSource = fs.readFileSync(new URL('../src/l12/site/bugFeedbackEntry.ts', import.meta.url), 'utf8')
+const focusSource = fs.readFileSync(new URL('../src/l12/dialogFocus.ts', import.meta.url), 'utf8')
 const focusCompiled = ts.transpileModule(focusSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
 const focusExports = {}
 const focusDocument = { activeElement: null }

@@ -3,7 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import type { Card } from '../types'
 import CardImage from '../CardImage.vue'
 import { landscapeTeleportTarget } from '../mobileViewport'
-import { focusDialog, handleDialogKeydown } from '../site/bugFeedbackEntry'
+import { focusDialog, handleDialogKeydown } from '../dialogFocus'
 import { canShowCardFace } from './battlefieldTargetPresentation'
 
 const props = defineProps<{

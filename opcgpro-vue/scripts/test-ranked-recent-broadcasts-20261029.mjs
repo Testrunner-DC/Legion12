@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import * as vue from 'vue'
-import * as dialogHelpers from '../src/l12/site/bugFeedbackEntry.ts'
+import * as dialogHelpers from '../src/l12/dialogFocus.ts'
 import ts from 'typescript'
 import {parse,compileScript} from '@vue/compiler-sfc'
 
@@ -83,7 +83,7 @@ function mount(options={}){
   const module={exports:{}}
   new Function('require','module','exports',code)(id=>{
     if(id in deps)return deps[id]
-    if(id==='./bugFeedbackEntry')return dialogHelpers
+    if(id==='../dialogFocus')return dialogHelpers
     if(id==='./pickerSurfaces.css'||id==='./pickerSurfaces.mobile.css'){
       assert.ok(fs.existsSync(new URL(id,filename)), 'Missing nested details stylesheet '+id)
       return {}
