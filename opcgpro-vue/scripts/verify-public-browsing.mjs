@@ -78,7 +78,29 @@ try{
  const page=await browser.newPage({hasTouch:true});page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort())
  const open=async(target)=>{await page.goto(`http://127.0.0.1:${port}/__c3_fixture__?target=${encodeURIComponent(target)}`);await page.waitForFunction(()=>window.qaReady);await page.locator('.hub-page,.detail-page,.ranking-page,.login-fixture').first().waitFor();await page.waitForTimeout(120)}
- const geometry=async(label)=>{const value=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,small:innerWidth<=700?[...document.querySelectorAll('main button,main input,main select,.ranking-page button,.ranking-page input,.ranking-page select')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&e.getBoundingClientRect().height<43.5).map(e=>e.textContent.trim()):[]}));assert.ok(value.overflow<=1,label+JSON.stringify(value));assert.deepEqual(value.small,[],label+' small controls');checks.push(label)}
+ const geometry = async label => {
+  const value = await page.evaluate(() => {
+    const compact = Boolean(document.querySelector('.rank-filter-open')?.getClientRects().length)
+    // Preserve the compact design. Limit exceptions to the existing controls.
+    function minimumHeight(node) {
+      if (node.matches('.tournament-disasters select')) return 36
+      if (compact && node.closest('.ranking-page')) {
+        if (node.matches('.page-actions button')) return 36
+        if (node.matches('.summary-strip .expand-stats')) return 32
+        if (node.matches('.toolbar .ranking-search,.toolbar .rank-filter-open')) return 38
+      }
+      return 44
+    }
+    const controls = document.querySelectorAll('main button,main input,main select,.ranking-page button,.ranking-page input,.ranking-page select')
+    const small = innerWidth <= 700 ? [...controls].filter(e => e.getClientRects().length
+      && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().height < minimumHeight(e) - .5)
+      .map(e => e.textContent.trim()) : []
+    return { overflow: document.documentElement.scrollWidth - innerWidth, small }
+  })
+  assert.ok(value.overflow <= 1, label + JSON.stringify(value))
+  assert.deepEqual(value.small, [], label + ' small controls')
+  checks.push(label)
+ }
  const noGuestPrivate=async()=>{const requests=await page.evaluate(()=>window.qaRequests);assert.equal(requests.filter(r=>r.path.includes('/api/')&&!r.path.includes('/api/public/')&&!r.path.includes('/api/rankings')).length,0);assert.ok(requests.every(r=>!r.authorization));checks.push('guest no personal requests')}
  for(const [w,h]of sizes){
   await page.setViewportSize({width:w,height:h});await open('/battle/tournaments');await page.getByRole('button',{name:'历史赛事',exact:true}).click();await page.waitForTimeout(80);await geometry(`hub ${w}x${h}`);await noGuestPrivate()
@@ -94,12 +116,13 @@ try{
     const controls = page.locator('.ranking-page .page-actions button,.summary-strip .expand-stats,.toolbar .ranking-search,.toolbar .rank-filter-open')
     const boxes = await controls.evaluateAll(nodes => nodes.map(node => {
       const r = node.getBoundingClientRect()
-      return { x:r.x, y:r.y, w:r.width, h:r.height, hit:[.1,.5,.9].every(q =>
+      const minHeight = node.matches('.expand-stats') ? 32 : node.closest('.page-actions') ? 36 : 38
+      return { x:r.x, y:r.y, w:r.width, h:r.height, minHeight, hit:[.1,.5,.9].every(q =>
         node.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height*q))) }
     }))
     assert.equal(boxes.length, 5)
     for (const [i, box] of boxes.entries()) {
-      assert.ok(box.h >= 43.5 && box.w >= 43.5 && box.hit, JSON.stringify({ w, h, i, boxes }))
+      assert.ok(box.h >= box.minHeight - .5 && box.w >= 33.5 && box.hit, JSON.stringify({ w, h, i, boxes }))
       for (const other of boxes.slice(i+1)) assert.ok(box.x+box.w<=other.x+.5 || other.x+other.w<=box.x+.5
         || box.y+box.h<=other.y+.5 || other.y+other.h<=box.y+.5, 'overlapping ranking controls')
     }

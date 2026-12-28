@@ -53,9 +53,9 @@
     align-items: center;
     justify-content: center;
     font-size: 13px;
-    min-height: 44px;
+    min-height: 36px;
     width: auto;
-    min-width: 44px;
+    min-width: 36px;
     box-shadow: none;
     background: #0a1a29aa;
     color: var(--g);
@@ -108,8 +108,8 @@
   #app .ranking-page .summary-strip .expand-stats {
     display: block;
     background: none;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 34px;
+    min-height: 36px;
     padding: 0;
     font-size: 0;
     box-shadow: none;
@@ -117,13 +117,6 @@
     color: var(--g);
   }
   #app .ranking-page .summary-strip .expand-stats span {
-    display: inline-grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    background: #0a1a29cc;
-    border: 1px solid #95bcd266;
-    color: var(--g);
     font-size: 18px;
   }
   #app .ranking-page .summary-strip.expanded {
@@ -131,9 +124,7 @@
     min-height: 60px;
     max-width: none;
     margin: 4px 0;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 5px 10px;
+    padding-block: 5px;
     justify-content: space-between;
     background: #102535;
   }
@@ -172,8 +163,8 @@
     max-width: none;
     min-width: 0;
     grid-column: auto;
-    min-height: 44px;
-    height: 44px;
+    min-height: 38px;
+    height: 38px;
     margin: 0;
     padding-inline: 10px;
     font-size: 13px;
@@ -189,7 +180,7 @@
     background: #c5a36810;
     border: var(--line);
     font-size: 13px;
-    min-height: 44px;
+    min-height: 38px;
     padding: 0 10px;
     justify-content: center;
     width: auto;
@@ -399,8 +390,8 @@
 
 @container ranking (max-width:680px) {
   #app .ranking-page .page-head {
-    height: 96px;
-    min-height: 96px;
+    height: 83px;
+    min-height: 83px;
     padding: 0 12px;
   }
   #app .ranking-page .page-head:before {
@@ -412,14 +403,14 @@
     white-space: nowrap;
   }
   #app .ranking-page .page-actions {
-    margin-top: -44px;
+    margin-top: -19px;
   }
   #app .ranking-page .page-actions button span {
     display: none;
   }
   #app .ranking-page .summary-strip {
-    margin: -44px 0 0 auto;
-    height: 44px;
+    margin: -32px 0 0 auto;
+    height: 32px;
     gap: 7px;
     max-width: 100%;
   }
@@ -429,8 +420,8 @@
   #app .ranking-page .summary-strip article strong {
     font-size: 12px;
   }
-  #app .ranking-page .page-head > div:first-child {
-    margin-top: -44px;
+  #app .ranking-page .summary-strip .expand-stats {
+    min-height: 32px;
   }
   #app .ranking-page .toolbar {
     grid-template-columns: minmax(0,1fr) auto;
