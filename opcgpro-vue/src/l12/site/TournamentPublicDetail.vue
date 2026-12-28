@@ -34,18 +34,18 @@ const tab = ref(route.query?.report === '1' ? 'standings' : 'overview'); const l
 const tabs = [['overview','概览'],['schedule','赛程'],['standings','排名'],['participants','参赛者'],['rules','规则']] as const
 const standings = computed(() => tournament.value?.finalStandings.length ? tournament.value.finalStandings : [...(tournament.value?.rounds || [])].reverse().find(round => round.standings.length)?.standings || [])
 const participantStatus = (value: string) => ({ active: '参赛中', registered: '已报名', checkedIn: '已签到', 'checked-in': '已签到', waitlisted: '历史候补', dropped: '已退赛', eliminated: '已淘汰', removed: '已退出' } as Record<string,string>)[value] || '已报名'
-let disposed = false; let generation = 0
+let disposed = false
 async function load() {
-  const current = ++generation; loading.value = true; notice.value = ''
+  const current = visibleTournamentRead.beginRead(); loading.value = true; notice.value = ''
   // Revalidation clears even the old public payload so withdrawal cannot leave stale tables visible.
   tournament.value = null
   try {
     const value = await publicTournamentApi.getByCode(String(route.params.code))
-    if (!disposed && generation === current) { tournament.value = value; document.title = `${value.name} · 赛事中心` }
-  } catch (error) { if (!disposed && generation === current) { planHistory.value = undefined; notice.value = error instanceof Error ? error.message : '赛事暂未公开或不存在' } }
-  finally { if (!disposed && generation === current) loading.value = false }
+    if (current()) { tournament.value = value; document.title = `${value.name} · 赛事中心` }
+  } catch (error) { if (current()) { planHistory.value = undefined; notice.value = error instanceof Error ? error.message : '赛事暂未公开或不存在' } }
+  finally { if (current()) loading.value = false }
 }
-function invalidateTournamentRead() { ++generation; tournament.value = null; loading.value = true; document.title = '赛事中心 · 十二军团' }
+function invalidateTournamentRead() { tournament.value = null; loading.value = true; document.title = '赛事中心 · 十二军团' }
 const visibleTournamentRead = createVisibleResourceRead({
   visible: () => document.visibilityState === 'visible', invalidate: invalidateTournamentRead, load,
 })
@@ -156,7 +156,7 @@ const onVisibility = () => { visibleTournamentRead.request() }
 let refreshTimer: number | undefined
 function refresh() { visibleTournamentRead.request(); refreshTimer = window.setTimeout(refresh, 60_000) }
 onMounted(() => { visibleTournamentRead.request(); refreshTimer = window.setTimeout(refresh, 60_000); window.addEventListener('l12-resource-tournaments', onResource); document.addEventListener('visibilitychange', onVisibility) })
-onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(registrationBoundaryTimer); disposed = true; ++generation; window.clearTimeout(refreshTimer); window.removeEventListener('l12-resource-tournaments', onResource); document.removeEventListener('visibilitychange', onVisibility) })
+onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(registrationBoundaryTimer); disposed = true; window.clearTimeout(refreshTimer); window.removeEventListener('l12-resource-tournaments', onResource); document.removeEventListener('visibilitychange', onVisibility) })
 </script>
 
 <template>

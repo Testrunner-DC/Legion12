@@ -6,6 +6,11 @@ export function createVisibleResourceRead(options: {
   load: () => Promise<unknown>
 }) {
   let alive = true
+  let revision = 0
+  function invalidate() {
+    revision++
+    options.invalidate()
+  }
   let dirty = false
   let queued = false
   let running = false
@@ -39,10 +44,16 @@ export function createVisibleResourceRead(options: {
     })
   }
   return {
+    // Call at the start of a read, including direct post-write reloads.
+    // Invalidation takes effect even while hidden. It does not abort shared I/O.
+    beginRead() {
+      const own = ++revision
+      return () => alive && own === revision
+    },
     wake() { enqueue() },
     request() {
       if (!alive) return
-      options.invalidate()
+      invalidate()
       dirty = true
       // A pending read must settle before a dirty event starts a fresh GET.
       enqueue()
@@ -53,7 +64,7 @@ export function createVisibleResourceRead(options: {
       if (!alive || !current()) return Promise.resolve(false)
       return new Promise((resolve, reject) => {
         waiters.add({ current, resolve, reject })
-        options.invalidate()
+        invalidate()
         dirty = true
         enqueue()
       })

@@ -113,10 +113,10 @@ function pageHarness(name) {
   }).map(node => compile(node.getText(tree))).join('\n')
   const scope = Vue.effectScope()
   const api = scope.run(() => new Function(...Object.keys(env), 'watch', `
-    let generation=0,careerGeneration=0,disposed=false,actorEpoch=0,tournamentLoadEpoch=0,deckLoadEpoch=0,readStartedAt=0;
+    let disposed=false,actorEpoch=0,tournamentLoadEpoch=0,deckLoadEpoch=0,readStartedAt=0;
     let componentAlive=true,catalogDemand=false,initialResourcesPending=false,searchTimer;
     ${functions}\n${initializers}\n${event}\n${visibility}\n${watchBindings}
-    return { onResource:${eventName},onVisibility,dispose(){visibleTournamentRead.dispose();${name === 'TournamentHubPage' ? 'visibleCareerRead.dispose();' : ''}disposed=true;componentAlive=false;actorEpoch++;tournamentLoadEpoch++;generation++;careerGeneration++},
+    return { onResource:${eventName},onVisibility,dispose(){visibleTournamentRead.dispose();${name === 'TournamentHubPage' ? 'visibleCareerRead.dispose();' : ''}disposed=true;componentAlive=false;actorEpoch++;tournamentLoadEpoch++;},
       mutate:${name === 'TournamentAccountDetail' ? 'mutate' : 'null'},runAction:${name === 'AdminTournamentWorkbench' ? 'runAction' : 'null'},
       hydrate:${name === 'AdminTournamentWorkbench' ? 'hydrateDrafts' : 'null'},
       afterWrite:${name === 'AdminTournamentWorkbench' ? 'syncAfterWrite' : 'null'},

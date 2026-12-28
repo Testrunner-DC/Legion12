@@ -48,12 +48,12 @@ const sectionOptions = computed(() => identity.value ? [['discover','发现赛�
 const career = ref<TournamentCareer | null>(null)
 const careerPage = ref(1)
 let searchTimer: number | undefined
-let generation = 0; let careerGeneration = 0; let disposed = false
+let disposed = false
 const onResource = () => { visibleTournamentRead.request() }
 const onVisibility = () => { visibleTournamentRead.request(); visibleCareerRead.wake() }
 
 async function load() {
-  const current = ++generation; const requestedIdentity = identity.value
+  const current = visibleTournamentRead.beginRead(); const requestedIdentity = identity.value
   if (!requestedIdentity && section.value !== 'discover' && section.value !== 'history') { login(section.value); return }
   if (section.value === 'create') return
   loading.value = true; loadFailed.value = false; notice.value = ''
@@ -61,26 +61,26 @@ async function load() {
     const now = new Date(); const days = Number(timeRange.value)
     const query = { search: search.value.trim(), format: format.value, page: page.value, pageSize: 24, startFrom: days ? now.toISOString() : undefined, startTo: days ? new Date(now.getTime() + days * 86_400_000).toISOString() : undefined }
     const value = requestedIdentity ? await tournamentApi.summaries({ ...query, section: section.value }) : { platformVersion: 0, ...await publicTournamentApi.summaries({ ...query, section: section.value as 'discover' | 'history' }) }
-    if (!disposed && current === generation && requestedIdentity === identity.value) result.value = value
-  } catch (error) { if (!disposed && current === generation) { loadFailed.value = true; notice.value = error instanceof Error ? error.message : '赛事加载失败' } }
-  finally { if (!disposed && current === generation) loading.value = false }
+    if (current() && requestedIdentity === identity.value) result.value = value
+  } catch (error) { if (current()) { loadFailed.value = true; notice.value = error instanceof Error ? error.message : '赛事加载失败' } }
+  finally { if (current()) loading.value = false }
 }
 async function loadCareer() {
-  const current = ++careerGeneration; const requestedIdentity = identity.value
+  const current = visibleCareerRead.beginRead(); const requestedIdentity = identity.value
   if (!requestedIdentity || section.value !== 'mine') return
-  try { const value = await tournamentApi.career({ page: careerPage.value, pageSize: 12 }); if (!disposed && current === careerGeneration && requestedIdentity === identity.value) career.value = value }
-  catch (error) { if (!disposed && current === careerGeneration) notice.value = error instanceof Error ? error.message : '赛事履历加载失败' }
+  try { const value = await tournamentApi.career({ page: careerPage.value, pageSize: 12 }); if (current() && requestedIdentity === identity.value) career.value = value }
+  catch (error) { if (current()) notice.value = error instanceof Error ? error.message : '赛事履历加载失败' }
 }
 function login(value: Section = section.value) { void router.push({ name: 'me', query: { redirect: router.resolve({ path: '/battle/tournaments', query: { ...route.query, section: value } }).fullPath } }) }
 function invalidateTournamentRead() {
-  ++generation; result.value = emptyResult(); loading.value = true
+  result.value = emptyResult(); loading.value = true
 }
 const visibleTournamentRead = createVisibleResourceRead({
   visible: () => document.visibilityState === 'visible', invalidate: invalidateTournamentRead, load,
 })
 const visibleCareerRead = createVisibleResourceRead({
   visible: () => document.visibilityState === 'visible',
-  invalidate: () => { ++careerGeneration; career.value = null }, load: loadCareer,
+  invalidate: () => { career.value = null }, load: loadCareer,
 })
 function switchSection(value: Section) {
   if (!identity.value && value !== 'discover' && value !== 'history') { login(value); return }
@@ -98,7 +98,7 @@ watch([format, timeRange], () => { page.value = 1 })
 watch([section, format, timeRange, page], () => { window.clearTimeout(searchTimer); visibleTournamentRead.request(); if (section.value === 'mine') visibleCareerRead.request() })
 watch(identity, () => {
   loadFailed.value = false
-  ++generation; ++careerGeneration; result.value = emptyResult(); career.value = null; notice.value = ''; loading.value = false
+  result.value = emptyResult(); career.value = null; notice.value = ''; loading.value = false
   if (!identity.value && section.value !== 'discover' && section.value !== 'history') { section.value = 'discover'; void router.replace({ query: { ...route.query, section: 'discover' } }) }
   visibleTournamentRead.request()
   visibleCareerRead.request()
@@ -119,7 +119,7 @@ onMounted(async () => {
   visibleTournamentRead.request()
   visibleCareerRead.request()
 })
-onBeforeUnmount(() => { visibleTournamentRead.dispose(); visibleCareerRead.dispose(); disposed = true; ++generation; ++careerGeneration; window.removeEventListener('l12-resource-tournaments', onResource); document.removeEventListener('visibilitychange', onVisibility); window.clearTimeout(searchTimer) })
+onBeforeUnmount(() => { visibleTournamentRead.dispose(); visibleCareerRead.dispose(); disposed = true; window.removeEventListener('l12-resource-tournaments', onResource); document.removeEventListener('visibilitychange', onVisibility); window.clearTimeout(searchTimer) })
 
 // 赛事资质（用户 2026-11-26）：创建赛事需要资质；普通账号在赛事中心自助申请，管理员审核或直接授予。
 const eligibility = ref<TournamentEligibility | null>(null)
