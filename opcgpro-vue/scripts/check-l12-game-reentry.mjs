@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { nextTick, reactive, watch } from 'vue'
 
+const routerSource = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
 const helperSource = readFileSync(new URL('../src/l12/gameReentry.ts', import.meta.url), 'utf8')
 const netSource = readFileSync(new URL('../src/l12/net.ts', import.meta.url), 'utf8')
 const appSource = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
 const helperJavaScript = ts.transpileModule(helperSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { createGameReentryController } = await import(`data:text/javascript;base64,${Buffer.from(helperJavaScript).toString('base64')}`)
+const { createGameReentryController, installGameRouter, loadGameRouter } = await import(`data:text/javascript;base64,${Buffer.from(helperJavaScript).toString('base64')}`)
 
 const reportedGame = {
   matchId: 'synthetic-reentry-regression',
@@ -198,9 +199,34 @@ function singleIntegrationEntryIsLocked() {
   assert.doesNotMatch(appSource, /useRouter|router\.(?:push|replace)\(['"]\/game['"]\)/,
     'App must not restore a second automatic game navigation path')
   assert.match(netSource, /createGameReentryController/)
-  assert.match(netSource, /enterGame:\s*async\s*\(\)\s*=>\s*\{\s*await router\.replace\(['"]\/game['"]\)/)
+  assert.match(routerSource, /enterGame:\s*async\s*\(\)\s*=>\s*\{\s*await router\.replace\(['"]\/game['"]\)/)
   assert.match(netSource, /export const returnToRoom[\s\S]*?gameReentry\.requestExit\(l12State\.game\?\.matchId\)/)
   assert.match(netSource, /export const leaveRoom[\s\S]*?gameReentry\.requestExit\(l12State\.game\?\.matchId\)/)
+}
+
+// Mount the production adapter against a router-shaped double. Verify startup
+// ordering, replay exclusion, ordinary navigation and listener disposal.
+{
+  const controller = createGameReentryController(loadGameRouter)
+  const update = controller.update(state({ status:'online', recoveryPhase:'snapshot-acknowledged', game:reportedGame }))
+  await nextTick()
+  const fake = new FakeRouter('/replay', true)
+  const adapter = routerSource.slice(routerSource.indexOf('installGameRouter({'), routerSource.indexOf('router.onError('))
+  assert.ok(adapter.startsWith('installGameRouter({'))
+  const bootstrap = ts.transpileModule(adapter, {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
+  Function('installGameRouter', 'router', bootstrap)(installGameRouter, {
+    currentRoute: { get value() { return { ...fake.route, meta: { replay: fake.route.replay } } } },
+    replace: async path => { assert.equal(path, '/game'); await fake.enterGame() },
+    afterEach: listener => fake.afterEach(listener),
+  })
+  await update
+  assert.deepEqual(fake.replacements, [])
+  assert.equal(fake.listeners.size, 1)
+  fake.navigate('/battle')
+  await controller.settle()
+  assert.deepEqual(fake.replacements, ['/game'])
+  controller.dispose()
+  assert.equal(fake.listeners.size, 0)
 }
 
 await reproduceMissingRouteDependency()
@@ -210,4 +236,4 @@ await lobbyVisitKeepsTheSeatUntilResumeOrRecovery()
 await cancelledNavigationRetriesOnTheNextRouteEvent()
 await disconnectWinsWhileTheRouterIsStillLoading()
 singleIntegrationEntryIsLocked()
-console.log('L12 game reentry behavior: 7/7 passed')
+console.log('L12 game reentry behavior: 8/8 passed')

@@ -220,7 +220,8 @@ async function loadNetModule(base = '/') {
     .replace("from './handArrayDelta'", `from '${leafModuleUrl('handArrayDelta')}'`)
     .replace("from './gameStatePropertyFrame'", `from '${propertyFrameSourceModuleUrl()}'`)
     .replace("import { reactive } from 'vue'", 'const reactive = value => value')
-    .replace("import { createGameReentryController } from './gameReentry'", `
+    .replace("import { createGameReentryController, loadGameRouter } from './gameReentry'", `
+      const loadGameRouter = () => { throw Error("unused by mocked controller") }
       const createGameReentryController = () => ({
         update: async () => {},
         requestExit: async () => {},

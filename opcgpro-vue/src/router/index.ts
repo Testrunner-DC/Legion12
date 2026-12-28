@@ -1,3 +1,4 @@
+import { installGameRouter } from '@/l12/gameReentry'
 import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { authState, canAccessAdmin, clearAdminSample, platformState, refreshCurrentAccount } from '@/l12/platform'
@@ -74,6 +75,16 @@ export const router = createRouter({
     { path: '/records', redirect: '/battle/records' },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/l12/site/NotFoundPage.vue') },
   ],
+})
+
+installGameRouter({
+  currentRoute: () => ({
+    path: router.currentRoute.value.path,
+    fullPath: router.currentRoute.value.fullPath,
+    replay: router.currentRoute.value.meta.replay === true,
+  }),
+  enterGame: async () => { await router.replace('/game') },
+  afterEach: listener => router.afterEach(() => listener()),
 })
 
 router.onError((error, to) => {

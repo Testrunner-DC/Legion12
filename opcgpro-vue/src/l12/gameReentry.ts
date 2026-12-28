@@ -18,6 +18,13 @@ export interface GameReentryRouter {
   afterEach(listener: () => void): () => void
 }
 
+// The application router owns navigation. Socket recovery can arrive before
+// bootstrap completes, so keep the existing asynchronous loading contract.
+let provideRouter: (router: GameReentryRouter) => void
+const routerReady = new Promise<GameReentryRouter>(resolve => { provideRouter = resolve })
+export function installGameRouter(router: GameReentryRouter) { provideRouter(router) }
+export function loadGameRouter() { return routerReady }
+
 export interface GameReentryController {
   update(snapshot: GameReentrySnapshot): Promise<void>
   requestExit(matchId?: string): Promise<void>

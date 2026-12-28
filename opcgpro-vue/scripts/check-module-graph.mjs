@@ -26,5 +26,6 @@ assert.deepEqual(graph.eager, [], 'Static imports and project references must re
 const lazy = graph.edges.filter(([, , kind]) => kind === 'dynamic')
 const cyclic = new Set(graph.includingLazy)
 const returning = lazy.filter(([from, to]) => cyclic.has(from + ' -> ' + to))
+assert.deepEqual(returning, [], 'Lazy imports must not reconnect modules to their callers')
 console.log('Module graph:', graph.nodes.length, 'nodes,', graph.edges.length, 'references, 0 eager cycles,',
   returning.length, 'of', lazy.length, 'lazy references on return paths,', graph.computed.length, 'computed paths')

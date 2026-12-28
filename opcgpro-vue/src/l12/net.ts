@@ -5,7 +5,7 @@ import type { ActiveTutorialState, GameState, RankedClockView, RoomState, Tutori
 import type { SavedL12Deck } from './decks'
 import type { EffectiveOperationsPolicy, PlatformPresence, RankedSettlement } from './platform'
 import type { MatchGovernanceResult } from './matchGovernance'
-import { createGameReentryController } from './gameReentry'
+import { createGameReentryController, loadGameRouter } from './gameReentry'
 import { deploymentStorageKey, deploymentWebSocketPath, endpointHttpBase } from './deploymentBase'
 import { chatResource } from './chatResource'
 import { GameStateCardFrameRecovery, restoreGameStateCardFrame } from './gameStateCardFrame'
@@ -682,19 +682,7 @@ export const l12State = reactive({
   retryCount: 0,
 })
 
-const gameReentry = createGameReentryController(async () => {
-  // 动态加载避免 net -> router -> platform -> net 的初始化环；恢复消息到达时路由已经安装。
-  const { router } = await import('../router/index')
-  return {
-    currentRoute: () => ({
-      path: router.currentRoute.value.path,
-      fullPath: router.currentRoute.value.fullPath,
-      replay: router.currentRoute.value.meta.replay === true,
-    }),
-    enterGame: async () => { await router.replace('/game') },
-    afterEach: listener => router.afterEach(() => listener()),
-  }
-})
+const gameReentry = createGameReentryController(loadGameRouter)
 
 function syncGameReentry() {
   void gameReentry.update({

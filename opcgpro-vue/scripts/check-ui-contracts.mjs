@@ -1144,7 +1144,7 @@ const contracts = [
     && replayPage.includes(':replay-playback-speed="playbackSpeed" :reveal-both-hands="isAdminReplay" read-only @replay-presentation-change="replayPresentationBusy = $event"')
     && replayPage.includes('>上一步</button>') && replayPage.includes("playing ? '暂停' : '播放'")
     && replayPage.includes("replayBuffering ? '缓冲中' : '下一步'") && replayPage.includes("isAdminReplay.value ? '返回后台对局档案' : '返回对局记录'")
-    && gameReentry.includes('!route.replay') && l12Net.includes('replay: router.currentRoute.value.meta.replay === true')
+    && gameReentry.includes('!route.replay') && router.includes('replay: router.currentRoute.value.meta.replay === true') && l12Net.includes('createGameReentryController(loadGameRouter)')
     && board.includes('props.readOnly || !l12State.gmEnabled'), '回放必须使用与正式对战一致的独立全屏棋盘，左下提供上一步/播放/下一步，右上返回记录，并且不得被现存实时对局或沙盒控制状态污染'],
   [replayPage.includes('const playbackSpeed = ref<1 | 2 | 3>(1)')
     && replayPage.includes('Math.round(3000 / playbackSpeed.value)')
