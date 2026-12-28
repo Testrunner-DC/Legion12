@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $script:paths = @()
+$script:readBoundariesChecked = $false
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $originalLocation = Get-Location
@@ -23,6 +24,7 @@ function Invoke-Checked {
         [Parameter(Mandatory = $true)][string[]]$Arguments,
         [string]$WorkingDirectory = $repoRoot
     )
+    $isolatedBuild = $null
     # Only an explicitly selected local Batch workspace owns these outputs.
     # A new path per suite keeps both success receipts independently verifiable.
     if ($Level -eq 'Batch' -and $Executable -eq 'dotnet' -and $Arguments.Count -eq 6 -and
@@ -40,6 +42,7 @@ function Invoke-Checked {
                     (Test-Path -LiteralPath $build)) { throw 'Unsafe or reused Batch output' }
                 Assert-L12PlainTestPath $build
             }
+            $isolatedBuild = $build
             $Arguments = $Arguments[0..3] + @('--artifacts-path',$build) + $Arguments[4..5]
         }
     }
@@ -51,6 +54,14 @@ function Invoke-Checked {
         if ($Executable -eq 'dotnet' -and $Arguments[0] -eq 'test') {
             Invoke-L12TestRun -Executable $Executable -Arguments $Arguments -Label $Label `
                 -TemporaryBase (Join-Path $env:L12_WORK_CACHE 'test-temp') -EvidenceBase (Join-Path $env:L12_WORK_CACHE 'test-evidence')
+            if ($isolatedBuild -and !$script:readBoundariesChecked) {
+                # Analyze one server compilation per local isolated Batch, using
+                # its exact SDK references in a fresh PowerShell Roslyn host.
+                $report = Join-Path $repoRoot 'scripts/report-l12-type-dependencies.ps1'
+                & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File $report -BuildRoot $isolatedBuild -SummaryOnly
+                if ($LASTEXITCODE -ne 0) { throw 'Server read dependency checks failed' }
+                $script:readBoundariesChecked = $true
+            }
             return
         }
         & $Executable @Arguments
@@ -204,6 +215,9 @@ try {
     $testStorageChanged = Test-AnyPath @('^scripts/(lib/l12-test-storage|test-l12-test-storage|invoke-l12-tests)\.ps1$', '^scripts/lib/TestStorageIsolationTests\.cs$', '^ops/windows/Initialize-L12BuildEnvironment\.ps1$')
     $nativeCopiesChanged = Test-AnyPath @('^scripts/(Invoke-L12NativeCopies|test-l12-native-copies)\.ps1$', '^scripts/(lib/l12-native-copies|test-l12-native-copies|test-l12-native-policy)\.py$', '^scripts/lib/l12-native-copies\.ps1$', '^scripts/lib/l12_native_policy\.py$')
     $workflowChanged = $testStorageChanged -or (Test-AnyPath @('^\.github/workflows/verify-release\.yml$', '^ops/ci/', '^scripts/(check-l12-architecture-lock\.mjs|verify-l12-github-workflow\.ps1|test-ci-release-entry\.mjs)$'))
+    if (Test-AnyPath @('^scripts/(report-l12-type-dependencies|lib/l12-history-dependencies)\.ps1$', '^scripts/lib/L12TypeDependencies\.cs$')) {
+        $platformChanged = $true
+    }
     if ($testStorageChanged) { $backendChanged=$true; $platformChanged=$true }
     $storageChanged = Test-AnyPath @('^scripts/(audit-l12-storage|clean-l12-generated|test-l12-cleanup|test-l12-storage-audit)\.ps1$', '^ops/windows/(watch-l12-network|finalize-l12-codex-session-move)\.ps1$', '^docs/STORAGE-(GOVERNANCE|MAINTENANCE)\.md$')
     $releaseGateChanged = Test-AnyPath @('^ops/windows/verify-l12\.ps1$', '^ops/windows/deploy-l12\.ps1$', '^scripts/verify-l12-change\.ps1$', '^scripts/test-l12-release-gate\.ps1$', '^scripts/(release-ledger|test-release-ledger|release-status|test-release-status)\.mjs$', '^release-ledger/', '^scripts/verify-l12-doc-ledger\.ps1$', '^docs/l12/DOC-LEDGER-BASELINE\.json$')

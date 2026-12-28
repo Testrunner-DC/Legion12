@@ -1,7 +1,7 @@
 # Run with PowerShell 7 and an existing isolated Release build of the .NET 10 server.
-# This analyzes tracked type declarations, not generated members or top-level statements.
+# This analyzes tracked and new non-ignored type declarations, not generated members or top-level statements.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$BuildRoot)
+param([Parameter(Mandatory)][string]$BuildRoot, [switch]$SummaryOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dotnet = Split-Path -Parent (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
@@ -37,11 +37,16 @@ foreach ($package in $assets.targets['net10.0'].GetEnumerator()) {
         $assemblies += @($paths)[0]
     }
 }
-$files = git -C $root -c core.quotepath=false ls-files -- '服务端WebSocket/*.cs'
-if ($LASTEXITCODE -or -not $files) { throw 'No tracked server sources' }
+$files = git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard -- '服务端WebSocket/*.cs'
+if ($LASTEXITCODE -or -not $files) { throw 'No server sources' }
 $source = @($files | ForEach-Object { Join-Path $root $_ })
 $source += "$BuildRoot/obj/GrandUMIServer/release/GrandUMIServer.GlobalUsings.g.cs"
 . "$PSScriptRoot/lib/l12-history-dependencies.ps1"
 $report = [L12.Tools.TypeDependencies]::Scan($source, $assemblies, $regexGenerator)
 Test-L12HistoryDependencies $report.dependencies
-$report | ConvertTo-Json -Depth 5 -Compress
+if (!$report.selfCheck) { throw 'Missing semantic self-check' }
+if ($SummaryOnly) {
+    Write-Host "[L12] Server read boundaries passed ($($report.types) types, $($report.references) references)"
+} else {
+    $report | ConvertTo-Json -Depth 5 -Compress
+}

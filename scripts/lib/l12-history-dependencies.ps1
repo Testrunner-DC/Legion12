@@ -36,6 +36,33 @@ function Assert-L12HistoryDependencies {
     foreach ($to in $Graph[$service]) {
         if ($to -cnotin $ports) { throw "History orchestration boundary violated: $service -> $to" }
     }
+    # Keep the pure inputs separate from each other. An access lease must not
+    # gain a dependency on the viewer/session object or the recorder.
+    $contracts = @{
+        L12StatisticsExclusions = @()
+        L12PublicDeckStatisticsReadLease = @('L12StatisticsExclusions')
+        L12RankingWindow = @('L12RankingMatch')
+        L12RankingsResult = @('L12RankedAnalyticsView', 'L12RankedLeaderboardEntry')
+        L12RankingReads = @(
+            'L12PlatformStore', 'L12RankedAnalyticsView', 'L12RankedLeaderboardEntry',
+            'L12RankingMatch', 'L12RankingWindow', 'L12RankingsResult'
+        )
+        L12PublicDeckStatisticsReads = @(
+            'L12AuthenticatedSession', 'L12Catalog', 'L12PlatformStore', 'L12PublishedDeckView',
+            'L12PublicDeckDetailsView', 'L12PublicDeckMatchStatisticsPageSnapshot',
+            'L12PublicDeckMatchStatisticsView', 'L12PublicDeckReadQuery', 'L12PublicDeckStatisticsPage',
+            'L12PublicDeckStatisticsReadCapture', 'L12PublicDeckStatisticsReadLease',
+            'L12PublicDisasterStatistics', 'L12StatisticsExclusions'
+        )
+    }
+    foreach ($name in $contracts.Keys) {
+        $owner = $prefix + $name
+        if (!$Graph.ContainsKey($owner)) { throw "Missing statistics type $owner" }
+        $ports = @($contracts[$name] | ForEach-Object { $prefix + $_ })
+        foreach ($to in $Graph[$owner]) {
+            if ($to -cnotin $ports) { throw "Statistics boundary violated: $owner -> $to" }
+        }
+    }
 }
 
 function Test-L12HistoryDependencies {
@@ -47,7 +74,13 @@ function Test-L12HistoryDependencies {
     $cases = @(
         @('L12StatTotals', 'L12PlatformStore', 'History boundary violated'),
         @('L12StatisticsScope', 'L12PlayerStatisticsQuery', 'Friend query boundary violated'),
-        @('L12HistoryReads', 'MatchRecorder', 'History orchestration boundary violated')
+        @('L12HistoryReads', 'MatchRecorder', 'History orchestration boundary violated'),
+        @('L12StatisticsExclusions', 'L12AuthenticatedSession', 'Statistics boundary violated'),
+        @('L12PublicDeckStatisticsReadLease', 'L12AuthenticatedSession', 'Statistics boundary violated'),
+        @('L12RankingWindow', 'L12PlatformStore', 'Statistics boundary violated'),
+        @('L12RankingsResult', 'L12WebSocketServer', 'Statistics boundary violated'),
+        @('L12RankingReads', 'MatchRecorder', 'Statistics boundary violated'),
+        @('L12PublicDeckStatisticsReads', 'L12WebSocketServer', 'Statistics boundary violated')
     )
     foreach ($case in $cases) {
         $copy = @{}
