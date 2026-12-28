@@ -171,25 +171,11 @@ function chatResourceModuleUrl() {
   return `data:text/javascript;base64,${Buffer.from(output).toString('base64')}#chat-${moduleSerial}`
 }
 
-function gameStateCardFrameModuleUrl() {
-  const filename = join(sourceRoot, 'gameStateCardFrame.ts')
+function leafModuleUrl(name) {
+  const filename = join(sourceRoot, name + '.ts')
   const output = compile(readFileSync(filename, 'utf8'), filename)
   moduleSerial += 1
-  return `data:text/javascript;base64,${Buffer.from(output).toString('base64')}#card-frame-${moduleSerial}`
-}
-
-function handArrayDeltaModuleUrl() {
-  const filename = join(sourceRoot, 'handArrayDelta.ts')
-  const output = compile(readFileSync(filename, 'utf8'), filename)
-  moduleSerial += 1
-  return `data:text/javascript;base64,${Buffer.from(output).toString('base64')}#hand-array-${moduleSerial}`
-}
-
-function deckCoverModuleUrl() {
-  const filename = join(sourceRoot, 'deckCover.ts')
-  const output = compile(readFileSync(filename, 'utf8'), filename)
-  moduleSerial += 1
-  return `data:text/javascript;base64,${Buffer.from(output).toString('base64')}#deck-cover-${moduleSerial}`
+  return `data:text/javascript;base64,${Buffer.from(output).toString('base64')}#${name}-${moduleSerial}`
 }
 
 function browserStorageModuleUrl() {
@@ -205,7 +191,8 @@ async function loadPlatformModule(base = '/') {
   source = source
     .replace("from './browserStorage'", `from '${browserStorageModuleUrl()}'`)
     .replace("from './chatResource'", `from '${chatResourceModuleUrl()}'`)
-    .replace("from './deckCover'", `from '${deckCoverModuleUrl()}'`)
+    .replace("from './deckCover'", `from '${leafModuleUrl('deckCover')}'`)
+    .replace("from './platformSiteContentReads'", `from '${leafModuleUrl('platformSiteContentReads')}'`)
     .replace("import { computed, reactive } from 'vue'", `
       const reactive = value => value
       const computed = getter => ({ get value() { return getter() } })
@@ -228,8 +215,8 @@ async function loadNetModule(base = '/') {
   source = source
     .replace("from './browserStorage'", `from '${browserStorageModuleUrl()}'`)
     .replace("from './chatResource'", `from '${chatResourceModuleUrl()}'`)
-    .replace("from './gameStateCardFrame'", `from '${gameStateCardFrameModuleUrl()}'`)
-    .replace("from './handArrayDelta'", `from '${handArrayDeltaModuleUrl()}'`)
+    .replace("from './gameStateCardFrame'", `from '${leafModuleUrl('gameStateCardFrame')}'`)
+    .replace("from './handArrayDelta'", `from '${leafModuleUrl('handArrayDelta')}'`)
     .replace("from './gameStatePropertyFrame'", `from '${propertyFrameSourceModuleUrl()}'`)
     .replace("import { reactive } from 'vue'", 'const reactive = value => value')
     .replace("import { createGameReentryController } from './gameReentry'", `
