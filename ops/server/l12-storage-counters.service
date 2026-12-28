@@ -1,0 +1,21 @@
+[Unit]
+Description=Legion12 local storage category sizes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/local/libexec/l12_storage_counters.py --publish
+RuntimeDirectory=legion12-storage
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=55s
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictSUIDSGID=yes
+ReadWritePaths=/run/legion12-storage

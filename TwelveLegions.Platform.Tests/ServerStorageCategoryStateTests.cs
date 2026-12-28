@@ -19,6 +19,23 @@ public sealed class ServerStorageCategoryStateTests
         () => 256);
 
     [Fact]
+    public void RestrictedCountersRequireBoundPathSchemaAndFreshness()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(10000);
+        var sample = new L12StorageCounters(1, 9100, 100, 200, 300, null);
+        const string opt = "/opt/legion12-deployment/runtime-backups";
+        Assert.Equal(300L, sample.Measure(opt, now)?.Bytes);
+        Assert.Null(sample.Measure(opt, now.AddSeconds(1)));
+        Assert.Null((sample with { Schema = 2 }).Measure(opt, now));
+        Assert.Null((sample with { Observed = 10001 }).Measure(opt, now));
+        Assert.Null((sample with { OptBackups = -1 }).Measure(opt, now));
+        Assert.Null(sample.Measure("/www/legion12/runtime-backups", now));
+        Assert.Null(sample.Measure(opt + "/other", now));
+        Assert.Equal(100L, sample.Measure(L12StorageCounters.ReleaseRoot("/opt/legion12-releases/x/publish/"), now)?.Bytes);
+        Assert.Equal(200L, sample.Measure(L12StorageCounters.ReleaseRoot("/www/legion12/releases/x/publish/"), now)?.Bytes);
+    }
+
+    [Fact]
     public void CategoriesDistinguishMeasuredMissingAndDenied()
     {
         var probe = Probe(path => path.EndsWith("platform.db", StringComparison.Ordinal)

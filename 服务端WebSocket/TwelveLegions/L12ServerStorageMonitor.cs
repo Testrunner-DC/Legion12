@@ -77,6 +77,8 @@ internal static class L12ServerStorageMonitor
         {
             if (usesSystemProbe && FreshSnapshot() is { } recheckedFresh) return recheckedFresh;
             var categoryDefinitions = CategoryDefinitions();
+            var counters = probe is null && OperatingSystem.IsLinux()
+                ? L12StorageCounters.Read() : null;
             probe ??= SystemProbe(categoryDefinitions.Select(item => item.Path).ToArray());
             var now = SafeRead(probe.UtcNow, DateTimeOffset.UtcNow, out _);
 
@@ -96,7 +98,8 @@ internal static class L12ServerStorageMonitor
 
             var categories = categoryDefinitions.Select(item =>
             {
-                var result = ReadCategoryWithTimeout(probe, item.Path, now);
+                var result = counters?.Measure(item.Path, now)
+                    ?? ReadCategoryWithTimeout(probe, item.Path, now);
                 var state = result.State;
                 if (state != L12StorageCategoryState.Ok) unavailable++;
                 // A timeout keeps the last measured size: the number is still the best fact we have,
@@ -251,9 +254,10 @@ internal static class L12ServerStorageMonitor
             ("matches-db", "对局数据库", Path.Combine(runtime, "matches.db")),
             ("platform-db", "平台数据库", Path.Combine(runtime, "platform.db")),
             ("site-media", "站点媒体", Path.Combine(runtime, "site-media")),
-            ("releases", "发布版本", Environment.GetEnvironmentVariable("L12_RELEASES_DIR") ?? "/www/legion12/releases"),
-            ("runtime-backups", "运行备份", Environment.GetEnvironmentVariable("L12_RUNTIME_BACKUPS_DIR") ?? "/www/legion12/runtime-backups"),
-            ("deployment-backups", "部署遗留备份", "/opt/legion12-deployment/runtime-backups"),
+            ("releases", "发布版本", Environment.GetEnvironmentVariable("L12_RELEASES_DIR")
+                ?? L12StorageCounters.ReleaseRoot(AppContext.BaseDirectory)),
+            ("runtime-backups", "外部卷运行备份", Environment.GetEnvironmentVariable("L12_RUNTIME_BACKUPS_DIR") ?? "/www/legion12/runtime-backups"),
+            ("deployment-backups", "部署目录运行备份", "/opt/legion12-deployment/runtime-backups"),
         ];
     }
 

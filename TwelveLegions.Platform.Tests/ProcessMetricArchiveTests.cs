@@ -466,6 +466,34 @@ public sealed class ProcessMetricArchiveTests
         root.Success();
     }
 
+    [Theory]
+    [InlineData(31, 45, false, true)]
+    [InlineData(31, 527, false, true)]
+    [InlineData(30, 45, false, false)]
+    [InlineData(31, 45, true, false)]
+    [InlineData(31, 8, false, false)]
+    [InlineData(31, -1, false, false)]
+    [InlineData(31, -2, false, false)]
+    public async Task OnlyOldCanonicalInterruptedTailsExpire(int age, int length, bool pinned, bool remove)
+    {
+        using var root = new TestRoot();
+        root.EnsureRootMarker();
+        var now = UtcDay();
+        var day = now.AddDays(-age);
+        var sample = Entry(day, 1, InstanceB);
+        var tail = length switch
+        {
+            -1 => sample.Json,
+            -2 => sample.Json[..40].Concat(Encoding.UTF8.GetBytes("invalid")).ToArray(),
+            _ => sample.Json[..length]
+        };
+        var path = root.WriteOwnedDay(day, InstanceB, pinned: pinned, raw: Line(sample).Concat(tail).ToArray());
+        await using var archive = Archive(root, InstanceA);
+        await Stabilize(archive, now, InstanceA);
+        Assert.Equal(!remove, Directory.Exists(path));
+        root.Success();
+    }
+
     [Fact]
     public async Task RetentionDeletesOnlyCanonicalOwnedDaysAndProtectsAllOtherEvidence()
     {

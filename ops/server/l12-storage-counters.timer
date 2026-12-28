@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Legion12 aggregate storage counters
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

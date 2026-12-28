@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## OPS-20261229-COUNTERS｜发布目录误报与截断指标滞留
+
+- 状态：local_verified_not_deployed
+- 现象：发布版本目录与默认目录不一致，受限备份目录未计量，两个过期日目录长期存在。
+- 根因：服务进程无法读取运维目录。指标要求每条记录完整，异常退出留下的半行会令整日永久跳过。
+- 同型扫描：两套发布路径和两套备份路径，环境变量覆盖、链接及缺失场景。检查原始指标、压缩段、固定保留、跨日和未封口的完整对象。
+- 改动：L12ServerStorageMonitor.cs、L12StorageCounters.cs 和 ops/server/l12_storage_counters.py 分离受限采样和服务读取。L12ProcessMetricArchive.cs 在超期单文件验证及删除前复验中处理截断。
+- 回归：RestrictedCountersRequireBoundPathSchemaAndFreshness、OnlyOldCanonicalInterruptedTailsExpire、scripts/test-l12-storage-counters.py。
+- 验证：稳定时钟后 65 项存储专项通过。异常、缺失、过期数值不覆盖探针结果。截断样本跨过 30 日后才允许清理，固定保留和错误内容继续保护。
+- 回滚：停用可选采样计时器，回退应用层改动。保持备份目录权限和原有回执，不回写历史指标。
+
 ## OPS-20261229-NAS-PROOF｜异机清单缺失证明摘要
 
 - 状态：local_verified

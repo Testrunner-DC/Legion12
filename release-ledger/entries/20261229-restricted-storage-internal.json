@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-restricted-storage-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "仅后台读取受限目录容量汇总，识别超期并已核实归属的截断指标。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ServerStorageMonitor.cs",
+    "服务端WebSocket/TwelveLegions/L12StorageCounters.cs",
+    "服务端WebSocket/TwelveLegions/L12ProcessMetricArchive.cs"
+  ]
+}

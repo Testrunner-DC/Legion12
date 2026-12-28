@@ -801,13 +801,14 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
             var cutoff = day.AddDays(-7);
             var structuralCandidates = stableClock
                 ? scan.Days.Where(info => info.Day < cutoff && info.StructurallyOwned && !info.Pinned)
-                    .Where(info => !KnownInvalid(info)).OrderBy(info => info.Day)
+                    .Where(info => !KnownInvalid(info) || CanCheckOldTail(info, cutoff))
+                    .OrderBy(info => info.Day)
                     .Take(MaximumDayDeletionsPerPass).ToArray()
                 : [];
             var candidates = new List<DayEntry>(structuralCandidates.Length);
             foreach (var candidate in structuralCandidates)
             {
-                if (TryValidateOwnedDay(candidate)) candidates.Add(candidate);
+                if (CanRetireDay(candidate, cutoff, false)) candidates.Add(candidate);
             }
             var deletableBytes = candidates.Aggregate(0L,
                 (total, candidate) => SaturatingAdd(total, candidate.TotalBytes));
@@ -1029,7 +1030,54 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
         _validationCache.TryGetValue(segment.Path, out var cached)
         && cached.Length == segment.Length && cached.LastWriteUtc == segment.LastWriteUtc && !cached.Valid);
 
-    private bool ValidateSegmentContent(SegmentEntry segment, DateTime expectedDay)
+    // A crash can split the final JSON record. Reconsider that specific failure
+    // after 30 UTC days, without relaxing today's reader or gzip verification.
+    private readonly HashSet<string> _rejectedTails = new(PathComparer);
+
+    private bool CanCheckOldTail(DayEntry day, DateTime cutoff) =>
+        day.Day < cutoff.AddDays(-23) && day.Segments.Count == 1
+        && day.Segments[0].Path.EndsWith(".jsonl", StringComparison.Ordinal)
+        && !_rejectedTails.Contains(day.Signature);
+
+    private bool CanRetireDay(DayEntry day, DateTime cutoff, bool fresh)
+    {
+        if (TryValidateOwnedDay(day, fresh)) return true;
+        if (!day.StructurallyOwned || day.Pinned || !CanCheckOldTail(day, cutoff)) return false;
+        var segment = day.Segments[0];
+        if (segment.Length > 0 && segment.Length <= _dailyCapacityBytes
+            && ValidateSegmentContent(segment, day.Day, allowInterruptedTail: true)) return true;
+        if (_rejectedTails.Count < _maximumEntries) _rejectedTails.Add(day.Signature);
+        return false;
+    }
+
+    private static bool IsInterruptedTail(ReadOnlySpan<byte> tail, ReadOnlySpan<byte> prior)
+    {
+        // Match the previous canonical envelope, including version, commit and
+        // instance up to the interruption. After that, only matching JSON keys
+        // and token kinds are allowed. A finished object is not a torn write.
+        var prefix = prior.IndexOf("\"observedUtcMs\""u8);
+        if (prefix < 0 || tail.Length < 32) return false;
+        int compare = Math.Min(prefix, tail.Length);
+        if (!tail[..compare].SequenceEqual(prior[..compare])) return false;
+        var partial = new Utf8JsonReader(tail, false, default);
+        var known = new Utf8JsonReader(prior);
+        while (partial.Read())
+        {
+            if (!known.Read() || known.TokenType != partial.TokenType) return false;
+            if (partial.TokenType is JsonTokenType.PropertyName or JsonTokenType.String
+                && !partial.ValueSpan.SequenceEqual(known.ValueSpan)) return false;
+            if (partial.TokenType == JsonTokenType.EndObject && partial.CurrentDepth == 0) return false;
+        }
+        var rest = tail[(int)partial.BytesConsumed..];
+        if (rest.IsEmpty) return true;
+        if (!known.Read()) return false;
+        var start = (int)known.TokenStartIndex;
+        if (rest[0] == (byte)',') rest = rest[1..];
+        if (known.TokenType != JsonTokenType.Number) return prior[start..].StartsWith(rest);
+        return rest.Length <= 32 && rest.IndexOfAnyExcept("0123456789.-+eE"u8) < 0;
+    }
+
+    private bool ValidateSegmentContent(SegmentEntry segment, DateTime expectedDay, bool allowInterruptedTail = false)
     {
         var line = ArrayPool<byte>.Shared.Rent(L12ProcessMetricCollector.MaximumLineBytes);
         var buffer = ArrayPool<byte>.Shared.Rent(4096);
@@ -1045,6 +1093,8 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
             Stream stream = gzip is null ? input : gzip;
             var lineLength = 0;
             var lineCount = 0;
+            byte[]? previous = allowInterruptedTail ? new byte[L12ProcessMetricCollector.MaximumLineBytes] : null;
+            var previousLength = 0;
             string? commit = null;
             while (true)
             {
@@ -1062,6 +1112,11 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
                             || DateTimeOffset.FromUnixTimeMilliseconds(archiveUtcMilliseconds).UtcDateTime.Date
                                 != expectedDay.Date)
                             return false;
+                        if (previous is not null)
+                        {
+                            line.AsSpan(0, lineLength).CopyTo(previous);
+                            previousLength = lineLength;
+                        }
                         commit ??= actualCommit;
                         lineLength = 0;
                         continue;
@@ -1070,7 +1125,8 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
                     line[lineLength++] = value;
                 }
             }
-            return lineCount != 0 && lineLength == 0;
+            return lineCount != 0 && (lineLength == 0 || previous is not null
+                && IsInterruptedTail(line.AsSpan(0, lineLength), previous.AsSpan(0, previousLength)));
         }
         catch { return false; }
         finally
@@ -1088,7 +1144,7 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
         if (!TryScanDay(new DirectoryInfo(expected.Path), expected.Day, ref count, out var current)
             || !current.StructurallyOwned || current.Pinned
             || !string.Equals(current.Signature, expected.Signature, StringComparison.Ordinal)) return false;
-        return TryValidateOwnedDay(current, requireFreshContent: true);
+        return CanRetireDay(current, cutoff, true);
     }
 
     private static void DeleteOwnedDay(DayEntry day)
