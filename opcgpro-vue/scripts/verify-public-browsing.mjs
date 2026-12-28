@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = process.env.L12_QA_OUT || path.resolve(root, '../artifacts/c3-public-browser')
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 fs.mkdirSync(out, { recursive: true })
-const sources = ['src/router/index.ts','src/l12/platform.ts','src/l12/platformPublicTournamentReads.ts','src/l12/platformReadQuery.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/TournamentDetailPage.vue','src/l12/site/TournamentAccountDetail.vue','src/l12/site/TournamentPublicDetail.vue','src/l12/site/TournamentSummaryList.vue','src/l12/site/TournamentManagementPanel.vue','src/l12/site/RankingsPage.vue']
+const sources = ['src/router/index.ts','src/l12/platform.ts','src/l12/platformPublicTournamentReads.ts','src/l12/platformReadQuery.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/TournamentDetailPage.vue','src/l12/site/TournamentAccountDetail.vue','src/l12/site/TournamentPublicDetail.vue','src/l12/site/TournamentDisasterSummary.vue','src/l12/site/TournamentSummaryList.vue','src/l12/site/TournamentManagementPanel.vue','src/l12/site/RankingsPage.vue','src/l12/site/rankings.mobile.css']
 const hashes = () => Object.fromEntries(sources.map(file => [file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]))
 const before = hashes()
 const entry = String.raw`
@@ -72,7 +72,7 @@ const server=await createServer({root,configLoader:'runner',cacheDir:path.join(p
  configureServer(dev){dev.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__c3_fixture__?'))return next();res.setHeader('Content-Type','text/html');res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#app{margin:0;min-height:100%;background:#060a0d}</style><div id="app"></div><script type="module" src="/__c3_fixture__.js"></script>')})},
 }]})
 let browser; const checks=[]; const errors=[]
-const sizes=[[320,568],[360,640],[390,844],[430,932],[568,320],[667,375],[740,360],[844,390],[768,1024],[1024,768],[1366,768],[1920,1080],[2560,1440]]
+const sizes=[[320,568],[360,640],[390,844],[430,932],[568,320],[667,375],[700,360],[701,360],[720,360],[740,360],[844,390],[768,1024],[1024,768],[1048,768],[1049,768],[1366,768],[1920,1080],[2560,1440]]
 try{
  await server.listen();const port=server.httpServer.address().port;browser=await chromium.launch({headless:true,channel:'msedge'})
  const page=await browser.newPage({hasTouch:true});page.on('pageerror',e=>errors.push(e.message))
@@ -87,9 +87,40 @@ try{
   await page.getByRole('button',{name:'排名',exact:true}).click();await geometry(`standings ${w}x${h}`)
   await page.getByRole('button',{name:'规则',exact:true}).click();assert.ok((await page.locator('.rules').innerText()).includes('分钟'));assert.ok(!(await page.locator('.rules').innerText()).includes('秒'));await geometry(`rules ${w}x${h}`);await noGuestPrivate()
   if([390,1366,1920].includes(w))await page.screenshot({path:path.join(out,`public-detail-${w}x${h}.png`),fullPage:true})
-  await open('/battle/rankings');await page.getByRole('button',{name:'近7天',exact:true}).click();await page.waitForTimeout(80);assert.ok((await page.evaluate(()=>window.qaRequests)).some(r=>r.query.includes('range=7d')));await noGuestPrivate();await geometry(`rankings ${w}x${h}`)
+  await open('/battle/rankings')
+  const filters = page.locator('.rank-filter-open')
+  const compact = await filters.isVisible()
+  if (compact) {
+    const controls = page.locator('.ranking-page .page-actions button,.summary-strip .expand-stats,.toolbar .ranking-search,.toolbar .rank-filter-open')
+    const boxes = await controls.evaluateAll(nodes => nodes.map(node => {
+      const r = node.getBoundingClientRect()
+      return { x:r.x, y:r.y, w:r.width, h:r.height, hit:[.1,.5,.9].every(q =>
+        node.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height*q))) }
+    }))
+    assert.equal(boxes.length, 5)
+    for (const [i, box] of boxes.entries()) {
+      assert.ok(box.h >= 43.5 && box.w >= 43.5 && box.hit, JSON.stringify({ w, h, i, boxes }))
+      for (const other of boxes.slice(i+1)) assert.ok(box.x+box.w<=other.x+.5 || other.x+other.w<=box.x+.5
+        || box.y+box.h<=other.y+.5 || other.y+other.h<=box.y+.5, 'overlapping ranking controls')
+    }
+    if (w === 320 || w === 667 || w === 844) await page.screenshot({ path:path.join(out,'ranking-'+w+'.png') })
+    const expand = page.locator('.summary-strip .expand-stats')
+    await expand.click()
+    assert.equal(await expand.getAttribute('aria-expanded'), 'true')
+    if (w === 320 || w === 667) await page.screenshot({ path:path.join(out,'expanded-'+w+'.png') })
+    await geometry('ranking expanded '+w)
+    await expand.click()
+    assert.equal(await expand.getAttribute('aria-expanded'), 'false')
+    checks.push('ranking touch targets '+w)
+  }
+  if (compact) await filters.click()
+  const controls = page.locator(compact ? '.rank-filter-dialog[open]' : '.ranges')
+  await controls.getByRole('button',{name:'近7天',exact:true}).click()
+  if (compact) await controls.locator('button[type=submit]').click()
+  await page.waitForFunction(() => window.qaRequests.some(r => r.query.includes('range=7d')))
+  assert.ok((await page.evaluate(()=>window.qaRequests)).some(r=>r.query.includes('range=7d')));await noGuestPrivate();await geometry(`rankings ${w}x${h}`)
  }
- await open('/battle/tournaments/L12-PUBLIC?ref=share');await page.getByRole('button',{name:'登录参与赛事',exact:true}).click();await page.locator('.login-fixture').waitFor();assert.equal(await page.evaluate(()=>window.qaRoute()),'/me?redirect=/battle/tournaments/L12-PUBLIC?ref=share');checks.push('detail login preserves code and query')
+ await open('/battle/tournaments/L12-PUBLIC?ref=share');await page.locator('.public-detail .page-head').getByRole('button',{name:/^登录/}).click();await page.locator('.login-fixture').waitFor();assert.equal(await page.evaluate(()=>window.qaRoute()),'/me?redirect=/battle/tournaments/L12-PUBLIC?ref=share');checks.push('detail login preserves code and query')
  await open('/battle/tournaments?section=mine');await page.locator('.login-fixture').waitFor();assert.ok((await page.evaluate(()=>window.qaRoute())).includes('section=mine'));await noGuestPrivate();checks.push('private section login preserves destination')
  await open('/battle/tournaments/L12-CODE?ref=share');assert.ok((await page.locator('.public-detail').innerText()).includes('赛事暂未公开'));await noGuestPrivate();checks.push('code only fails closed')
  await page.getByRole('button',{name:'登录后继续',exact:true}).click();await page.locator('.login-fixture').waitFor();assert.equal(await page.evaluate(()=>window.qaRoute()),'/me?redirect=/battle/tournaments/L12-CODE?ref=share');checks.push('code only login preserves private destination and query')
