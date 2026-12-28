@@ -398,6 +398,21 @@ html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__too
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools:has(.mobile-timed-clocks) .battle-player-identity__name {
   grid-template-columns:minmax(0,1fr);
 }
+
+/* Keep the timed status row readable. Only move the visual veil, so the
+   prompt still intercepts input and keeps its original layout. */
+html[data-l12-battle-portrait] #l12-landscape-teleports:has(.mobile-timed-clocks) .l12-prompt-overlay.mobile-safe-overlay:is(.waiting,.mulligan-open):not(.minimized) {
+  background:transparent !important;
+  backdrop-filter:none !important;
+  &::before {
+    content:""; position:absolute; inset:42px 0 0; z-index:-1; pointer-events:none;
+    background:rgba(2,4,5,.48); backdrop-filter:blur(3px);
+  }
+  &.mulligan-open::before {
+    background:radial-gradient(ellipse at 50% 47%,#12272b8c,#050d13f5 86%);
+    backdrop-filter:blur(6px);
+  }
+}
 html[data-l12-battle-portrait] #l12-landscape-teleports .mobile-battle-dock__tools .mobile-timed-clocks {
   width:clamp(132px,calc(var(--portrait-w) * .38),164px) !important;
   grid-template-rows:42px;

@@ -31,7 +31,21 @@ function checkClocks({ label, query }) {
       continue
     }
     if (!clock.innerText.includes(label)) problems.push('missing ' + label)
-    for (const node of clock.querySelectorAll('strong, small, b')) {
+    const portrait = document.documentElement.hasAttribute('data-l12-battle-portrait')
+    const notice = clock.parentElement.querySelector('.operation-deadline-notice .deadline-short')
+    const heading = clock.querySelector('strong')
+    const status = portrait && notice ? notice : heading
+    if (!status?.innerText.trim()) problems.push('missing visible status')
+    if (portrait && query.includes('clockPhase=Mulligan') && query.includes('disconnected=0')
+      && !notice?.innerText.includes('重连')) problems.push('missing compact reconnect notice')
+    if (portrait && document.querySelector('.l12-prompt-overlay:is(.waiting,.mulligan-open):not(.minimized)')) {
+      const overlay = document.querySelector('.l12-prompt-overlay:is(.waiting,.mulligan-open):not(.minimized)')
+      const veil = getComputedStyle(overlay, '::before')
+      if (getComputedStyle(overlay).backdropFilter !== 'none'
+        || (veil.backdropFilter !== 'none' && parseFloat(veil.top) < clock.getBoundingClientRect().bottom - 1))
+        problems.push('clock obscured by prompt blur')
+    }
+    for (const node of [status, ...clock.querySelectorAll('small, b')].filter(Boolean)) {
       const range = document.createRange()
       range.selectNodeContents(node)
       const box = range.getBoundingClientRect()
