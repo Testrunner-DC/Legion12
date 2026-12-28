@@ -2,6 +2,8 @@ import json
 import unittest
 import hashlib
 import tempfile
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -117,6 +119,112 @@ class ReviewTests(unittest.TestCase):
             (past/"receipt.json").write_text(json.dumps({**info,"temporaryPath":str(root)}))
             self.assertEqual("unsafe", row()["state"])
 
+    def test_release_roots_are_bounded_and_duplicate_paths_count_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            temp, direct, batches = root/"test-temp", root/"evidence", root/"batches"
+            cache = root/"release"
+            direct.mkdir()
+            first = cache/"run-a"/"verification-evidence"
+            second = batches/"run-b"/"release"/"verification-evidence"
+            skipped = batches/"run-b"/"unknown"/"verification-evidence"
+            for index, location in enumerate((first, second, skipped)):
+                run = "test-"+str(index)*32
+                (temp/run).mkdir(parents=True)
+                proof = location/("a"*40)/"day"/"test-storage"/run
+                proof.mkdir(parents=True)
+                record = dict(schema=1, runId=run, temporaryPath=str(temp/run),
+                              status="retained", exitCode=1)
+                (proof/"receipt.json").write_text(json.dumps(record))
+            for options in [dict(releases=[first, second, first]),
+                            dict(batches=[cache, batches]),
+                            dict(releases=first, batches=[cache, batches])]:
+                result = inventory(temp, direct, **options)
+                self.assertEqual({"retained": 2, "missing": 1}, result["counts"])
+                self.assertEqual(["release", "release"],
+                                 [r["source"] for r in result["rows"][:2]])
+                self.assertTrue(all(r["protected"] for r in result["rows"]))
+                self.assertFalse(result["removalAuthorized"])
+            cli = subprocess.run(
+                [sys.executable, "-B", Path(__file__).with_name("l12_test_residue.py"),
+                 temp, direct, "--releases", first, "--releases", second],
+                capture_output=True, check=True)
+            self.assertEqual({"retained": 2, "missing": 1}, json.loads(cli.stdout)["counts"])
+            duplicate = second/("b"*40)/"another"/"test-storage"/("test-"+"0"*32)
+            duplicate.mkdir(parents=True)
+            combined = inventory(temp, direct, releases=[first, second])
+            self.assertEqual("ambiguous", combined["rows"][0]["state"])
+            self.assertEqual("trace-owner", combined["rows"][0]["followup"])
+
+    def test_zero_exit_with_incomplete_counters_is_protected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            run = "test-"+"a"*32
+            entry = root/"test-temp"/run
+            proof = root/"evidence"/run
+            entry.mkdir(parents=True)
+            proof.mkdir(parents=True)
+            counters = dict(total=3255, executed=3252, passed=3252, skipped=0, failed=0)
+            record = dict(schema=1, runId=run, temporaryPath=str(entry),
+                          status="retained", exitCode=0, counters=counters)
+            def observe():
+                (proof/"receipt.json").write_text(json.dumps(record))
+                result = inventory(entry.parent, proof.parent)
+                self.assertFalse(result["removalAuthorized"])
+                self.assertTrue(result["rows"][0]["protected"])
+                return result["rows"][0]
+            self.assertEqual("incomplete-counters", observe()["stage"])
+            record["status"] = "success"
+            self.assertEqual("unsafe", observe()["state"])
+            counters.update(passed=3255, executed=3255)
+            self.assertEqual("investigate-reuse", observe()["followup"])
+            counters.update(failed=False)
+            self.assertEqual("unsafe", observe()["state"])
+
+
+class LegacyScopeTests(unittest.TestCase):
+    def test_duplicate_paths_do_not_buy_capacity_or_prove_recovery(self):
+        from l12_legacy_inventory import survey
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            r = copy(1)
+            for directory in ("formal-server-backups/current", "server-backups/older/group", "ignored"):
+                f = base/directory/r["name"]
+                f.parent.mkdir(parents=True)
+                f.write_bytes(b"fake")
+                Path(str(f)+".sha256").write_bytes((r["digest"]+"  "+r["name"]+"\n").encode())
+            proof = Path(str(base/"server-backups/older/group"/r["name"])+".proof.json")
+            proof.write_text(json.dumps(dict(verified=False, failedStage="sqlite_matches",
+                                             reasonCode="TIME_BUDGET_EXCEEDED")))
+            s = survey(base)
+            self.assertEqual(8, s["logicalBytes"])
+            self.assertEqual(4, s["outsideCurrentBytes"])
+            self.assertEqual(1, s["repeatedSidecarGroups"])
+            self.assertEqual({"missing": 1, "matches-check-timeout": 1}, s["proofCounts"])
+            self.assertFalse(s["removalAuthorized"])
+            self.assertTrue(all(row["protected"] for row in s["copies"]))
+            proof.write_text(json.dumps(dict(schema=True, verified=True, backupSha256=r["digest"],
+                                             sqliteQuickCheck="ok", latestDatabaseAndWalEqualBackup=True,
+                                             schemaAnchorsVerified=True)))
+            self.assertEqual(1, survey(base)["proofCounts"]["incomplete"])
+
+    def test_unbound_legacy_copy_counted_but_never_authorized(self):
+        from l12_legacy_inventory import survey
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                survey(root)
+            f = root/"formal-server-backups"/"current"/copy(3)["name"]
+            f.parent.mkdir(parents=True)
+            f.write_bytes(b"fake")
+            Path(str(f)+".sha256").write_text("0"*64+"  other.tar.gz\n")
+            r = survey(root)
+            self.assertEqual(1, r["unbound"])
+            self.assertNotIn("digest", r["copies"][0])
+            self.assertFalse(r["removalAuthorized"])
+            f.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                survey(root)
 
 if __name__ == "__main__":
     unittest.main()

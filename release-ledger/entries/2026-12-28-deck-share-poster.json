@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20261228-deck-share-poster",
+  "date": "2026-12-28",
+  "audience": "players",
+  "title": "牌库分享图更新",
+  "changes": [
+    {
+      "category": "decks",
+      "text": "牌库分享图采用阵营背景和主宰横幅，每种卡牌的数量标在卡名旁。有公开链接时，二维码显示在标题区。",
+      "paths": [
+        "opcgpro-vue/src/l12/battleScene.ts",
+        "opcgpro-vue/src/l12/site/deckPoster.ts",
+        "opcgpro-vue/src/l12/site/deckShare.ts"
+      ]
+    }
+  ]
+}

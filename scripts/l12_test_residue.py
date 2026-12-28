@@ -1,6 +1,8 @@
 """Read-only test residue triage. Writes JSON to stdout, never approves removal.
 
-The optional release evidence tree has one commit/run/test-storage level.
+Repeat --releases for verification-evidence roots with commit/run/test-storage.
+Each --batches parent also checks its immediate batch directories for
+verification-evidence and release/verification-evidence.
 No database, log, TRX or private test payload is opened.
 """
 import argparse
@@ -70,18 +72,61 @@ def receipt(folder, entry):
     if (stage == "unspecified" and state == "retained" and
             type(record.get("exitCode")) is int and record["exitCode"] != 0):
         stage = "nonzero-exit"
+    counters = record.get("counters")
+    complete = (isinstance(counters, dict)
+                and all(type(counters.get(k)) is int
+                        for k in ("total", "passed", "executed", "failed", "skipped"))
+                and counters["total"] == counters["passed"] == counters["executed"] > 0
+                and counters["failed"] == counters["skipped"] == 0)
+    zero_exit = type(record.get("exitCode")) is int and record["exitCode"] == 0
+    if state in ("success", "passed-cleanup-pending") and not (zero_exit and complete):
+        raise ValueError("unproven test completion")
+    if (state == "retained" and stage == "unspecified" and zero_exit
+            and counters is not None and not complete):
+        stage = "incomplete-counters"
     return state, stage, max(info.st_mtime, folder.stat().st_mtime)
 
 
-def inventory(temporary, evidence, releases=None, now=None, batches=()):
-    now = time.time() if now is None else now
-    guard(temporary)
-    guard(evidence)
-    runs = {p.name: p for p in temporary.iterdir()}
-    proofs = defaultdict(list)
-    for path in evidence.iterdir():
-        if path.name in runs:
-            proofs[path.name].append(path)
+def collect_proofs(runs, evidence, releases, batches):
+    proofs = defaultdict(dict)
+    roots = set()
+
+    def directory(path):
+        # Optional discovery must not follow a junction even for an existence check.
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return False
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 1024:
+            raise ValueError("linked evidence directory")
+        return stat.S_ISDIR(info.st_mode)
+
+    def add(folder, source):
+        plain(folder)
+        for path in folder.iterdir():
+            if path.name in runs:
+                proofs[path.name].setdefault(path, source)
+
+    def add_release(root):
+        if root in roots:
+            return
+        guard(root)
+        roots.add(root)
+        for commit in root.iterdir():
+            if not re.fullmatch("[a-f0-9]{40}", commit.name):
+                continue
+            plain(commit)
+            for run in commit.iterdir():
+                if not directory(run):
+                    continue
+                folder = run / "test-storage"
+                if directory(folder):
+                    add(folder, "release")
+
+    add(evidence, "direct")
+    # Keep the original single-Path API alongside the repeatable CLI option.
+    for root in ((releases,) if isinstance(releases, Path) else releases or ()):
+        add_release(root)
     for parent in batches:
         guard(parent)
         for batch in parent.iterdir():
@@ -89,30 +134,25 @@ def inventory(temporary, evidence, releases=None, now=None, batches=()):
             if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & 1024:
                 continue
             for name in ("test-evidence", "test-storage"):
-                folder = batch/name
-                if not folder.exists():
+                folder = batch / name
+                if directory(folder):
+                    add(folder, "batch")
+            # Limit discovery to these two layouts. Never recurse into build output.
+            for base in (batch, batch / "release"):
+                if base != batch and not directory(base):
                     continue
-                plain(folder)
-                for path in folder.iterdir():
-                    if path.name in runs and path not in proofs[path.name]:
-                        proofs[path.name].append(path)
-    if releases:
-        guard(releases)
-        for commit in releases.iterdir():
-            if not re.fullmatch("[a-f0-9]{40}", commit.name):
-                continue
-            plain(commit)
-            for run in commit.iterdir():
-                if not run.is_dir():
-                    continue
-                plain(run)
-                folder = run / "test-storage"
-                if not folder.exists():
-                    continue
-                plain(folder)
-                for path in folder.iterdir():
-                    if path.name in runs:
-                        proofs[path.name].append(path)
+                root = base / "verification-evidence"
+                if directory(root):
+                    add_release(root)
+    return proofs
+
+
+def inventory(temporary, evidence, releases=None, now=None, batches=()):
+    now = time.time() if now is None else now
+    guard(temporary)
+    guard(evidence)
+    runs = {p.name: p for p in temporary.iterdir()}
+    proofs = collect_proofs(runs, evidence, releases, batches)
     rows = []
     counts, sizes = Counter(), Counter()
     for name, folder in sorted(runs.items()):
@@ -129,11 +169,9 @@ def inventory(temporary, evidence, releases=None, now=None, batches=()):
                 row["state"] = "missing" if not count else "ambiguous"
                 row["followup"] = "trace-owner"
             else:
-                proof = proofs[name][0]
+                proof, source = next(iter(proofs[name].items()))
                 state, stage, changed = receipt(proof, folder)
-                row.update(state=state, stage=stage,
-                           source=("direct" if proof.parent == evidence else "release"
-                                   if releases and proof.is_relative_to(releases) else "batch"))
+                row.update(state=state, stage=stage, source=source)
                 age = (now - max(changed, modified)) / 3600
                 row["inactiveHours"] = int(max(age, 0))
                 if state == "success":
@@ -155,6 +193,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("temporary", type=Path)
     parser.add_argument("evidence", type=Path)
-    parser.add_argument("--releases", type=Path)
+    parser.add_argument("--releases", type=Path, action="append", default=[])
     parser.add_argument("--batches", type=Path, action="append", default=[])
     print(json.dumps(inventory(**vars(parser.parse_args())), indent=2))
