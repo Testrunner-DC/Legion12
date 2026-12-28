@@ -7,6 +7,7 @@ const cover = read('../src/l12/DeckCover.vue')
 const library = read('../src/l12/site/DeckLibraryPage.vue')
 const detail = read('../src/l12/site/PublicDeckDetailPage.vue')
 const share = read('../src/l12/site/deckShare.ts')
+const poster = read('../src/l12/site/deckPoster.ts')
 const entry = read('../src/l12/site/publicDeckEntry.ts')
 const picker = read('../src/l12/SingleCardPicker.vue')
 const server = read('../../服务端WebSocket/TwelveLegions/L12PlatformStore.cs')
@@ -29,7 +30,7 @@ const checks = [
   ['当前牌表原画归入基础行、异画另起横幅且不再提供备卡按钮', editor.includes('originalAppearanceCount(entry.card,entry.count)') && editor.includes('class="deck-entry-row alternate-art-banner"') && !editor.includes('moveMainToBench(entry.card.id)')],
   ['牌库封面与公开试抽按基础卡 ID 展示，排除异画覆盖', cover.includes('<CardImage :card-id="card.id"') && !cover.includes(':legacy-url=') && detail.includes('<CardImage :card-id="copy.card!.id"') && !detail.includes(':legacy-url="copy.legacyUrl"')],
   ['起手按共享合法候选的逐副本身份抽取并显示实际卡图', editor.includes('eligibleMainDeckCopies.value.map(copy => copy.key)') && editor.includes(':card-id="copy.cardImageId"') && editor.includes('{{ copy.card.number }} · {{ copy.label }}')],
-  ['分享图沿用alternateArtCopies并区分原画和异画', share.includes('deck.alternateArtCopies?.[cardId]') && share.includes("label: art ?") && share.includes("group.label.slice") && share.includes('group.count')],
+  ['分享图沿用alternateArtCopies并区分原画和异画', share.includes('deck.alternateArtCopies?.[cardId]') && share.includes("label: art ?") && share.includes('variants.has(group.cardId) ? group.label') && poster.includes('if (group.edition) label(ctx, group.edition') && share.includes('group.count')],
   ['私有构筑仍保留逐副本异画身份', share.includes('deck.alternateArtCopies?.[cardId]') && editor.includes('alternateArtCopies: Object.fromEntries')],
   ['自主上传异画在全卡池使用异画ID与媒体回退，不被原画清单覆盖', editor.includes("entry.art ? (entry.art.cardImageId || entry.art.id) : entry.card.id") && editor.includes("entry.art.thumbnailUrl || entry.art.imageUrl")],
   ['发布提交保留私有异画供实际对战使用', editor.includes('publicDeckApi.publish(saved, publishedId || undefined)')],

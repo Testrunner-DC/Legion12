@@ -12,7 +12,7 @@ const publicDeckUrls = [
 
 for (const url of publicDeckUrls) {
   const png = await QRCode.toBuffer(url, {
-    type: 'png', errorCorrectionLevel: 'M', margin: 4, width: 190,
+    type: 'png', errorCorrectionLevel: 'M', margin: 4, width: 162,
     color: { dark: '#050708', light: '#ffffff' },
   })
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })

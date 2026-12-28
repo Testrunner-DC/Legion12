@@ -6,6 +6,7 @@ const library = read('../src/l12/site/DeckLibraryPage.vue')
 const detail = read('../src/l12/site/PublicDeckDetailPage.vue')
 const content = read('../src/l12/site/PublicDeckContentEditor.vue')
 const share = read('../src/l12/site/deckShare.ts')
+const poster = read('../src/l12/site/deckPoster.ts')
 const image = read('../src/l12/CardImage.vue')
 const catalogDetail = read('../src/l12/CatalogCardDetails.vue')
 const construction = read('../src/l12/site/DeckConstructionBrowser.vue')
@@ -24,8 +25,8 @@ const checks = [
   ['共享卡图不再旋转横卡', image.includes('l12-card-image--landscape') && !image.includes('rotate(90deg)')],
   ['构筑详情复用图鉴同一组件并隐藏图鉴专属信息', construction.includes('CatalogCardDetails') && construction.includes(':show-catalog-only="false"') && catalogDetail.includes('CardDetailContent') && catalogDetail.includes(':show-catalog-only="showCatalogOnly"')],
   ['构筑卡表随页面自然增长', construction.includes('.construction-grid{') && construction.includes('overflow:visible') && !construction.includes('max-height:58vh')],
-  ['公开链接才生成二维码', share.includes('options.publicUrl') && share.includes('if (qrImage && publicUrl)')],
-  ['二维码只保留白边并位于右下角，不挤压卡表', share.includes("margin: 3") && share.includes("fillStyle = '#ffffff'") && share.includes('const qrX = 1860 - qrSize') && !share.includes('扫码查看') && !share.includes('reservedQrWidth')],
+  ['公开链接才生成二维码', share.includes('options.publicUrl') && /const qr = publicUrl\s*\? await QRCode\.toDataURL\(publicUrl,/.test(share) && poster.includes('if (deck.qr)')],
+  ['二维码白边完整且固定在右上角标题区，不挤压卡表', share.includes("margin: 4, width: 162") && share.includes("light: '#ffffff'") && poster.includes('ctx.drawImage(deck.qr, 1712, 34, 162, 162)') && poster.includes('drawGrid(ctx, deck.groups)') && !poster.includes('reservedQrWidth')],
   ['我的牌库支持名称、主宰、合法性、排序和独立空状态', ['mineQuery', 'mineHomeCityFilter', 'mineLegalFilter', 'mineSort', 'filteredMine'].every(value => library.includes(value)) && library.includes('没有符合筛选条件的牌库') && library.includes('还没有自定义牌库')],
   ['公开牌库单卡筛选复用共享选择器', library.includes('SingleCardPicker') && library.includes('plazaCardPickerItems') && library.includes('choosePlazaCard')],
   ['首次公开可同步保存指南和对局建议且保留对战异画数据', library.includes('publicDeckApi.publish(deck)') && library.includes('publicDeckReadApi.updateContent(generation.publicCode, generation.readToken, submittedGuide, submittedMatchups)') && library.includes('publishDeckBodyKey') && library.includes('可在首次发布时同步填写公开内容')],
