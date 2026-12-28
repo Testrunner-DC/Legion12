@@ -1,5 +1,6 @@
 import './check-single-card-fields.mjs'
 import './test-shared-ui-dependencies.mjs'
+import './test-resource-labels.mjs'
 import './test-placement-draft.mjs'
 import './test-combat-selection.mjs'
 import './test-payment-selection.mjs'
@@ -765,9 +766,11 @@ const contracts = [
     && playerMat.includes('temporaryMoraleChoiceId(index)')
     && playerMat.includes('temporaryMoralePayable(index)')
     && playerMat.includes(':src="siteBrandIconUrl" alt="临时士气"')
-    && playerMat.includes("card.resourceType === 'black-lotus'")
+    && moraleDecision.includes("card.resourceType === 'black-lotus'")
     && !playerMat.includes("card.cardId === 'S02-0010'")
-    && board.includes("resource.resourceType === 'black-lotus'")
+    && board.includes('const blackLotus = isBlackLotusMorale(resource)')
+    && playerMat.includes('isBlackLotusMorale(morale)')
+    && !moraleDecision.includes("card.cardId === 'S02-0010'")
     && playerMat.includes('class="black-lotus-logo" :src="blackLotusLogoUrl" alt="黑色莲花"')
     && board.includes("blackLotus ? '黑色莲花' : '士气'")
     && board.includes("blackLotus ? 'black-lotus' as const")

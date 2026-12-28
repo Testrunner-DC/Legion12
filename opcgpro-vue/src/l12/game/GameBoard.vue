@@ -19,7 +19,7 @@ import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, prompt
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
 import { attackOrder, selectTargetId, supportCandidates } from './board/combatSelection'
 import { usePaymentSelection } from './board/paymentSelection'
-import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
+import { activeMoraleCount, isBlackLotusMorale, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
@@ -1097,7 +1097,7 @@ const mobileMoraleChoices = computed<MobileMoraleCandidate[]>(() => {
   const resource = owner?.morale.find(item => item.instanceId === id)
   if (!owner || !resource) return []
   const godPower = Boolean(resource.isGodPower)
-  const blackLotus = resource.resourceType === 'black-lotus'
+  const blackLotus = isBlackLotusMorale(resource)
   return [{
     id,
     label: godPower ? '神力' : blackLotus ? '黑色莲花' : '士气',

@@ -11,7 +11,7 @@ import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
 import { trialByInstance } from './board/trialAbility'
 import { vTargetPress } from './targetPress'
-import { activeMoraleCount, orderedMorale, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
+import { activeMoraleCount, isBlackLotusMorale, moraleResourceLabel, moraleState, orderedMorale, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { battlefieldSlotLabel, canShowCardFace } from './battlefieldTargetPresentation'
 import { canopicRelicPresentation } from './canopicRelicPresentation'
 import { canReplaceOwnCoveredCounter, isCounterTacticCard } from '../cardPresentation'
@@ -197,13 +197,6 @@ const visibleTemporaryMoraleCount = computed(() => temporaryMoraleCount(props.pl
 const choosingMorale = computed(() => props.moraleDecision && props.controllable)
 const displayMoraleSlots = computed(() => orderedMorale(props.player, props.paymentChoiceIds))
 const visibleMoraleCount = computed(() => visibleTemporaryMoraleCount.value + displayMoraleSlots.value.length)
-function moraleState(card: MoraleResource) {
-  if (card.isGodPower) return card.tapped ? 'rested-god-power' : 'active-god-power'
-  return card.tapped ? 'rested-morale' : 'active-morale'
-}
-function isBlackLotusMorale(card: MoraleResource) {
-  return card.resourceType === 'black-lotus'
-}
 function moraleLockLabel(card: MoraleResource) {
   return resetLockLabel(card, props.round ?? 0)
 }
@@ -211,16 +204,7 @@ function moraleLocked(card: MoraleResource) {
   return moraleLockLabel(card) !== null
 }
 function moraleLabel(card: MoraleResource) {
-  const state = moraleState(card)
-  const labels: Record<string, string> = {
-    'active-morale': '活跃士气',
-    'rested-morale': '休整士气',
-    'active-god-power': '活跃神力',
-    'rested-god-power': '休整神力',
-  }
-  const label = isBlackLotusMorale(card) ? `黑色莲花（${card.tapped ? '休整' : '活跃'}）` : labels[state]
-  const lockLabel = moraleLockLabel(card)
-  return lockLabel ? `${label}；${lockLabel}` : label
+  return moraleResourceLabel(card, props.round ?? 0)
 }
 const activeMorale = computed(() => activeMoraleCount(props.player))
 const currentTrialInstanceId = computed(() => props.player.specialZones?.trials

@@ -31,6 +31,25 @@ export function resetLockLabel(card: Resource, round: number) {
   return lockedUntilRound > 0 && lockedUntilRound >= round ? '重置阶段无法转为活跃' : null
 }
 
+export function moraleState(card: Resource) {
+  if (card.isGodPower) return card.tapped ? 'rested-god-power' : 'active-god-power'
+  return card.tapped ? 'rested-morale' : 'active-morale'
+}
+export function isBlackLotusMorale(card: Resource) {
+  return card.resourceType === 'black-lotus'
+}
+export function moraleResourceLabel(card: Resource, round: number) {
+  const state = moraleState(card)
+  const labels: Record<string, string> = {
+    'active-morale': '活跃士气',
+    'rested-morale': '休整士气',
+    'active-god-power': '活跃神力',
+    'rested-god-power': '休整神力',
+  }
+  const label = isBlackLotusMorale(card) ? `黑色莲花（${card.tapped ? '休整' : '活跃'}）` : labels[state]
+  const lockLabel = resetLockLabel(card, round)
+  return lockLabel ? `${label}；${lockLabel}` : label
+}
 // The caller has already matched a complete, known narrative using moraleDecisionCopy.
 // Never infer the action, cost or eligible cards from card names or the local count.
 export function plainMoraleDecision(prompt: Prompt, player: PlayerView) {
