@@ -1,57 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import ts from 'typescript'
-import { parse, compileScript } from '@vue/compiler-sfc'
+import { compileMemorySfc, createMemoryHost, importTs } from './memory-sfc.mjs'
 import * as vue from 'vue'
 
-const source = fs.readFileSync(new URL('../src/l12/game/PlayerMat.vue', import.meta.url), 'utf8')
-const descriptor = parse(source, { filename: 'PlayerMat.vue' }).descriptor
-const compiled = compileScript(descriptor, { id: 'counter-placement-runtime', inlineTemplate: true })
-const code = ts.transpileModule(compiled.content, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText
-function importTs(relative, imports = {}) {
-  const module = { exports: {} }
-  const source = fs.readFileSync(new URL('../src/l12/' + relative, import.meta.url), 'utf8')
-  const output = ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-  } }).outputText
-  new Function('require', 'module', 'exports', output)(id => {
-    if (Object.hasOwn(imports, id)) return imports[id]
-    throw new Error('Unexpected helper dependency ' + id)
-  }, module, module.exports)
-  return module.exports
-}
-const element = (tag, text = '') => Object.assign(new EventTarget(), { tag, text, props: {}, children: [], parent: null })
-const body = element('body')
-const renderer = vue.createRenderer({
-  createElement: tag => element(tag), createText: text => element('#text', text),
-  createComment: text => element('#comment', text),
-  setText: (node, text) => { node.text = text },
-  setElementText: (node, text) => { node.text = text; node.children = [] },
-  insert(child, parent, anchor) {
-    if (child.parent) { const index = child.parent.children.indexOf(child); if (index >= 0) child.parent.children.splice(index, 1) }
-    child.parent = parent
-    const index = anchor ? parent.children.indexOf(anchor) : -1
-    if (index < 0) parent.children.push(child); else parent.children.splice(index, 0, child)
-  },
-  remove(child) {
-    if (child.parent) { const index = child.parent.children.indexOf(child); if (index >= 0) child.parent.children.splice(index, 1) }
-    child.parent = null
-  },
-  patchProp: (node, key, _old, value) => { node.props[key] = value },
-  parentNode: node => node.parent,
-  nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1],
-  querySelector: selector => selector === 'body' ? body : null,
-  setScopeId() {},
-  insertStaticContent(content, parent, anchor) {
-    const node = element('#static', content)
-    node.parent = parent
-    const index = anchor ? parent.children.indexOf(anchor) : -1
-    if (index < 0) parent.children.push(node); else parent.children.splice(index, 0, node)
-    return [node, node]
-  },
-})
+const fixture = compileMemorySfc(new URL('../src/l12/game/PlayerMat.vue', import.meta.url), 'counter-placement-runtime')
+const { renderer, element } = createMemoryHost({ allowStatic: true })
 const leaf = vue.defineComponent({ render() { return vue.h('span') } })
 const portal = vue.defineComponent({ props: { lane: String }, inheritAttrs: false, setup(_props, { slots }) { return () => slots.default?.() } })
 const deps = {
@@ -80,13 +33,12 @@ const deps = {
     visibleFocusTarget: () => null,
   },
 }
-const module = { exports: {} }
-new Function('require', 'module', 'exports', code)(id => {
+const PlayerMat = fixture.load(id => {
   if (id in deps) return deps[id]
   if (id.endsWith('BattleDockPortal.vue')) return { __esModule: true, default: portal }
   if (id.endsWith('.vue')) return { __esModule: true, default: leaf }
   throw new Error('Unexpected component dependency ' + id)
-}, module, module.exports)
+})
 const walk = node => [node, ...node.children.flatMap(walk)]
 const classes = node => String(node.props.class ?? '').split(/\s+/)
 let scenarios = 0, assertions = 0
@@ -106,7 +58,7 @@ for (const actor of [0, 1]) for (const side of ['my', 'opponent']) for (const mo
     placementMode: true, placementRow: 1, placementCanReplaceCounter: true, actionsEnabled: false,
     onSlot: (...args) => events.push(args) })
   const root = element('root')
-  const app = renderer.createApp({ render: () => vue.h(module.exports.default, props) })
+  const app = renderer.createApp({ render: () => vue.h(PlayerMat, props) })
   app.config.errorHandler = error => { errors.push(error.stack ?? error.message) }
   app.config.warnHandler = message => { warnings.push(message) }
   app.mount(root)

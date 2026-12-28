@@ -1,35 +1,17 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {createHash} from 'node:crypto'
-import {createRequire} from 'node:module'
 import * as vue from 'vue'
 import * as dialogHelpers from '../src/l12/dialogFocus.ts'
-import ts from 'typescript'
-import {parse,compileScript} from '@vue/compiler-sfc'
-
-const require=createRequire(import.meta.url)
+import { compileMemorySfc, createMemoryHost } from './memory-sfc.mjs'
 const filename=new URL('../src/l12/site/BattleHubPage.vue',import.meta.url)
-const source=fs.readFileSync(filename,'utf8')
-const descriptor=parse(source,{filename:'BattleHubPage.vue'}).descriptor
-const compiled=compileScript(descriptor,{id:'ranked-recent-runtime',inlineTemplate:true})
-const code=ts.transpileModule(compiled.content,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+const { source, imports, load } = compileMemorySfc(filename, 'ranked-recent-runtime')
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject}}
 const rows=(count=7)=>Array.from({length:count},(_,index)=>({id:'broadcast-'+index,matchId:'match-'+index,
   eventType:['win-streak','streak-ended','highest-tier','faction-first','master-champion-S02-01M1','unknown'][index%6],
   message:'权威广播 '+index,createdAt:new Date(Date.UTC(2026,9,29,15,48-index)).toISOString()}))
 const settle=async()=>{for(let index=0;index<18;index++){await Promise.resolve();await vue.nextTick()}}
-const node=(tag,text='')=>({tag,text,children:[],props:{},parent:null})
-const teleportBody=node('body')
-const renderer=vue.createRenderer({
-  createElement:tag=>node(tag),createText:text=>node('#text',text),createComment:text=>node('#comment',text),
-  setText:(target,text)=>{target.text=text},setElementText:(target,text)=>{target.text=text;target.children=[]},
-  insert(child,parent,anchor){if(child.parent){const index=child.parent.children.indexOf(child);if(index>=0)child.parent.children.splice(index,1)}
-    child.parent=parent;const index=anchor?parent.children.indexOf(anchor):-1;if(index<0)parent.children.push(child);else parent.children.splice(index,0,child)},
-  remove(child){if(child.parent){const index=child.parent.children.indexOf(child);if(index>=0)child.parent.children.splice(index,1)}child.parent=null},
-  patchProp:(target,key,_old,value)=>{target.props[key]=value},parentNode:target=>target.parent,
-  nextSibling(target){const siblings=target.parent?.children??[];return siblings[siblings.indexOf(target)+1]},
-  querySelector:selector=>selector==='body'?teleportBody:null,setScopeId(){},insertStaticContent(){throw Error('Unexpected static-content host operation')},
-})
+const { renderer, element: node, body: teleportBody } = createMemoryHost()
 const walk=root=>[root,...root.children.flatMap(walk)]
 const text=root=>root.tag==='#comment'?'':root.text+root.children.map(text).join('')
 const hasClass=(target,value)=>String(target.props.class??'').split(/\s+/).includes(value)
@@ -77,11 +59,10 @@ function mount(options={}){
     '@/l12/variantAccess':{variantsOpen:true},
     '@/l12/friendlyRoomPreferences':{isFriendlyDisasterMode:()=>true,loadFriendlyDisasterMode:()=>undefined,saveFriendlyDisasterMode(){}},
   }
-  const deckImports=Object.values(compiled.imports).filter(value=>value.source==='@/l12/decks'&&!value.isType)
+  const deckImports=Object.values(imports).filter(value=>value.source==='@/l12/decks'&&!value.isType)
   assert.ok(deckImports.length>0,'Actual SFC deck imports must be inspected')
   for(const dependency of deckImports)assert.ok(Object.hasOwn(deps['@/l12/decks'],dependency.imported),'Missing actual deck port '+dependency.imported)
-  const module={exports:{}}
-  new Function('require','module','exports',code)(id=>{
+  const BattleHubPage=load(id=>{
     if(id in deps)return deps[id]
     if(id==='../dialogFocus')return dialogHelpers
     if(id==='./pickerSurfaces.css'||id==='./pickerSurfaces.mobile.css'){
@@ -92,9 +73,9 @@ function mount(options={}){
     if(/^@\/assets\/l12\/battle\/Match_[1-4]_[wm]\.png$/.test(id))return{__esModule:true,default:id.split('/').at(-1)}
     if(id.startsWith('@/assets/'))return{__esModule:true,default:'fixture-art.png'}
     throw Error('Unexpected product dependency '+id)
-  },module,module.exports)
+  })
   const props=vue.reactive({initialTab:options.tab??'match',matchmakingOnly:options.matchmakingOnly??false})
-  const root=node('root'),app=renderer.createApp({render:()=>vue.h(module.exports.default,props)})
+  const root=node('root'),app=renderer.createApp({render:()=>vue.h(BattleHubPage,props)})
   app.component('router-link',stub);app.mount(root)
   const history=()=>walk(root).find(target=>target.props['data-ui-contract']==='ranked-recent-five-broadcasts')
   const items=()=>history()?walk(history()).filter(target=>target.tag==='li'):[]
