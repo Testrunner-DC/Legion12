@@ -87,6 +87,26 @@ class ReviewTests(unittest.TestCase):
             checksum.write_bytes((digest+"  different\n").encode())
             self.assertFalse(observed()["checksumBound"])
 
+    def test_cold_proof_digest_binds_original_bytes_even_with_equivalent_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root/"pinned-test"
+            folder.mkdir()
+            row = copy(0)
+            path = folder/row["name"]
+            path.write_bytes(b"one")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            (folder/(path.name+".sha256")).write_bytes((digest+"  "+path.name+"\n").encode())
+            proof = dict(schema=1, verified=True, backupSha256=digest, sqliteQuickCheck="ok",
+                         latestDatabaseAndWalEqualBackup=True, schemaAnchorsVerified=True)
+            for suffix in (b"", b"\r\n"):
+                raw = json.dumps(proof).encode() + suffix
+                (folder/(path.name+".proof.json")).write_bytes(raw)
+                rows, unknown = cold_inventory(root)
+                self.assertEqual(0, unknown)
+                self.assertTrue(rows[0]["verified"] and rows[0]["pinned"])
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), rows[0]["proofDigest"])
+
     def test_legacy_group_and_bad_checksum(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## OPS-20261229-NAS-PROOF｜异机清单缺失证明摘要
+
+- 状态：local_verified
+- 现象：同一恢复点两端均通过基础校验，调用方仍无法从清单复核证明文件原始字节。
+- 根因：服务器保留证明字节计算摘要，异机分支解析后只记录校验结果。
+- 同型扫描：普通组、固定保护组和旧版嵌套布局均经过 cold_inventory。测试服未提供证明时仍按原规则保护。
+- 改动：复用已读取的证明字节生成 proofDigest，保留原有格式校验和只读边界。
+- 回归：test_cold_proof_digest_binds_original_bytes_even_with_equivalent_json。
+- 验证：旧版缺字段，修复后 13 项通过。语义相同但行尾不同的证明各自匹配原始字节摘要。
+- 回滚：还原清单工具，缺字段时从独立副本核对证明。既有恢复点和回执不变。
+
 ## PLATFORM-20261229-YIELD｜清理中途未让位给前台对局写入
 
 - 状态：local_verified_not_deployed

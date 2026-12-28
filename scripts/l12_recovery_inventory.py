@@ -104,12 +104,14 @@ def cold_inventory(root):
                 name = archive.name
                 size = plain(archive).st_size
                 checksum = metadata(archive.with_name(name+".sha256"))
-                proof = json.loads(metadata(archive.with_name(name+".proof.json")))
+                evidence = metadata(archive.with_name(name+".proof.json"))
+                proof = json.loads(evidence)
                 digest = checksum[:64].decode("ascii")
                 if not SHA.fullmatch(digest):
                     raise ValueError("bad checksum")
                 rows.append(dict(volume="nas", name=name, digest=digest, bytes=size,
                                  registered=registered,
+                                 proofDigest=hashlib.sha256(evidence).hexdigest(),
                                  pinned=pinned or any(p.name.lower().endswith("pinned")
                                                       for p in archive.parent.iterdir()),
                                  checksumBound=checksum == (digest+"  "+name+"\n").encode(),
