@@ -765,7 +765,8 @@ const contracts = [
     && boardComponent.includes('combat: Boolean(combat.value)')
     && boardComponent.includes('main: isMyMain.value, busy: freeActionBusy.value')
     && boardComponent.includes('controlled: isControlledPlayer(playerIndex)')
-    && (boardComponent.match(/v-bind="(?:upper|lower)Interaction"/g) ?? []).length === 2
+    && ['upper','lower'].every(side => ['actions-enabled','placement-mode','attack-mode','move-mode','free-move-mode','cavalry-move-mode']
+      .every(key => boardComponent.includes(':' + key + '="' + side + 'Interaction.' + key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()) + '"')))
     && boardComponent.includes('if (props.game.pendingDefense) playArmed.value = false'), '进攻结算中的发光动画只能落在真实被攻击对象；进攻来源、空格、支援候选及其他可交互对象不得复用目标发光；战斗期间必须关闭普通布阵高亮'],
   [playerMat.includes('temporaryMoraleCount') && playerMat.includes('data-ui-contract="temporary-morale-selectable-site-logo"')
     && (playerMat.match(/data-ui-contract="temporary-morale-selectable-site-logo"/g) ?? []).length === 1
@@ -1564,7 +1565,7 @@ const contracts = [
     && board.includes("if (defenseDecisionContinuation.value) {\n    if (hasBlockingPrompt.value) return")
     // Both command paths and every binding field are exercised in test-prompt-command-behavior.
     && board.includes('blocked: hasBlockingPrompt.value')
-    && board.includes('v-bind="upperInteraction"') && board.includes('v-bind="lowerInteraction"')
+    && board.includes(':placement-mode="upperInteraction.placementMode"') && board.includes(':placement-mode="lowerInteraction.placementMode"')
     && board.includes('seatInteraction(viewEnemy.value.playerIndex, true)')
     && board.includes('seatInteraction(viewMe.value.playerIndex, false)'),
   '任意 Prompt（包括最小化状态）出现时必须清空并封锁普通手牌/战场操作；resolvePrompt 必须回传服务端下发的不可变事务绑定'],
