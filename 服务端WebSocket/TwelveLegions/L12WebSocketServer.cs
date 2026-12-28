@@ -34,6 +34,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
     private readonly MatchRecorder _recorder;
     private readonly L12PlatformStore _platform;
     private readonly L12HistoryReads _historyReads;
+    private readonly L12RankingReads _rankingReads;
     private readonly L12AdminCommandBus _adminCommands;
     private readonly L12ModianImportService _modianImports;
     private readonly IL12ReleaseControlAdapter _releaseControl;
@@ -112,6 +113,8 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _rooms = rooms;
         _recorder = recorder;
         _platform = platform;
+        _rankingReads = new(platform, recorder.ListRankedAnalyticsMatchesAsync,
+            start => recorder.IsRankedAnalyticsWindowCompleteAsync(start), () => DateTimeOffset.UtcNow);
         _historyReads = new(platform, recorder.ReadPlayerStatisticsAsync, recorder.ReadFriendHistoryAsync);
         _deploymentController = rooms.DeploymentDrain is { } coordinator
             ? new L12DeploymentDrainController(rooms, recorder, platform, coordinator) : null;
@@ -708,26 +711,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/rankings", async (HttpRequest request, string? faction, string? range) =>
         {
             var account = _platform.Authenticate(request.Headers.Authorization);
-            var recordedMatches = await _recorder.ListRankedAnalyticsMatchesAsync(20_000);
-            var matches = recordedMatches
-                .Concat(_platform.TestRunAcceptanceRankedMatches())
-                .DistinctBy(item => item.MatchId, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            var rolling = range is "7d" or "30d";
-            var observedAt = DateTimeOffset.UtcNow;
-            // A capped page is complete for this window only when its oldest row is strictly
-            // earlier than the boundary; rows tied at the boundary may still be omitted.
-            var windowStart = observedAt.AddDays(range == "7d" ? -7 : -30);
-            var oldestRecordedStart = recordedMatches.LastOrDefault()?.StartedUtc;
-            var cappedWindowComplete = DateTimeOffset.TryParse(oldestRecordedStart, out var oldestStarted)
-                && oldestStarted < windowStart;
-            var rawWindowComplete = !rolling || await _recorder.IsRankedAnalyticsWindowCompleteAsync(windowStart);
-            var rangeLimited = rolling && (!rawWindowComplete
-                || recordedMatches.Count >= 20_000 && !cappedWindowComplete);
-            var players = rangeLimited ? Array.Empty<L12RankedLeaderboardEntry>()
-                : rolling ? _platform.RankedIntervalLeaderboard(matches, range!, faction, 50, account?.Id, observedAt)
-                : _platform.RankedLeaderboard(faction, 50, account?.Id);
-            var analytics = _platform.RankedAnalytics(rangeLimited ? [] : matches, range, observedAt);
+            var (players, analytics, rangeLimited) = await _rankingReads.ReadAsync(faction, range, account?.Id);
             return Results.Ok(new { players, analytics, rangeLimited });
         });
         _app.MapGet("/api/rankings/history", (int? limit) =>
