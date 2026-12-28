@@ -1542,10 +1542,9 @@ const contracts = [
     && board.includes('if (hasBlockingPrompt.value) clearOrdinaryInteractionState()')
     && board.includes('function freeCommand(') && board.includes('if (hasBlockingPrompt.value || freeActionBusy.value) return')
     && board.includes('if (!props.game.prompts?.some(candidate => candidate.promptId === prompt.promptId)) return')
-    && board.includes("dispatchCommand('resolvePrompt', withPromptBinding({ ...extra, promptId:prompt.promptId }))")
     && board.includes("if (defenseDecisionContinuation.value) {\n    if (hasBlockingPrompt.value) return")
-    && board.includes(':placement-mode="!hasBlockingPrompt &&') && prompt.includes('function withPromptBinding(')
-    && prompt.includes('activationId: p.activationId') && board.includes('activationId: prompt.activationId'),
+    // Both command paths and every binding field are exercised in test-prompt-command-behavior.
+    && board.includes(':placement-mode="!hasBlockingPrompt &&'),
   '任意 Prompt（包括最小化状态）出现时必须清空并封锁普通手牌/战场操作；resolvePrompt 必须回传服务端下发的不可变事务绑定'],
   [graveyardOverlay.includes('function selectCard(card: Card)') && graveyardOverlay.includes("enabledAbilities.length === 1") && !graveyardOverlay.includes('graveyard-abilities'), '墓地主动效果必须点击卡牌本身进入是否发动流程，卡面不得重新覆盖效果文字按钮'],
   [sandboxPicker.includes('loadDeckCatalog') && !sandboxPicker.includes("fetch('/data/l12/cards.s1.json')") && sandboxPicker.includes('搜索卡名、编号或效果文字') && sandboxPicker.includes('全部阵营'), '共享单卡选择器必须复用卡牌图鉴的完整卡池搜索与筛选逻辑'],

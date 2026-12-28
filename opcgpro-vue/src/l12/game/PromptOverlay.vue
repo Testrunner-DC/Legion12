@@ -24,7 +24,7 @@ import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
 import { librarySelection } from './librarySearch'
 import TopCardReveal from './TopCardReveal.vue'
-import { decisionKey } from './board/inlineDecision'
+import { decisionKey, promptBindingFields } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import PassiveWaitNotice from './PassiveWaitNotice.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
@@ -579,12 +579,7 @@ function withPromptBinding(p: Prompt, command: Record<string, unknown> = {}) {
     ...command,
     type: 'resolvePrompt',
     promptId: p.promptId,
-    activationId: p.activationId,
-    sourceInstanceId: p.sourceInstanceId,
-    sourceCardId: p.sourceCardId,
-    step: p.step,
-    createdRevision: p.createdRevision,
-    controller: p.controller,
+    ...promptBindingFields(p),
   }
 }
 function safeChoiceFallback(id: string) {

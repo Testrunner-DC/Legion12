@@ -108,6 +108,7 @@ for (const [name, value, selection, expected] of matrix)
 // Drive the component's actual selection and submission functions. An independent
 // decline sends only the sentinel, even after an incomplete or complete selection.
 const discardHarness = `
+import { promptBindingFields } from '${new URL('../src/l12/game/board/inlineDecision.ts', import.meta.url).href}'
 const naturalChoiceLabel = (value, fallback) => value || fallback
 ${['declineChoices', 'isDeclineChoiceForPrompt', 'isDeclineChoice', 'isActivationCancellationSelection',
    'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',

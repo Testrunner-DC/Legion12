@@ -18,7 +18,7 @@ import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDi
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
 import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
-import { damagePreview, decisionKey, handDecision, lockedIds, reconcileSelection, selectionReady } from './board/inlineDecision'
+import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
@@ -2087,15 +2087,7 @@ function withPromptBinding(extra: Record<string, unknown>) {
   const promptId = typeof extra.promptId === 'string' ? extra.promptId : ''
   const prompt = props.game.prompts?.find(candidate => candidate.promptId === promptId)
   if (!prompt) return extra
-  return {
-    ...extra,
-    activationId: prompt.activationId,
-    sourceInstanceId: prompt.sourceInstanceId,
-    sourceCardId: prompt.sourceCardId,
-    step: prompt.step,
-    createdRevision: prompt.createdRevision,
-    controller: prompt.controller,
-  }
+  return { ...extra, ...promptBindingFields(prompt) }
 }
 function dispatchCommand(type: string, extra: Record<string, unknown> = {}) {
   if (props.readOnly) return

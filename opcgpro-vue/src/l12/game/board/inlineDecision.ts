@@ -1,5 +1,17 @@
 import type { Prompt } from '../../types'
 
+// Copy only the server-provided transaction identity. Callers own selection, eligibility and routing.
+export function promptBindingFields(prompt: Prompt) {
+  return {
+    activationId: prompt.activationId,
+    sourceInstanceId: prompt.sourceInstanceId,
+    sourceCardId: prompt.sourceCardId,
+    step: prompt.step,
+    createdRevision: prompt.createdRevision,
+    controller: prompt.controller,
+  }
+}
+
 export function decisionKey(prompt?: Prompt | null) {
   return prompt ? JSON.stringify([prompt.promptId, prompt.activationId, prompt.step,
     prompt.createdRevision, prompt.playerIndex, prompt.kind, prompt.data?.choiceMode]) : ''
