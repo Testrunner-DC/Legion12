@@ -1039,7 +1039,8 @@ required = {
     "L12_STORAGE_CATEGORIES", "L12_TOURNAMENT_REHEARSAL_ACCOUNTS", "L12_REHEARSAL_PASSWORD",
 }
 metric_flag = "L12_TEST_COMPRESS_CLOSED_METRICS"
-allowed = required | {metric_flag}
+retention_key = "L12_STORAGE_RETENTION_ENVIRONMENT"
+allowed = required | {metric_flag, retention_key}
 values = {}
 with open(path, "r", encoding="utf-8") as handle:
     for number, raw in enumerate(handle, 1):
@@ -1052,6 +1053,8 @@ with open(path, "r", encoding="utf-8") as handle:
         if key not in allowed or key in values:
             raise SystemExit(f"unexpected or duplicate environment key: {key}")
         values[key] = value
+if retention_key in values and values[retention_key] != "testrun":
+    raise SystemExit("invalid testrun retention environment")
 if values.get(metric_flag, "0") not in ("0", "1"):
     raise SystemExit("invalid closed metric compression flag")
 if not required.issubset(values):

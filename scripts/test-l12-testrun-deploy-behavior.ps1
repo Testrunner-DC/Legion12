@@ -301,6 +301,8 @@ generated = bootstrap.split('cat > "$environment_temp" <<EOF\n', 1)[1].split("\n
 generated = generated.replace("$"+"{admin_password}", secret).replace("$"+"{public_base}", "https://legion-12.com/testrun")
 example = example.replace("REPLACE_WITH_64_HEX_CHARACTERS", secret)
 flag = "L12_TEST_COMPRESS_CLOSED_METRICS"
+retention = "L12_STORAGE_RETENTION_ENVIRONMENT"
+checked = 0
 for body in (bootstrap, daily):
     validator = body.split("validate_environment() {", 1)[1].split("<<'PY'\n", 1)[1].split("\nmetadata = os.stat(", 1)[0]
     assert "incomplete" in validator and flag in validator
@@ -315,7 +317,15 @@ for body in (bootstrap, daily):
                  (valid.replace("L12_STORAGE_CATEGORIES=\n", ""), False),
                  (valid.replace("=ephemeral", "=persistent"), False)]
         cases.extend((legacy + flag + "=" + v + "\n", False) for v in ("", "true", " 1", "1 ", "2", "00"))
+        enabled = valid + retention + "=testrun\n"
+        cases.extend([(enabled, True), (legacy + retention + "=testrun\n", True),
+                      (enabled + retention + "=testrun\n", False),
+                      (enabled.replace("=ephemeral", "=persistent"), False),
+                      (enabled.replace("legion-12.com/testrun", "legion-12.com"), False)])
+        cases.extend((valid + retention + "=" + v + "\n", False)
+                     for v in ("", "production", "TESTRun", " testrun", "testrun "))
         for index, (data, expected) in enumerate(cases):
+            checked += 1
             dest.write_text(data, encoding="utf-8")
             try:
                 exec(validator, {})
@@ -326,11 +336,11 @@ for body in (bootstrap, daily):
                 accepted = False
             if accepted != expected:
                 raise AssertionError(f"environment case {index} should accept={expected}")
-print("56 environment checks passed")
+print(f"{checked} environment checks passed")
 '@
     $flagResult = Invoke-NativeCapture $python @('-B', $environmentProbe, $bootstrap, $serverDeploy, $envExample)
-    Assert-True ($flagResult.ExitCode -eq 0 -and $flagResult.Output.Contains('56 environment checks passed')) "Metric flag contract failed. $($flagResult.Output)"
-    Write-Host '[L12 testrun deploy behavior] 56 environment checks passed.'
+    Assert-True ($flagResult.ExitCode -eq 0 -and $flagResult.Output.Contains('96 environment checks passed')) "Testrun environment contract failed. $($flagResult.Output)"
+    Write-Host '[L12 testrun deploy behavior] 96 environment checks passed.'
 
     foreach ($contract in @(
         'failure_stage="post-success-storage-cleanup"',

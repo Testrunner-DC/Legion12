@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## OPS-20261229-RETENTION｜测试服专用保留配置无法通过发布检查
+
+- PERF-X148，local_verified_not_deployed。每日任务完成并不能证明走了测试服分支。按 BATCH304-STORAGE-CLOSEOUT 的说明在合成环境加入专用标记后，原检查在正例 14 拒绝。
+- L12RoomManager.SandboxRecording.cs 依赖 L12_STORAGE_RETENTION_ENVIRONMENT。bootstrap-l12-testrun.sh 和 deploy-l12-testrun-release.sh 的白名单仅包含必填字段和指标开关。现额外接受精确值 testrun，更新 legion12-testrun.env.example。应用层域名、物理路径、临时库以及证据保护继续独立校验。
+- scripts/test-l12-testrun-deploy-behavior.ps1 交叉验证两种配置来源与两套校验器，96 项通过。启用前须确认当前及回退工具兼容；若恢复旧工具，应同时恢复原配置。验收看专用游标和任务结果，不能仅看每日调度状态。
+
 ## PLATFORM-20261229-CANDIDATES｜未到期排位挤占低峰清理名额
 
 - 状态为 local_verified_not_deployed。旧版以三天初筛无需汇总的排位，删除时才检查七天，导致整页无效事务。单批上限一页的隔离回归原返回清理 0 场，期望 1 场。
