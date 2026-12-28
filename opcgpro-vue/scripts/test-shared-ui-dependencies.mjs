@@ -7,6 +7,11 @@ import ts from 'typescript'
 const modules = new Map([
   ['game/board/inlineDecision', []],
   ['game/board/trialAbility', ['vue']],
+  ['game/board/combatSelection', ['./inlineDecision']],
+  ['game/board/paymentSelection', ['vue', './inlineDecision']],
+  ['game/board/moraleDecision', ['./inlineDecision']],
+  ['game/board/placementDraft', ['vue']],
+  ['visibleResourceRead', []],
   ['game/authoritativeCardVisibility', []],
   ['dialogFocus', ['vue']],
   ['site/deckImagePreview', []],
