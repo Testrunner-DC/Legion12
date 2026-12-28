@@ -43,6 +43,17 @@ public sealed class DailyStorageMaintenanceTests
     }
 
     [Fact]
+    public async Task YieldBetweenSlicesDoesNotStartTheNextConsumer()
+    {
+        var calls = 0;
+        Task Work(CancellationToken token) { calls++; return Task.CompletedTask; }
+        var pending = await MatchRecorder.RunStorageSlicesAsync(DateTimeOffset.UtcNow,
+            [("first", Work), ("second", Work)], CancellationToken.None, shouldYield: () => calls > 0);
+        Assert.True(pending);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task OnlyFourAmWindowRunsAndRestartCannotRunSameDayAgain()
     {
         var path = Database();

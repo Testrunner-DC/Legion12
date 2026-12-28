@@ -1,16 +1,37 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-YIELD｜清理中途未让位给前台对局写入
+
+- 状态：local_verified_not_deployed
+- 现象：首场清理事务中取得前台写入门闩，旧版仍继续清理同页另外两场。
+- 根因：每日任务只在领取时检查前台写入，内部循环立即开启下一事务。
+- 同型扫描：检查低峰任务分派、沙盒、玩家、测试回放与卡牌汇总和明细。审计只在任务边界让位。
+- 改动：MatchRecorder.StorageMaintenance.cs 在同轮记住让位请求。L12RoomManager.SandboxRecording.cs 在任务间检查，四个 MatchRecorder 清理模块在事务间暂停。当前事务、证据复查、租约释放和游标提交不拆开。
+- 回归：ForegroundArrivalDuringPurgeFinishesOnlyCurrentMatchAndResumes，YieldBetweenSlicesDoesNotStartTheNextConsumer。
+- 验证：48 项专项通过。相同三场旧版清理三场，新版完成第一场后交还租约，下次可领取时完成两场，不重复清理。
+- 回滚：按批恢复调度和事务边界，不回滚已提交数据。保留事务内保护、超时及重复领取检查。
+
 ## OPS-20261229-RETENTION｜测试服专用保留配置无法通过发布检查
 
-- PERF-X148，local_verified_not_deployed。每日任务完成并不能证明走了测试服分支。按 BATCH304-STORAGE-CLOSEOUT 的说明在合成环境加入专用标记后，原检查在正例 14 拒绝。
-- L12RoomManager.SandboxRecording.cs 依赖 L12_STORAGE_RETENTION_ENVIRONMENT。bootstrap-l12-testrun.sh 和 deploy-l12-testrun-release.sh 的白名单仅包含必填字段和指标开关。现额外接受精确值 testrun，更新 legion12-testrun.env.example。应用层域名、物理路径、临时库以及证据保护继续独立校验。
-- scripts/test-l12-testrun-deploy-behavior.ps1 交叉验证两种配置来源与两套校验器，96 项通过。启用前须确认当前及回退工具兼容；若恢复旧工具，应同时恢复原配置。验收看专用游标和任务结果，不能仅看每日调度状态。
+- 状态：测试服校验工具已更新，待核对下一自然窗口。
+- 现象：测试服每日调度完成，专用保留标记未设置，专用游标未创建。
+- 根因：L12RoomManager.SandboxRecording.cs 依赖 L12_STORAGE_RETENTION_ENVIRONMENT，旧工具拒绝该配置。合成环境正例 14 复现。
+- 同型扫描：检查安装、日常发布、示例与应用层隔离条件。
+- 改动：f3ae014a 的 bootstrap-l12-testrun.sh 和 deploy-l12-testrun-release.sh 仅额外允许精确值 testrun。更新 legion12-testrun.env.example，保留域名、物理路径与临时库判断。
+- 回归：test-l12-testrun-deploy-behavior.ps1 交叉验证两种输入和两套校验器。
+- 验证：96 项配置检查及发布行为套件通过。已验证在线工具摘要及新进程的专用标记。下一窗口核对游标。
+- 回滚：如需恢复旧工具，同步恢复旧配置，不能把专用标记留给旧白名单。
 
 ## PLATFORM-20261229-CANDIDATES｜未到期排位挤占低峰清理名额
 
-- 状态为 local_verified_not_deployed。旧版以三天初筛无需汇总的排位，删除时才检查七天，导致整页无效事务。单批上限一页的隔离回归原返回清理 0 场，期望 1 场。
-- 核查 MatchRecorder.CardAnalyticsStorage.cs 的候选、删除和积压查询，对齐排位七天期限，保留事务内校验。MatchRecorder.PlayerReplayRetention.cs 两席排序及逐场复核先按日期索引筛选，精确边界仍参与计数，日期不可解析时保留。
-- UnexpiredRankedDrawsCannotCrowdOutEligibleCasualFacts 验证仅清到期休闲且保留 26 场排位。RecentWindowIncludesTheExactCutoffAndPreservesUnparseableDates 验证总数超限、另一席保护及异常时间。专项 23 项和完整 Batch 通过，未据此认定线上积压已消除。
+- 状态：85130c93 已部署，待自然窗口核对。
+- 现象：单页隔离回归原返回清理 0 场，期望 1 场。
+- 根因：无需汇总的排位明细按三天初筛，删除时才检查七天，挤占整页。
+- 同型扫描：核查卡牌明细的候选、删除、积压查询及两席排序、逐场复核。
+- 改动：MatchRecorder.CardAnalyticsStorage.cs 对齐排位七天期限，保留事务内检查。MatchRecorder.PlayerReplayRetention.cs 先按日期索引筛选，精确边界仍参与计数，日期不可解析时保留。
+- 回归：UnexpiredRankedDrawsCannotCrowdOutEligibleCasualFacts，RecentWindowIncludesTheExactCutoffAndPreservesUnparseableDates。
+- 验证：专项 23 项及完整 Batch 通过。两服已读回版本，实际积压量另验。
+- 回滚：回退查询时保留保护条件及边界测试，不回滚线上数据库。
 
 ## PLATFORM-20261229-STORAGE｜低峰任务耗尽预算后无法继续清理
 

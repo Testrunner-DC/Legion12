@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-storage-yield-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "低峰清理在事务之间检测前台写入，延后剩余清理，保留回放保护与进度。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/MatchRecorder.StorageMaintenance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerReplayRetention.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.TestRunRetention.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsStorage.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.SandboxRetention.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.SandboxRecording.cs"
+  ]
+}

@@ -330,6 +330,7 @@ public sealed partial class MatchRecorder
             long clearedPayloadBytes = 0;
             while (purgedMatches < PlayerReplayCleanupMaximumMatchesPerRun)
             {
+                if (DeferStorageForGameplay()) break;
                 var remainingCapacity = PlayerReplayCleanupMaximumMatchesPerRun - purgedMatches;
                 var candidates = await ReadPlayerReplayCleanupCandidatesAsync(connection,
                     Math.Min(PlayerReplayCleanupBatchSize, remainingCapacity), now, cancellationToken);
@@ -343,6 +344,7 @@ public sealed partial class MatchRecorder
                         || evidenceRooms.Contains(candidate.RoomCode))
                         continue;
 
+                    if (DeferStorageForGameplay()) break;
                     using var purgeTransaction = connection.BeginTransaction(deferred: false);
                     if (evidenceProvider is not null)
                     {
@@ -402,7 +404,8 @@ public sealed partial class MatchRecorder
                     await Task.Yield();
             }
 
-            var hasMore = await HasPlayerReplayCleanupCandidateAsync(connection, now, cancellationToken);
+            var hasMore = DeferStorageForGameplay()
+                || await HasPlayerReplayCleanupCandidateAsync(connection, now, cancellationToken);
             var nextRun = NextStorageCleanupUtc(now);
             if (hasMore && _inStorageWindow)
             {

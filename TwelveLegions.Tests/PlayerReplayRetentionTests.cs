@@ -259,6 +259,56 @@ public sealed class PlayerReplayRetentionTests
     }
 
     [Fact]
+    public async Task ForegroundArrivalDuringPurgeFinishesOnlyCurrentMatchAndResumes()
+    {
+        var path = Path.Combine(TestDirectory("foreground-yield"), "matches.db");
+        var now = new DateTimeOffset(2026, 9, 20, 4, 0, 0, TimeSpan.FromHours(8));
+        await using var recorder = new MatchRecorder(path, () => now) { StorageCleanupTime = new TimeOnly(4, 0) };
+        await recorder.InitializeAsync();
+        await using (var db = new SqliteConnection($"Data Source={path}"))
+        {
+            await db.OpenAsync();
+            using var tx = db.BeginTransaction();
+            for (int i = 0; i < 3; i++)
+                await SeedMatchAsync(db, tx, $"expired-{i}", "casual", "a", "b",
+                    now.AddDays(-11 + i), now.AddDays(-11 + i).AddMinutes(10));
+            await tx.CommitAsync();
+        }
+        var gate = (SemaphoreSlim)typeof(MatchRecorder).GetField("_appendWriteGate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(recorder)!;
+        now = now.AddDays(1);
+        var arrived = false;
+        var reads = 0;
+        L12ReplayEvidenceReferences Evidence()
+        {
+            if (++reads == 1) arrived = gate.Wait(0);
+            return new L12ReplayEvidenceReferences([], []);
+        }
+        L12PlayerReplayCleanupResult? slice = null;
+        async Task Sweep(CancellationToken token) =>
+            slice = await recorder.RunPlayerReplayCleanupIfDueAsync(
+                utcNow: now, cancellationToken: token, evidenceProvider: Evidence);
+        try
+        {
+            Assert.True(await recorder.RunDailyStorageMaintenanceIfDueAsync(Sweep, now));
+            Assert.True(arrived);
+            Assert.Equal(1, slice!.PurgedMatches);
+            Assert.True(slice.HasMoreEligibleMatches);
+            Assert.Equal(1, reads);
+        }
+        finally { if (arrived) gate.Release(); }
+        await AssertCleanupLeaseReleasedAsync(path);
+        await AssertPayloadPurgedPreservingArchiveAsync(path, "expired-0");
+        Assert.NotNull((await ReadRowsAsync(path, "expired-1")).InitialStateJson);
+        now = now.AddMinutes(1);
+        Assert.True(await recorder.RunDailyStorageMaintenanceIfDueAsync(Sweep, now));
+        Assert.Equal(2, slice!.PurgedMatches);
+        Assert.False(slice.HasMoreEligibleMatches);
+        await AssertPayloadPurgedPreservingArchiveAsync(path, "expired-2");
+        Assert.False(await recorder.RunDailyStorageMaintenanceIfDueAsync(Sweep, now.AddMinutes(1)));
+    }
+
+    [Fact]
     public async Task SevenDayLimitExpiresPayloadEvenWhenMatchIsStillWithinCountWindow()
     {
         var directory = TestDirectory("age-limit");

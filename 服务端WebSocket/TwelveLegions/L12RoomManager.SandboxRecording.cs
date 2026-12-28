@@ -122,7 +122,7 @@ public sealed partial class L12RoomManager
         var pending = await MatchRecorder.RunStorageSlicesAsync(now,
             [("Sandbox", Sandbox), ("Card analytics", token => retentionEnvironment == "testrun"
                 ? Task.CompletedTask : _recorder.RunCardFactStorageMaintenanceIfDueAsync(now,token)),
-             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken, _recorder.StorageSliceOffset);
+             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken, _recorder.StorageSliceOffset, _recorder.DeferStorageForGameplay);
         if (pending) _recorder.RequestStorageContinuation();
         return replayCleanup;
     }

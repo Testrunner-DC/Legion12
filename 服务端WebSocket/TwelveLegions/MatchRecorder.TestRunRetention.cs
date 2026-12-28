@@ -61,6 +61,7 @@ public sealed partial class MatchRecorder
             while (visited < PlayerReplayCleanupMaximumMatchesPerRun && elapsed.Elapsed < limit)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (DeferStorageForGameplay()) break;
                 var read = connection.CreateCommand();
                 // Bounded indexed metadata walk, including protected/recent rows; no payload scan.
                 read.CommandText = """
@@ -81,7 +82,7 @@ public sealed partial class MatchRecorder
                 }
                 foreach (var item in batch)
                 {
-                    if (elapsed.Elapsed >= limit) break;
+                    if (elapsed.Elapsed >= limit || DeferStorageForGameplay()) break;
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!IsTestRunRetentionIsolatedCore(environmentMarker, publicBaseUrl,
                             testRuntimePath, productionRuntimePath, database, enforceInstalledPaths))

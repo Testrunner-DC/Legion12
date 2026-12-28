@@ -39,7 +39,7 @@ public sealed partial class MatchRecorder
 
     internal static async Task<bool> RunStorageSlicesAsync(DateTimeOffset now,
         IReadOnlyList<(string Name, Func<CancellationToken,Task> Run)> work,
-        CancellationToken cancellationToken, int offset = 0)
+        CancellationToken cancellationToken, int offset = 0, Func<bool>? shouldYield = null)
     {
         if (work.Count == 0) return false;
         var pending = false;
@@ -55,6 +55,7 @@ public sealed partial class MatchRecorder
                         $"Slice {work[(first + skip) % work.Count].Name} not-started");
                 cancellationToken.ThrowIfCancellationRequested();
             }
+            if (shouldYield?.Invoke() == true) return true;
             var item = work[(first + step) % work.Count];
             using var slice = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             slice.CancelAfter(TimeSpan.FromSeconds(3));
@@ -127,6 +128,20 @@ public sealed partial class MatchRecorder
         };
     }
     private bool _inStorageWindow;
+    private bool _yieldedToGameplay;
+
+    // Only the daily owner uses this latch. Never interrupt a transaction or
+    // release its lease early. Once busy, leave the rest of this pass pending.
+    internal bool DeferStorageForGameplay()
+    {
+        if (!_inStorageWindow) return false;
+        if (_yieldedToGameplay) return true;
+        if (InactivityWriteAvailable) return false;
+        _yieldedToGameplay = true;
+        RequestStorageContinuation();
+        L12Log.Info("matchrecorder-storagemaintenance", "Storage work deferred for foreground writer");
+        return true;
+    }
     internal int StorageSliceOffset { get; private set; }
     internal void RequestStorageContinuation() => _storageBacklog = true;
 
@@ -185,6 +200,7 @@ public sealed partial class MatchRecorder
                 Volatile.Write(ref _nextDailyStorageCheckUtcTicks, now.AddMinutes(1).UtcTicks);
                 return false;
             }
+            _yieldedToGameplay = false;
             _storageBacklog = false;
             _storageMismatch = false;
             StorageSliceOffset = (int)(now - start).TotalMinutes;

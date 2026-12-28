@@ -231,6 +231,7 @@ public sealed partial class MatchRecorder
         foreach (var matchId in matchIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (DeferStorageForGameplay()) break;
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
             await CompactCardFactsForMatchAsync(connection, transaction, matchId,
                 _utcNow().ToUniversalTime().ToString("O"));
@@ -301,6 +302,7 @@ public sealed partial class MatchRecorder
         foreach (var candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (DeferStorageForGameplay()) break;
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
             cursor.Ended = candidate.Ended;
             cursor.Id = candidate.MatchId;
@@ -387,10 +389,13 @@ public sealed partial class MatchRecorder
             do
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (DeferStorageForGameplay()) return (compacted, pruned);
                 var compactedBatch = await CompactCompletedCardFactsBatchAsync(25, cancellationToken);
-                var prunedBatch = await PrunePageAsync(cursor, now, 25, cancellationToken);
                 compacted += compactedBatch;
+                if (DeferStorageForGameplay()) return (compacted, pruned);
+                var prunedBatch = await PrunePageAsync(cursor, now, 25, cancellationToken);
                 pruned += prunedBatch;
+                if (DeferStorageForGameplay()) return (compacted, pruned);
                 batches++;
                 backlogLikely = compactedBatch == 25 || cursor.Read == 25;
                 if (!backlogLikely) break;

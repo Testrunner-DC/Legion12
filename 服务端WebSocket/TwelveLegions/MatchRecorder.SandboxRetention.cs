@@ -333,6 +333,7 @@ public sealed partial class MatchRecorder
             foreach (var matchId in expired)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (DeferStorageForGameplay()) break;
                 using var purgeTransaction = connection.BeginTransaction(deferred: false);
                 var stillEligible = connection.CreateCommand();
                 stillEligible.Transaction = purgeTransaction;
@@ -400,7 +401,7 @@ public sealed partial class MatchRecorder
 
             // Anchor the next weekly sweep to the shared clock rather than this tick's
             // milliseconds, which could otherwise make next week's 04:00 tick miss its due time.
-            var nextRun = NextStorageCleanupUtc(now);
+            var nextRun = DeferStorageForGameplay() ? now.AddMinutes(1) : NextStorageCleanupUtc(now);
             using (var finish = connection.BeginTransaction(deferred: false))
             {
                 var updateSchedule = connection.CreateCommand();
