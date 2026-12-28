@@ -1172,6 +1172,90 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void RankedGrowthReusesTextExtentAndRepairsUnrelatedBytesWithoutLosingRollback()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var first = f.CreateAccount("growfirst");
+        var second = f.CreateAccount("growsecond");
+        store.SelectRankedFaction(first.Id, "order");
+        store.SelectRankedFaction(second.Id, "chaos");
+        SeedHistory(store);
+        using var witness = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = store.TransactionalStoragePath, Mode = SqliteOpenMode.ReadWrite, Pooling = false,
+        }.ToString());
+        witness.Open();
+        long Checkpoint()
+        {
+            using var command = witness.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(PASSIVE);";
+            using var reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(0, reader.GetInt64(0));
+            return reader.GetInt64(1);
+        }
+        long Scalar(string query)
+        {
+            using var command = witness.CreateCommand();
+            command.CommandText = query;
+            return (long)command.ExecuteScalar()!;
+        }
+
+        const string lengthSql = "SELECT octet_length(snapshot_json) FROM platform_state;";
+        var length = Scalar(lengthSql);
+        var revision = store.Version;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("ranked growth rollback");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.SettleRankedMatch("growth-failure", first.Id, second.Id, 0));
+        store.StorageFailureInjector = null;
+        Assert.Equal(revision, store.Version);
+        Assert.Empty(Rows(store, "RankedSettlements"));
+        VerifyCore(f.Path);
+
+        // A full history replacement must also repair bytes outside the new rows.
+        using (var blob = new SqliteBlob(witness, "platform_state", "snapshot_json", 1))
+        {
+            blob.Position = length / 2;
+            var prior = blob.ReadByte();
+            blob.Position--;
+            blob.WriteByte((byte)(prior ^ 1));
+        }
+        Checkpoint();
+        store.SettleRankedMatch("growth-real", first.Id, second.Id, 0);
+        var frames = Checkpoint();
+        var after = Scalar(lengthSql);
+        output.WriteLine($"RANKED_GROWTH before={length} after={after} walFrames={frames}");
+        Assert.Equal("history-changed", store.LastSuffixOutcome);
+        Assert.Equal(length, after);
+        Assert.InRange(frames, 1, length / Scalar("PRAGMA page_size;") / 2);
+        Assert.False(store.LastSavePatchedCore || store.LastSaveReusedHistory);
+        Assert.True(store.LastSaveCapturedHistory);
+        VerifyCore(f.Path);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(2, Rows(fresh, "RankedSettlements").Count);
+        var committed = fresh.Version;
+        fresh.SettleRankedMatch("growth-real", first.Id, second.Id, 0);
+        Assert.Equal(committed, fresh.Version);
+        fresh.ApplyAudioPreferences(first.Id, new(SfxVolume: 0.42));
+        Assert.True(fresh.LastSavePatchedCore && fresh.LastSaveReusedHistory, fresh.LastSuffixOutcome);
+        VerifyCore(f.Path);
+
+        // Beyond the old extent there must be a complete replacement and a fresh reserve.
+        var row = Rows(fresh, "AdminCommands")[0]!;
+        row.GetType().GetProperty("PayloadJson")!.SetValue(row, JsonSerializer.Serialize(new string('a', 98304)));
+        fresh.SettleRankedMatch("growth-overflow", first.Id, second.Id, 1);
+        Assert.True(Scalar(lengthSql) > after + 32768);
+        VerifyCore(f.Path);
+        var restored = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(4, Rows(restored, "RankedSettlements").Count);
+        Assert.Equal(fresh.Version, restored.Version);
+    }
+
+    [Fact]
     public void EqualLengthHistoryCorrectionRepairsOtherBytesWithoutRewritingTheWholeBody()
     {
         using var f = new RankedIdentityFixture();

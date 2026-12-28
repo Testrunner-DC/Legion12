@@ -507,7 +507,7 @@ public sealed partial class L12PlatformStore
                 }
                 StorageFailureInjector?.Invoke("before-snapshot-write");
                 phases.DomainSync = phases.ElapsedMs();
-                var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible,
+                var snapshot = PrepareSmallMutation(connection, transaction, expectedRevision, eligible, entry,
                     ref phases, out patched, out skipped, out historyCheck, out suffixCapacity, encodedAccounts);
                 if (privateDeckObjectWrite) StorageFailureInjector?.Invoke("before-private-deck-snapshot");
                 // Reuse the size already computed by the serializer. Never walk the snapshot again.
@@ -1982,6 +1982,10 @@ public sealed partial class L12PlatformStore
 
     private static CoreSnapshot MeasureCoreSnapshot(DataFile data, SqliteConnection connection,
         SqliteTransaction transaction, bool reserveSuffix)
+        => MeasureCoreSnapshotForWrite(data, connection, transaction, reserveSuffix, 0);
+
+    private static CoreSnapshot MeasureCoreSnapshotForWrite(DataFile data, SqliteConnection connection,
+        SqliteTransaction transaction, bool reserveSuffix, int rankedExtent)
     {
         using var encodingQuery = connection.CreateCommand();
         encodingQuery.Transaction = transaction;
@@ -2015,8 +2019,20 @@ public sealed partial class L12PlatformStore
 
         CoreSnapshot Finish(CoreSnapshotHashStream body, bool reserve)
         {
-            if (reserve) body.Write(SuffixReserve);
-            return new(new StreamedCoreSnapshot(data, checked((int)body.Length), reserve), body.Checksum());
+            // Small ranked appends may consume part of the existing trailing JSON
+            // whitespace. Leave headroom for the next hot write. On overflow or
+            // contraction use the usual full reserve, never extend the prior extent
+            // just to make it reusable. The CAS still checks the actual SQL length.
+            var padding = 0;
+            if (reserve)
+            {
+                var remaining = rankedExtent - body.Length;
+                padding = remaining >= 8 * 1024 && remaining <= SuffixReserve.Length
+                    ? (int)remaining : SuffixReserve.Length;
+                body.Write(SuffixReserve.AsSpan(0, padding));
+            }
+            return new(new StreamedCoreSnapshot(data, checked((int)body.Length), reserve)
+                { PaddingBytes = padding }, body.Checksum());
         }
     }
 

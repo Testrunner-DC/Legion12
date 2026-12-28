@@ -249,7 +249,7 @@ public sealed partial class L12PlatformStore
     {
         using var measured = new CoreSnapshotHashStream();
         JsonSerializer.Serialize(measured, snapshot.Data, SuffixOptions);
-        var length = measured.Length + SuffixReserve.Length;
+        var length = measured.Length + snapshot.PaddingBytes;
         if (length >= snapshot.ByteLength || length > MaximumSuffixBytes) return 0;
         return (int)length;
     }
@@ -263,7 +263,7 @@ public sealed partial class L12PlatformStore
         try
         {
             if (!WriteSuffix(snapshot.Data, expected, capacity, out var used)
-                || used + SuffixReserve.Length != capacity) return 0;
+                || used + snapshot.PaddingBytes != capacity) return 0;
             using var blob = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1, readOnly: true);
             if (blob.Length != snapshot.ByteLength) return 0;
             blob.Position = blob.Length - capacity;
@@ -289,18 +289,23 @@ public sealed partial class L12PlatformStore
         => AudioRollbackBases.TryGetValue(snapshot, out var original) ? original : PlatformRollbackBase(snapshot);
 
     private CoreSnapshot PrepareSmallMutation(SqliteConnection connection, SqliteTransaction transaction,
-        long expected, bool eligible, ref L12SavePhases phases, out bool patched, out bool skipped,
+        long expected, bool eligible, SaveEntry entry, ref L12SavePhases phases, out bool patched, out bool skipped,
         out HistoryCheck historyCheck, out int capacity, RollbackAccounts? accounts)
     {
         patched = skipped = false;
         historyCheck = default;
         capacity = 0;
+        var rankedExtent = 0;
         phases.Start();
         if (!eligible) phases.SuffixOutcome = "ineligible";
         else if (!RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var anchor))
             phases.SuffixOutcome = "no-anchor";
         else if (anchor.Proof is not { } proof) phases.SuffixOutcome = "no-proof";
-        else if (!MatchesCoreProof(_data, proof)) phases.SuffixOutcome = "history-changed";
+        else if (!MatchesCoreProof(_data, proof))
+        {
+            phases.SuffixOutcome = "history-changed";
+            if (entry == SaveEntry.Ranked && !SeparateSnapshotBody) rankedExtent = anchor.CoreBytes;
+        }
         else
         {
             var suffix = ArrayPool<byte>.Shared.Rent(proof.Capacity);
@@ -347,7 +352,7 @@ public sealed partial class L12PlatformStore
             }
             finally { if (suffix is not null) ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
-        var snapshot = MeasureCoreSnapshot(_data, connection, transaction, reserveSuffix: true);
+        var snapshot = MeasureCoreSnapshotForWrite(_data, connection, transaction, reserveSuffix: true, rankedExtent);
         phases.Prepare += phases.ElapsedMs();
         return snapshot;
     }

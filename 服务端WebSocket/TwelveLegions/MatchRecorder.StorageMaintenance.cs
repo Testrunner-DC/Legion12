@@ -47,14 +47,40 @@ public sealed partial class MatchRecorder
         // permanently starve audit expiry (or vice versa). Never parallelize SQLite writers.
         for (var step = 0; step < work.Count; step++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                for (int skip = step; skip < work.Count; skip++)
+                    L12Log.Info("matchrecorder-storagemaintenance",
+                        $"Slice {work[(first + skip) % work.Count].Name} not-started");
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             var item = work[(first + step) % work.Count];
             using var slice = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             slice.CancelAfter(TimeSpan.FromSeconds(3));
-            try { await item.Run(slice.Token); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception error) { L12Log.Error("matchrecorder-storagemaintenance", $"{item.Name} deferred to next daily window: {error.Message}"); }
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var result = "returned";
+            try
+            {
+                await item.Run(slice.Token);
+                if (slice.IsCancellationRequested) result = "returned-after-cancel";
+            }
+            catch (OperationCanceledException) when (slice.IsCancellationRequested)
+            {
+                result = cancellationToken.IsCancellationRequested ? "interrupted" : "slice-timeout";
+            }
+            catch (Exception error)
+            {
+                result = "failed";
+                L12Log.Error("matchrecorder-storagemaintenance", $"{item.Name} deferred to next daily window: {error.GetType().Name}");
+            }
+            finally
+            {
+                // A successful callback may have no due work. Don't claim that data was purged.
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                L12Log.Info("matchrecorder-storagemaintenance", $"Slice {item.Name} result={result} elapsedMs={elapsed.TotalMilliseconds:F1}");
+            }
         }
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     // 正常定时调用只有时钟比较；只在低峰窗口访问计划表。先持久化当天领取记录，
@@ -77,7 +103,12 @@ public sealed partial class MatchRecorder
         try
         {
             if (now.UtcDateTime.Ticks < Volatile.Read(ref _nextDailyStorageCheckUtcTicks)) return false;
+            // This is advisory, not a lock over the sweep. Busy foreground writers
+            // retain priority. Retry only on a subsequent tick inside the original
+            // window, without consuming today's durable claim or queuing a writer.
+            if (!InactivityWriteAvailable) return false;
             await using var connection = await OpenWriteConnectionAsync(cancellationToken);
+            if (!InactivityWriteAvailable) return false;
             var schema = connection.CreateCommand();
             schema.CommandText = """
                 CREATE TABLE IF NOT EXISTS storage_daily_maintenance (
@@ -104,7 +135,11 @@ public sealed partial class MatchRecorder
             var outcome = "window-completed";
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(StorageCleanupBudget);
-            try { await work(budget.Token); }
+            try
+            {
+                await work(budget.Token);
+                budget.Token.ThrowIfCancellationRequested();
+            }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && budget.IsCancellationRequested)
             {
                 outcome = "budget-exhausted";

@@ -14,6 +14,7 @@ public sealed partial class L12PlatformStore
     private sealed record StreamedCoreSnapshot(DataFile Data, int ByteLength, bool ReservedSuffix = false)
     {
         // Transient, scoped to one full write. Never published before verification.
+        internal int PaddingBytes { get; init; }
         internal int SuffixCapacity { get; set; }
         internal byte[]? CompressedHistory { get; set; }
     }
@@ -52,7 +53,7 @@ public sealed partial class L12PlatformStore
         using var writer = new CoreSnapshotHashStream(blob, gzip, streamed.ByteLength - capacity, compareExisting);
         JsonSerializer.Serialize(writer, streamed.Data,
             streamed.ReservedSuffix ? TailOptions : CoreWriteOptions(streamed.Data));
-        if (streamed.ReservedSuffix) writer.Write(SuffixReserve);
+        if (streamed.ReservedSuffix) writer.Write(SuffixReserve.AsSpan(0, streamed.PaddingBytes));
         if (writer.Length != streamed.ByteLength || !FixedEquals(writer.Checksum(), snapshot.Checksum))
             throw new InvalidDataException("平台流式快照内容在准备后发生变化");
         if (gzip is not null)
