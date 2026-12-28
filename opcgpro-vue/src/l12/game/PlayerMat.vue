@@ -9,6 +9,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { captureDialogOpener, focusDialog, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
 import CardTile from '../CardTile.vue'
 import type { Card, PlayerView } from '../types'
+import { trialByInstance } from './board/trialAbility'
 import { vTargetPress } from './targetPress'
 import { activeMoraleCount, orderedMorale, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { battlefieldSlotLabel, canShowCardFace } from './battlefieldTargetPresentation'
@@ -127,7 +128,7 @@ watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpe
 watch(() => props.player.specialZones?.trials, trials => {
   const opened = abilityCardOpen.value
   if (opened?.cardType !== 'trial') return
-  abilityCardOpen.value = trials?.find(card => card.instanceId === opened.instanceId) ?? null
+  abilityCardOpen.value = trialByInstance(trials, opened.instanceId)
 })
 function closeSeatWindows() {
   factionOpen.value = false

@@ -21,6 +21,7 @@ import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, 
 import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
+import { useMobileTrialAbility } from './board/trialAbility'
 import { adaptiveBoardToken, useInspectorFloat } from './board/useInspectorFloat'
 import { useDisasterActions } from './board/useDisasterActions'
 import { buildStatusTexts } from './board/statusTexts'
@@ -94,8 +95,6 @@ type GmPlacementRequest = {
   cardType: string
   triggerEffects: boolean
 }
-type AbilityEntry = { id: string; label: string; enabled?: boolean; disabledReason?: string; triggerOnly?: boolean }
-type MobileTrialAbilitySource = { playerIndex: number; instanceId: string }
 const props = withDefaults(defineProps<{
   game: GameState
   readOnly?: boolean
@@ -193,8 +192,6 @@ const mobileMoraleReason = ref('')
 // On phones the card face stays intentionally compact. The independent left
 // drawer is opened only through its persistent handle, keeping a card tap safe.
 const mobileInspectorOpen = ref(false)
-const mobileTrialAbilitySource = ref<MobileTrialAbilitySource | null>(null)
-const mobileTrialAbilityMinimized = ref(false)
 const selectedId = ref<string | null>(null)
 const focusCard = ref<Card | null>(null)
 const promptAutoFocusCard = ref<Card | null>(null)
@@ -646,63 +643,27 @@ const ordinaryEntryPlayer = computed(() => !props.readOnly && !props.replayPlayb
   && props.game.phase === 'Main' && !hasBlockingPrompt.value && !props.game.pendingDefense
   && !props.game.effectStack?.length && !l12State.gmEnabled && !l12State.spectating
   ? props.game.activePlayer : undefined)
-const mobileTrialAbilityCard = computed(() => {
-  const source = mobileTrialAbilitySource.value
-  if (!source) return null
-  const card = props.game.players.find(player => player.playerIndex === source.playerIndex)
-    ?.specialZones?.trials?.find(item => item.instanceId === source.instanceId)
-  return card?.hidden ? null : card ?? null
+const {
+  card: mobileTrialAbilityCard, entries: mobileTrialAbilityEntries, minimized: mobileTrialAbilityMinimized,
+  enabled: mobileTrialActionsEnabled,
+  open: openMobileTrialAbility, close: closeMobileTrialAbility, disabled: mobileTrialAbilityDisabled,
+  title: mobileTrialAbilityTitle, activate: activateMobileTrialAbility,
+} = useMobileTrialAbility(props, {
+  canInspect: seat => mobileLandscapeViewport.value && isControlledPlayer(seat) && !hasBlockingPrompt.value,
+  canActivate: () => isMyMain.value && !freeActionBusy.value,
+  blockedReason(seat) {
+    if (!isControlledPlayer(seat)) return '当前仅可查看'
+    if (!isMyMain.value) return '仅在我方主要阶段可以发动'
+    if (hasBlockingPrompt.value) return '请先完成当前提示'
+    if (l12State.pendingAction) return '上一操作正在处理中'
+    if (cardPresentationBusy.value) return '当前演示尚未结束'
+    return ''
+  },
+  activate: activateAbilityFor,
 })
-const mobileTrialAbilityEntries = computed<AbilityEntry[]>(() =>
-  (mobileTrialAbilityCard.value?.abilities ?? []).filter(entry => entry.id !== 'freeMove'))
-watch(mobileTrialAbilityCard, card => {
-  if (!card) closeMobileTrialAbility()
-})
-watch(() => props.readOnly, readOnly => {
-  if (readOnly) closeMobileTrialAbility()
-})
-const mobileTrialActionsEnabled = computed(() => {
-  const source = mobileTrialAbilitySource.value
-  return Boolean(mobileLandscapeViewport.value && source && !props.readOnly
-    && isControlledPlayer(source.playerIndex) && isMyMain.value
-    && !hasBlockingPrompt.value && !freeActionBusy.value)
-})
-function closeMobileTrialAbility() {
-  mobileTrialAbilitySource.value = null
-  mobileTrialAbilityMinimized.value = false
-}
 function selectMobileTrialFor(playerIndex: number, card: Card) {
   selectPublicCardFor(playerIndex, card)
-  const entries = (card.abilities ?? []).filter(entry => entry.id !== 'freeMove')
-  if (!mobileLandscapeViewport.value || props.readOnly || !isControlledPlayer(playerIndex)
-    || card.hidden || hasBlockingPrompt.value || !entries.length) {
-    closeMobileTrialAbility()
-    return
-  }
-  mobileTrialAbilitySource.value = { playerIndex, instanceId: card.instanceId }
-  mobileTrialAbilityMinimized.value = false
-}
-function mobileTrialAbilityDisabled(entry: AbilityEntry) {
-  return !mobileTrialActionsEnabled.value || entry.enabled === false || entry.triggerOnly === true
-}
-function mobileTrialAbilityTitle(entry: AbilityEntry) {
-  if (entry.disabledReason) return entry.disabledReason
-  if (entry.triggerOnly) return '仅在触发时点发动'
-  if (props.readOnly || !mobileTrialAbilitySource.value
-    || !isControlledPlayer(mobileTrialAbilitySource.value.playerIndex)) return '当前仅可查看'
-  if (!isMyMain.value) return '仅在我方主要阶段可以发动'
-  if (hasBlockingPrompt.value) return '请先完成当前提示'
-  if (l12State.pendingAction) return '上一操作正在处理中'
-  if (cardPresentationBusy.value) return '当前演示尚未结束'
-  return entry.label
-}
-function activateMobileTrialAbility(entry: AbilityEntry) {
-  const source = mobileTrialAbilitySource.value
-  const card = mobileTrialAbilityCard.value
-  const current = mobileTrialAbilityEntries.value.find(item => item.id === entry.id)
-  if (!source || !card || !current || mobileTrialAbilityDisabled(current)) return
-  activateAbilityFor(source.playerIndex, card, current.id)
-  closeMobileTrialAbility()
+  openMobileTrialAbility(playerIndex, card)
 }
 const activeMorale = computed(() =>
   me.value.spendableResourceCount ?? (me.value.morale.filter(card => !card.tapped).length

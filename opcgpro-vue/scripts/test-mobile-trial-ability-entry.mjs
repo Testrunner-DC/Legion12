@@ -113,6 +113,35 @@ try {
     return cards
   }
 
+  // Measure the complete board, including layout rules supplied by GameBoard.
+  for (const width of [1280,1600,1920]) {
+    const height = Math.round(width * 9 / 16)
+    await page.setViewportSize({width, height})
+    await page.goto(`http://127.0.0.1:${port}/__mobile_trial__?case=normal`)
+    const trials = page.locator('.my-half .trial-card')
+    await trials.nth(1).waitFor({timeout:8000})
+    await page.evaluate(() => document.fonts.ready)
+    const hits = await trials.evaluateAll(cards => cards.map(card => {
+      const b = card.getBoundingClientRect()
+      return [.15,.5,.85].flatMap(x => [.15,.5,.85].map(y => {
+        const hit = document.elementFromPoint(b.left+b.width*x,b.top+b.height*y)
+        return card.contains(hit) ? true : hit?.className ?? false
+      }))
+    }))
+    assert.deepEqual(hits, [Array(9).fill(true),Array(9).fill(true)], 'desktop trial hit targets ' + width)
+    await trials.nth(1).click()
+    const action = page.locator('.trial-ability-dialog [data-tutorial-ability="completeTrial"]')
+    await action.waitFor({timeout:5000})
+    assert.equal(await action.isDisabled(),true)
+    await page.locator('#advance-eight').evaluate(button => button.click())
+    await action.click({timeout:4000})
+    const output = JSON.parse(await page.locator('#command-observation').textContent())
+    assert.deepEqual(output.commands, [{ type: 'gameAction', command: {
+      type: 'activateAbility', cardInstanceId: 'second', ability: 'completeTrial',
+    } }])
+    cases.push({name: 'desktop-double-trial-' + width, passed: true})
+  }
+  await page.setViewportSize({width:844, height:390})
   const normalCards = await openCase('normal')
   await normalCards.nth(1).click()
   const dialog = page.getByRole('dialog', { name: '试炼能力', exact: true })
@@ -142,6 +171,23 @@ try {
   } }], progress: 8 })
   cases.push({ name: 'second-progress-refresh-and-exact-command', passed: true, output: normalOutput })
   await page.screenshot({ path: path.join(out, 'mobile-second-trial-complete.png') })
+
+  const resizeCards = await openCase('normal')
+  await resizeCards.nth(1).click()
+  await dialog.getByRole('button', { name: '最小化试炼能力', exact: true }).click()
+  await restore.waitFor()
+  await page.setViewportSize({width:1440, height:900})
+  await page.locator('.my-half .trial-card').nth(1).waitFor({timeout:5000})
+  await page.setViewportSize({width:844, height:390})
+  await resizeCards.nth(1).waitFor({timeout:5000})
+  assert.equal(await page.locator('.mobile-trial-ability-overlay').count(), 0)
+  await resizeCards.first().click()
+  await dialog.getByRole('button', { name: '十字军远征', exact: true }).click()
+  const firstOutput = JSON.parse(await page.locator('#command-observation').textContent())
+  assert.deepEqual(firstOutput.commands, [{ type: 'gameAction', command: {
+    type: 'activateAbility', cardInstanceId: 'first', ability: 'crusadeAdvance',
+  } }])
+  cases.push({ name: 'resize-clears-minimized-second-and-activates-first', passed: true })
 
   const completedCards = await openCase('completed')
   await completedCards.nth(1).click()
