@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
+import { decisionKey } from '../src/l12/game/board/inlineDecision.ts'
 import { computed, ref, reactive, watch, nextTick, effectScope } from 'vue'
 
 // Execute the actual component's reactive selection/reset/presentation code, not a duplicate implementation.
@@ -28,9 +29,9 @@ const activeSelected = computed(() => {
   const valid = new Set(prompt.value?.validChoices ?? [])
   return selected.value.filter((choice, index) => valid.has(choice) && selected.value.indexOf(choice) === index)
 })
-scope.run(() => new Function('computed', 'watch', 'onBeforeUnmount', 'prompt', 'props', 'me', 'selected', 'activeSelected', 'minimized', 'visible', 'emit', 'battlefieldTargetIds',
+scope.run(() => new Function('decisionKey', 'computed', 'watch', 'onBeforeUnmount', 'prompt', 'props', 'me', 'selected', 'activeSelected', 'minimized', 'visible', 'emit', 'battlefieldTargetIds',
   'hoveredChoice', 'placementTop', 'placementBottom', 'placementSelected', 'draggedChoice', 'placementOrder', code)(
-  computed, watch, fn => unmount.push(fn), prompt, props, ref({ mulliganDone: true }), selected, activeSelected, minimized, computed(() => !!prompt.value),
+  decisionKey, computed, watch, fn => unmount.push(fn), prompt, props, ref({ mulliganDone: true }), selected, activeSelected, minimized, computed(() => !!prompt.value),
   (event, value) => events.push([event, value]), battlefieldTargetIds, ...Array.from({ length: 6 }, () => ref(null))))
 const highlights = () => events.filter(([event]) => event === 'responseTargetsChange').at(-1)?.[1]
 const next = async () => { await nextTick(); await nextTick() }

@@ -6,7 +6,7 @@ import ts from 'typescript'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
 import * as Vue from 'vue'
-import { promptBindingFields } from '../src/l12/game/board/inlineDecision.ts'
+import { decisionKey, promptBindingFields } from '../src/l12/game/board/inlineDecision.ts'
 
 // Source-derived reactive integration probe. Native template fragments execute
 // with Vue's in-memory renderer; this is NOT browser geometry/hit-test evidence.
@@ -282,7 +282,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     get suppressedPromptIds() { return board.activeBoardPromptIds.value }, suppressedPromptId: null, mobileLayout: mobile,
     get suppressDefenseWait() { return Boolean(board.combat.value) } })
   const sent = []
-  const overlay = { promptBindingFields, computed, ref, watch, sideOf, opposingSeat, props: overlayProps, l12State, document: { querySelector: () => null },
+  const overlay = { decisionKey, promptBindingFields, computed, ref, watch, sideOf, opposingSeat, props: overlayProps, l12State, document: { querySelector: () => null },
     nextTick: Vue.nextTick, emit(type, value) {
       if (type === 'autoFocusCard') board.promptAutoFocusCard.value = value
       if (type === 'focusCard') board.focusCard.value = value

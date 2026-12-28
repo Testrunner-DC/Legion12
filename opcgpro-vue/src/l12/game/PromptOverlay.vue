@@ -12,7 +12,7 @@ import LibraryOrder from './LibraryOrder.vue'
 import DisasterDraft from './DisasterDraft.vue'
 import OpeningFaceoff from './OpeningFaceoff.vue'
 import { openingKey, openingIntroDurationMs, openingProgress } from '../openingChannel'
-import { captureDialogOpener, handleDialogKeydown, restoreDialogOpener } from '../site/bugFeedbackEntry'
+import { captureDialogOpener, handleDialogKeydown, visibleFocusTarget } from '../site/bugFeedbackEntry'
 import { canInlineConfirm } from './effectDecisionInline'
 import { l12AnimationDuration } from '../audioPreferences'
 import { gameAction, l12State, sandboxAction } from '../net'
@@ -125,9 +125,16 @@ const visible = computed(() => Boolean(prompt.value || waitingPrompt.value || wa
   || props.game.phase === 'Initiative' || isMulliganPhase.value || isDisasterPreparation.value))
 // The overlay stays mounted between prompts, so focus is handed back when it hides.
 let promptOpener: HTMLElement | null = null
-watch(() => visible.value, (open, wasOpen) => {
-  if (open && !wasOpen) { promptOpener = captureDialogOpener(); return }
-  if (!open && wasOpen) { void restoreDialogOpener(promptOpener); promptOpener = null }
+watch(visible, async open => {
+  if (open) {
+    promptOpener = captureDialogOpener()
+    return
+  }
+  const opener = promptOpener
+  promptOpener = null
+  await nextTick()
+  if (opener && !visible.value && !promptCovered())
+    visibleFocusTarget(opener)?.focus({ preventScroll: true })
 })
 const selected = ref<string[]>([])
 function currentValidSelection(values = selected.value) {
@@ -222,7 +229,6 @@ function onPromptKeydown(event: KeyboardEvent) {
   handleDialogKeydown(event, panel, minimizePrompt)
 }
 const expandButton = ref<HTMLElement | null>(null)
-let focusBeforePrompt: HTMLElement | null = null
 async function minimizePrompt() {
   minimized.value = true
   await nextTick()
@@ -245,15 +251,6 @@ watch([() => prompt.value?.promptId, visible, minimized, isMulligan], async () =
   if (panel && !panel.contains(document.activeElement) && !promptCovered())
     panel.focus({ preventScroll: true })
 }, { immediate: true })
-watch(visible, async (open, wasOpen) => {
-  if (open && !wasOpen)
-    focusBeforePrompt = (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null)
-  else if (!open && wasOpen) {
-    await nextTick()
-    if (focusBeforePrompt?.isConnected && !promptCovered()) focusBeforePrompt.focus()
-    focusBeforePrompt = null
-  }
-})
 const placementTop = ref<string[]>([])
 const placementBottom = ref<string[]>([])
 const placementSelected = ref<string | null>(null)
@@ -474,12 +471,11 @@ onMounted(() => {
 
 watch(() => JSON.stringify([
   props.game.phase === 'DisasterPreparation'
-    ? [props.game.matchId, props.game.you, prompt.value?.kind, prompt.value?.playerIndex,
-      props.game.waitingPrompt?.kind, props.game.waitingPrompt?.playerIndex, props.readOnly] : null,
-  prompt.value?.promptId ?? '',
-  prompt.value?.activationId ?? '',
-  prompt.value?.step ?? -1,
-  prompt.value?.createdRevision ?? -1,
+    ? [props.game.waitingPrompt?.kind, props.game.waitingPrompt?.playerIndex] : null,
+  // Preserve a draft across equivalent snapshots, never across owners or sources.
+  props.game.matchId, props.game.you, props.readOnly,
+  decisionKey(prompt.value), prompt.value?.controller, prompt.value?.sourceInstanceId,
+  prompt.value?.sourceCardId, prompt.value?.data?.placementMode,
   prompt.value?.validChoices ?? [],
   props.game.phase,
   me.value.mulliganDone,
