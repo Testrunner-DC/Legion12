@@ -59,6 +59,7 @@ const deps = {
     new URL('../src/l12/game/nezhaTokens.json', import.meta.url), 'utf8')) },
   vue,
   './mobileBattleDock': { useMobileBattleDock: () => null },
+  './board/trialAbility': importTs('game/board/trialAbility.ts', { vue }),
   './board/moraleDecision': importTs('game/board/moraleDecision.ts', {
     './inlineDecision': importTs('game/board/inlineDecision.ts'),
   }),
