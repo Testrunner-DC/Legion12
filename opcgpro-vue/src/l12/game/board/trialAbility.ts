@@ -36,7 +36,10 @@ export function useMobileTrialAbility(board: TrialBoard, actions: TrialActions) 
     return current?.hidden ? null : current
   })
   // Keep the rendered ID stable even if a reactive ability is updated in place.
-  const entries = computed(() => trialEntries(card.value).map(entry => ({ ...entry })))
+  const entries = computed(() => {
+    const opened = source.value
+    return trialEntries(card.value).map(entry => ({ ...entry, opened }))
+  })
 
   function close() {
     source.value = null
@@ -68,7 +71,9 @@ export function useMobileTrialAbility(board: TrialBoard, actions: TrialActions) 
     return actions.blockedReason(source.value.playerIndex) || entry.label
   }
 
-  function activate(entry: Ability) {
+  function activate(entry: Ability & { opened: Source | null }) {
+    // A stale callback must not transfer to another card, seat or reopened dialog.
+    if (entry.opened !== source.value) return
     // An open dialog can outlive the snapshot that rendered its original button.
     const current = entries.value.find(item => item.id === entry.id)
     if (!source.value || !card.value || !current || disabled(current)) return

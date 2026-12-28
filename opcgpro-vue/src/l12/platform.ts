@@ -1,3 +1,4 @@
+import { publicArts, publicPresentation } from './publicArtProjection'
 import { createPlayerReads, createAccountReputationRead } from './platformPlayerReads'
 import { computed, reactive } from 'vue'
 import { disconnect, l12State, type BugClientConnectionDiagnostic } from './net'
@@ -2448,17 +2449,10 @@ export const telemetryApi = {
 /** 玩家自己的异画库存；卡图选择仍由服务端在开局时二次校验。 */
 export const alternateArtApi = {
   mine: () => platformRequest<AlternateArt[]>('/api/me/alternate-arts'),
-  gallery: () => cachedPublicRead('alternate-arts', async () => {
-    // An interrupted JSON body can yield the transport's empty object fallback.
-    // Reject before caching so the next metadata demand can retry.
-    const arts = await platformRequest<AlternateArt[]>('/api/alternate-arts')
-    if (!Array.isArray(arts) || arts.some(art => !art || typeof art !== 'object' || Array.isArray(art)
-      || (art.kind !== 'gallery-card' && typeof art.baseCardId !== 'string')
-      || (art.imageUrl != null && typeof art.imageUrl !== 'string')))
-      throw new Error('公开异画数据格式异常，请稍后重试')
-    return arts
-  }),
-  presentationCatalog: () => cachedPublicRead('gallery-presentation', () => platformRequest<GalleryPresentationCatalog>('/api/gallery/presentation')),
+  gallery: () => cachedPublicRead('alternate-arts', async () =>
+    publicArts(await platformRequest<AlternateArt[]>('/api/alternate-arts'))),
+  presentationCatalog: () => cachedPublicRead('gallery-presentation', async () =>
+    publicPresentation(await platformRequest<GalleryPresentationCatalog>('/api/gallery/presentation'))),
   notifications: () => platformRequest<AlternateArtGrantNotification[]>('/api/me/alternate-art-grant-notifications'),
   acknowledgeNotification: (id: string) => platformRequest<void>(`/api/me/alternate-art-grant-notifications/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }),
 }

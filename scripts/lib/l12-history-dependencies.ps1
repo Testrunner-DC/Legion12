@@ -51,6 +51,7 @@ function Assert-L12HistoryDependencies {
             'L12AuthenticatedSession', 'L12Catalog', 'L12PlatformStore', 'L12PublishedDeckView',
             'L12PublicDeckDetailsView', 'L12PublicDeckMatchStatisticsPageSnapshot',
             'L12PublicDeckMatchStatisticsView', 'L12PublicDeckReadQuery', 'L12PublicDeckStatisticsPage',
+            'L12PublicDeckVersionStatisticView', # Page.Groups contains anonymous version aggregates.
             'L12PublicDeckStatisticsReadCapture', 'L12PublicDeckStatisticsReadLease',
             'L12PublicDisasterStatistics', 'L12StatisticsExclusions'
         )

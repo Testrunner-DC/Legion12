@@ -48,9 +48,11 @@ export function references(name, text) {
     function visit(node) {
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
         const clause = node.importClause
-        const named = clause?.namedBindings ?? node.exportClause
         if (node.isTypeOnly || clause?.isTypeOnly) return
-        if (!clause?.name && named?.elements?.length && named.elements.every(item => item.isTypeOnly)) return
+        // Vite retains import { type T } as a side-effect import, but emits
+        // only export {} for a re-export whose specifiers are all type-only.
+        const exported = node.exportClause?.elements
+        if (exported?.length && exported.every(item => item.isTypeOnly)) return
         if (node.moduleSpecifier) refs.push(['static', node.moduleSpecifier.text])
       } else if (ts.isCallExpression(node)) {
         const dynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword
@@ -95,7 +97,10 @@ export function inventory(files, load) {
 }
 
 export function projectInventory() {
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', prefix, '*.csproj'], { cwd: root, encoding: 'utf8' })
-    .split('\0').filter(Boolean)
+  const listed = (...options) => execFileSync('git', ['ls-files', '-z', ...options, '--', prefix, '*.csproj'],
+    { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+  // An unstaged rename leaves the previous name in Git's index.
+  const removed = new Set(listed('--deleted'))
+  const files = listed('--cached', '--others', '--exclude-standard').filter(file => !removed.has(file))
   return inventory(files, read)
 }

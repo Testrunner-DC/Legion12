@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { inventory, projectInventory } from './module-graph.mjs'
+import { transformWithOxc } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { inventory, projectInventory, references } from './module-graph.mjs'
 
 const sample = {
   'opcgpro-vue/src/a.ts': "export { b } from '@/b.vue'",
@@ -17,6 +19,28 @@ assert.deepEqual(initial.unresolved, [['opcgpro-vue/src/c.ts', './missing']])
 assert.deepEqual(initial.computed, ['opcgpro-vue/src/c.ts'])
 sample['opcgpro-vue/src/b.vue'] = '<script setup>import "./a"</script>'
 assert.equal(scan().eager.length, 4)
+
+// Named type imports retain module evaluation in this project's verbatim mode.
+const sourcePath = fileURLToPath(new URL('../src/l12/probe.ts', import.meta.url))
+for (const keyword of ['import', 'export']) {
+  for (const form of ['type { T }', '{ type T }', '{ type U, type V }', '{ type U, V }', '{}', '{ T }']) {
+    const input = keyword + ' ' + form + " from './b'"
+    const { code } = await transformWithOxc(input, sourcePath, {})
+    assert.deepEqual(references('probe.ts', input), references('probe.ts', code), input)
+  }
+}
+const sideEffects = {
+  'opcgpro-vue/src/a.ts': "import { type B } from './b'",
+  'opcgpro-vue/src/b.ts': "import './a'; export type B = string",
+}
+const checkCycle = () => inventory(Object.keys(sideEffects), name => sideEffects[name]).eager
+assert.equal(checkCycle().length, 2)
+sideEffects['opcgpro-vue/src/a.ts'] = "import type { B } from './b'"
+assert.equal(checkCycle().length, 0)
+sideEffects['opcgpro-vue/src/a.ts'] = "export { type B } from './b'"
+assert.equal(checkCycle().length, 0)
+sideEffects['opcgpro-vue/src/a.ts'] = "export type { B } from './b'"
+assert.equal(checkCycle().length, 0)
 
 const graph = projectInventory()
 assert.ok(graph.nodes.some(node => node.endsWith('/GameBoard.vue')))

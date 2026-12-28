@@ -4,7 +4,7 @@ import { compileMemorySfc, createMemoryHost, importTs } from './memory-sfc.mjs'
 import * as vue from 'vue'
 
 const fixture = compileMemorySfc(new URL('../src/l12/game/PlayerMat.vue', import.meta.url), 'counter-placement-runtime')
-const { renderer, element } = createMemoryHost({ allowStatic: true })
+const { renderer, element, body } = createMemoryHost({ allowStatic: true })
 const leaf = vue.defineComponent({ render() { return vue.h('span') } })
 const portal = vue.defineComponent({ props: { lane: String }, inheritAttrs: false, setup(_props, { slots }) { return () => slots.default?.() } })
 const deps = {
@@ -110,6 +110,53 @@ for (const actor of [0, 1]) for (const side of ['my', 'opponent']) for (const mo
   props.placementMode = false; await vue.nextTick()
   equal(walk(root).filter(node => classes(node).includes('available')).length, 0, 'leaving placement clears all highlights')
   app.unmount()
+  scenarios++
+}
+// Open a real trial dialog in the teleported DOM, then change the projection.
+for (const mode of ['replace','splice','disabled','hidden','prompt','permission','switch','reopen','reorder']) {
+  const trial = id => ({ cardType:'trial', cardId:'trial-' + id, instanceId:id, name:id, hidden:false,
+    abilities:[{ id:'completeTrial', enabled:true, label:'完成试炼' }] })
+  const trials = [trial('A'), trial('B')]
+  const player = { playerIndex:0, name:'玩家', faction:'taiyangcheng', hand:[], handCount:0,
+    field:[[null,null,null],[null,null,null]], morale:[], temporaryMorale:0,
+    master:{ masterId:'S01-02M1', masterName:'主宰', hp:8, maxHp:8, abilities:[] },
+    graveyard:[], graveyardCount:0, libraryCount:40, libraryTop:null, relic:null, extraRelics:[],
+    specialZones:{ trials, canopicTrack:[], canopicProgress:[] }, factionEffect:null }
+  const sent = []
+  const props = vue.reactive({ player, side:'my', controllable:true, viewerPlayerIndex:0, actionsEnabled:true,
+    onAbility: (card,id) => sent.push([card.instanceId,id]) })
+  const root = element('root')
+  const app = renderer.createApp({ render: () => vue.h(PlayerMat,props) })
+  app.config.errorHandler = e => errors.push(e.stack ?? e.message)
+  app.config.warnHandler = message => warnings.push(message)
+  const open = id => walk(root).find(n => classes(n).includes('trial-card') && n.props.title === id)
+    .props.onClick({ stopPropagation() {} })
+  const action = () => walk(body).find(n => n.props['data-tutorial-ability'] === 'completeTrial')
+  app.mount(root)
+  try {
+    open('A')
+    await vue.nextTick()
+    const old = action().props.onClick
+    const zone = props.player.specialZones
+    if (mode === 'replace') zone.trials = zone.trials.slice(1)
+    if (mode === 'splice') zone.trials.splice(0,1)
+    if (mode === 'disabled') zone.trials[0].abilities[0].enabled = false
+    if (mode === 'hidden') zone.trials[0].hidden = true
+    if (mode === 'prompt') props.interactionPromptActive = true
+    if (mode === 'permission') props.controllable = false
+    if (mode === 'switch' || mode === 'reopen') open('B')
+    if (mode === 'reopen') { await vue.nextTick(); open('A') }
+    if (mode === 'reorder') zone.trials = [trial('B'),trial('A')]
+    await vue.nextTick()
+    if (mode !== 'reorder') {
+      old({})
+      equal(sent,[], mode + ' drops the stale action')
+    }
+    if (mode === 'switch' || mode === 'reopen' || mode === 'reorder') {
+      action().props.onClick({})
+      equal(sent,[[mode === 'switch' ? 'B' : 'A','completeTrial']],mode + ' activates live source once')
+    } else equal(!action() || action().props.disabled, true,mode + ' leaves no enabled action')
+  } finally { app.unmount() }
   scenarios++
 }
 assert.deepEqual(errors, [], 'actual SFC runtime must have zero component errors')

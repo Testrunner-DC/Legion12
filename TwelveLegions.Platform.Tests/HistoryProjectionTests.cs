@@ -96,8 +96,11 @@ public sealed class HistoryProjectionTests
     public void AggregationPreservesFirstNameRankingOrderAndPersonalDeckBoundary()
     {
         var summary = new L12StatisticsSummary();
+        Assert.True(summary.NeedsTimestamp);
         summary.Add(new(0, null, null, false), "invalid", "", "ignored");
+        Assert.True(summary.NeedsTimestamp);
         summary.Add(new(1, 1, 1, false), Now.ToString("O"), "a", "");
+        Assert.False(summary.NeedsTimestamp);
         summary.Add(new(0, 1, 1, false), Now.AddDays(-1).ToString("O"), "A", "old");
         summary.Add(new(0, 0, 0, true), Now.AddDays(-2).ToString("O"), "b", "B");
         var window = L12StatisticsWindow.ForPlayer("30d", null, Now);

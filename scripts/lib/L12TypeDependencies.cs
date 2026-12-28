@@ -43,10 +43,15 @@ public static class TypeDependencies
                 if (!result.TryGetValue(name, out var targets))
                     result.Add(name, targets = new SortedSet<string>(StringComparer.Ordinal));
 
+                var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
                 void Add(ITypeSymbol type)
                 {
+                    if (type == null || !seen.Add(type)) return;
                     if (type is IArrayTypeSymbol array) { Add(array.ElementType); return; }
                     if (type is not INamedTypeSymbol named || named.IsAnonymousType) return;
+                    // An inferred Task<IReadOnlyList<Row>> has no Row syntax at the
+                    // call site. Inspect its arguments even when the wrapper is external.
+                    foreach (var argument in named.TypeArguments) Add(argument);
                     var target = named.OriginalDefinition;
                     if (!SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, compilation.Assembly)) return;
                     string id = target.ToDisplayString(Format);
@@ -82,10 +87,12 @@ public static class TypeDependencies
         var references = assemblies.Select(path => MetadataReference.CreateFromFile(path)).ToArray();
         SyntaxTree Parse(string source) => CSharpSyntaxTree.ParseText(source, Options);
         var probe = Analyze(new[] {
+            Parse("namespace A { class Row {} static class Provider { public static System.Collections.Generic.IReadOnlyList<Row[]> Rows() => null; } class Inferred { public int Count() { var rows = Provider.Rows(); return rows.Count; } } }"),
             Parse("using Alias = B.T; namespace A { class T {} class NestedOnly {} partial class Owner { Alias[] Items; class Nested { NestedOnly Local; } } }"),
             Parse("namespace B { public class T {} } namespace A { partial class Owner { System.Collections.Generic.List<T> More; public void Run() { Helper.Go(); } } static class Helper { public static void Go() {} } }")
         }, references, OutputKind.DynamicallyLinkedLibrary);
-        if (!probe["global::A.Owner"].SetEquals(new[] {"global::A.Helper","global::A.T","global::B.T"}) ||
+        if (!probe["global::A.Inferred"].SetEquals(new[] {"global::A.Provider","global::A.Row"}) ||
+            !probe["global::A.Owner"].SetEquals(new[] {"global::A.Helper","global::A.T","global::B.T"}) ||
             !probe["global::A.Owner.Nested"].SetEquals(new[] {"global::A.NestedOnly"}) || probe["global::B.T"].Count != 0)
             throw new InvalidOperationException("Type dependency self-check failed");
 

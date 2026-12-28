@@ -45,7 +45,8 @@ public sealed partial class MatchRecorder
             await using var reader = await query.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
-                summary.Add(ReadStatOutcome(reader), reader.GetString(3), reader.GetString(5), reader.GetString(6));
+                summary.Add(ReadStatOutcome(reader), summary.NeedsTimestamp ? reader.GetString(3) : null,
+                    reader.GetString(5), reader.GetString(6));
             }
         }
         var recent = new List<L12FriendHistoryMatch>(10);

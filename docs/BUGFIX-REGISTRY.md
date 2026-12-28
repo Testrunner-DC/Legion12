@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-28 E01–E40 独立复验　旧回调、公开投影与依赖检查
+
+- 基线 a40567b8。E03 同席两张试炼使用相同能力时，旧回调曾继承新来源。桌面端原地移除卡片后旧操作仍可提交，弹窗关闭还可能解引用空值。已扫描通用试炼入口、两端的点击和提交路径。PlayerMat 按当前实例重查操作，trialAbility 和桌面端各自校验本次打开的身份。test-trial-ability-snapshot 与 test-counter-tactic-replacement-sfc 先失败再通过，覆盖 A→B→A、换席、重排、原地删除、只读、遮蔽和失效。触发依据为内存组件和保留的旧回调，未确认实战误发。沿用服务端裁决及已有显示布局。
+- E06 同一编辑器重复监听内容、账号和路由，一次变化曾清理两次，实际仅释放一个对象地址。L12DeckEditor 只保留一次同步清理，test-deck-image-preview 检查注册次数。E19 异画数组中缺标识、产品和稀有度结构错误可重复命中缓存并令图鉴投影失败。已核对公开图鉴、对战及文章共用路径，platform 和 publicArtProjection 在缓存前检查消费字段，兼容空数组和可选元数据。check-l12-connection-recovery 覆盖坏记录、再读、复用和常规卡元数据。未改私人库存、会话凭据或请求路径。
+- E09、E24、E39 工具原先遗漏命名类型导入的副作用及隐式泛型参数，未暂存改名时还会读索引中的旧名。module-graph、report-l12-type-dependencies 过滤 Git 已删除项，check-module-graph 对照 Vite 编译器和双文件反例，L12TypeDependencies 加入源码级嵌套泛型自检。l12-history-dependencies 只新增公开页 Groups 已声明的聚合类型。临时仓库实测前后端均只读新文件。两处 MatchRecorder 读取恢复首个有效结束时间后不再取列，HistoryProjectionTests 验证状态转换。
+
 ## 2026-12-28 E19　异画响应异常触发对战详情更新报错
 
 - 本地合成多卡抵挡提交后，从 667×375 切至 1280×720 并立即导航，12 次中 2 次捕获 publicAlternateArts.value.find is not a function。受影响路径为 GameBoard.visibleAlternateArt。通用请求在 JSON 解析失败时回退到空对象，gallery 原先将非数组也当作成功结果缓存。截断正文与错误结构均可复现缓存问题，原偶发请求的具体正文未留存，未推断为线上故障。

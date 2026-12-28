@@ -126,8 +126,6 @@ const editorSaveState = computed(() => {
   return activeDeckName.value ? '已保存' : '新牌库'
 })
 // A success message describes the last revision. Keep errors and recovery instructions intact.
-watch([editorContentRevision, () => route.fullPath, () => platformState.account?.id, () => platformState.token],
-  closeDeckImage, { flush: 'sync' })
 watch(editorContentRevision, () => {
   if (/^(已保存〈|已另存为〈|已暂存到本机|已恢复本地草稿|已新建空白牌库)/.test(notice.value)) notice.value = ''
 }, { flush: 'sync' })

@@ -81,7 +81,11 @@ internal sealed class L12StatisticsSummary
     private readonly Dictionary<string, (string Name, L12StatTotals Totals)> _masters = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset? _updatedAt;
 
-    internal string? Add(L12StatOutcome result, string endedUtc, string masterId, string masterName)
+    // The readers are ordered newest first. Stop materializing this column
+    // only after the first parseable timestamp has been seen.
+    internal bool NeedsTimestamp => !_updatedAt.HasValue;
+
+    internal string? Add(L12StatOutcome result, string? endedUtc, string masterId, string masterName)
     {
         if (!_updatedAt.HasValue && DateTimeOffset.TryParse(endedUtc, out var parsed)) _updatedAt = parsed;
         _totals.Add(result);

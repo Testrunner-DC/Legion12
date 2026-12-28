@@ -20,6 +20,7 @@ const modules = new Map([
   ['site/deckImagePreview', []],
   ['platformReadQuery', []],
   ['platformPlayerReads', []],
+  ['publicArtProjection', []],
   ['gameReentry', []],
   ['platformSiteContentReads', ['./platformReadQuery.ts']],
   ['platformPublicTournamentReads', ['./platformReadQuery.ts']],

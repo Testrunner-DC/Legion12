@@ -52,4 +52,30 @@ for (const [name, mutate] of Object.entries(cases)) {
     scope.stop()
   }
 }
-console.log('Trial ability snapshot transitions passed: ' + Object.keys(cases).length)
+
+// A queued callback must never inherit the source of a newly opened dialog.
+for (const change of ['card','seat','reopen']) {
+  const seats = [0,1].map(playerIndex => ({ playerIndex, specialZones: {
+    trials: [trial(), { ...trial(), instanceId: 'third' }],
+  } }))
+  const state = reactive({ game: { players: seats } })
+  const calls = []
+  const scope = effectScope()
+  try {
+    const api = scope.run(() => useMobileTrialAbility(state, {
+      canInspect: () => true, canActivate: () => true, activate: (...args) => calls.push(args),
+    }))
+    api.open(0, seats[0].specialZones.trials[0])
+    const old = api.entries.value[0]
+    const seat = change === 'seat' ? 1 : 0
+    const card = seats[seat].specialZones.trials[change === 'card' ? 1 : 0]
+    api.open(seat, card)
+    api.activate(old)
+    assert.deepEqual(calls, [], change)
+    api.activate(api.entries.value[0])
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0][0], seat)
+    assert.equal(calls[0][1].instanceId, card.instanceId)
+  } finally { scope.stop() }
+}
+console.log('Trial ability snapshot transitions passed: ' + (Object.keys(cases).length + 3))

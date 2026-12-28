@@ -99,6 +99,7 @@ const isSelected = (instanceId?: string) => Boolean(instanceId
 const factionOpen = ref(false)
 const factionMinimized = ref(false)
 const abilityCardOpen = ref<Card | null>(null)
+const trialOpening = ref(0)
 const abilityCardMinimized = ref(false)
 // Both popups share the project keyboard contract: Escape closes, focus moves in.
 // Declared after the state they read: the watch source is evaluated eagerly.
@@ -125,10 +126,16 @@ watch([factionOpen, () => Boolean(abilityCardOpen.value)], async ([open, cardOpe
   void restoreDialogOpener(popupOpener)
   popupOpener = null
 })
-watch(() => props.player.specialZones?.trials, trials => {
+// Track the selected instance itself. The array can be edited in place.
+const liveTrial = computed(() => {
   const opened = abilityCardOpen.value
-  if (opened?.cardType !== 'trial') return
-  abilityCardOpen.value = trialByInstance(trials, opened.instanceId)
+  if (opened?.cardType !== 'trial' || !props.controllable) return null
+  const current = trialByInstance(props.player.specialZones?.trials, opened.instanceId)
+  return current?.cardType === 'trial' && current.cardId === opened.cardId
+    && !current.hidden && canShowCardFace(current) ? current : null
+})
+watch([abilityCardOpen, liveTrial], ([opened, current]) => {
+  if (opened?.cardType === 'trial' && opened !== current) abilityCardOpen.value = current
 })
 function closeSeatWindows() {
   factionOpen.value = false
@@ -270,7 +277,29 @@ function openNezha(face: NezhaFace) {
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
 }
-function confirmZoneAbility(card: Card, id: string) {
+// Capture each rendered action's source. Re-resolve its enabled state at click time.
+const zoneActions = computed(() => {
+  const opened = abilityCardOpen.value
+  const seat = props.player.playerIndex
+  const opening = trialOpening.value
+  return opened ? activeAbilities(opened).map(entry => {
+    const id = entry.id
+    return { entry, run: () => {
+      if (opening === trialOpening.value) confirmZoneAbility(opened, seat, id)
+    } }
+  }) : []
+})
+function confirmZoneAbility(card: Card, seat: number, id: string) {
+  if (props.player.playerIndex !== seat || abilityCardOpen.value?.instanceId !== card.instanceId
+    || !props.actionsEnabled || props.interactionPromptActive) return
+  if (card.cardType === 'trial') {
+    const current = liveTrial.value
+    const entry = current && activeAbilities(current).find(item => item.id === id)
+    if (!current || !entry || entry.enabled === false || entry.triggerOnly) return
+    emit('ability', current, id)
+    abilityCardOpen.value = null
+    return
+  }
   const face = nezhaTokens.find(t => t.id === card.cardId)
   if (face) {
     const fresh = nezhaCard(face)
@@ -462,6 +491,8 @@ function selectZoneCard(card: Card) {
   emit('selectCard', card)
   if (props.interactionPromptActive || !canUseAbilities(card) || !abilities(card).length) return
   if (card.cardType !== 'trial') { beginCardAbility(card, 'relic'); return }
+  // Even A → B → A is a new opening. A projection refresh alone is not.
+  trialOpening.value++
   abilityZone.value = null
   abilityCardOpen.value = card
   abilityCardMinimized.value = false
@@ -895,11 +926,11 @@ onBeforeUnmount(() => {
             && nezha?.attackWarning && abilityCardOpen.abilities?.some(a => a.id === 'nezhaSpear' && a.enabled)"
             class="faction-attack-warning" role="status">{{ nezha.attackWarning }}</div>
           <div class="faction-effect-actions" data-ui-contract="equal-option-group">
-            <button v-for="entry in activeAbilities(abilityCardOpen)" :key="entry.id" class="l12-effect-body l12-effect-body--compact"
+            <button v-for="{ entry, run } in zoneActions" :key="entry.id" class="l12-effect-body l12-effect-body--compact"
               :data-tutorial-ability="entry.id" :data-tutorial-card-instance="abilityCardOpen.instanceId"
               :disabled="!actionsEnabled || entry.enabled === false || entry.triggerOnly"
               :title="entry.disabledReason || (entry.triggerOnly ? '仅在触发时点发动' : '')"
-              @click="confirmZoneAbility(abilityCardOpen!, entry.id)">{{ entry.label }}</button>
+              @click="run()">{{ entry.label }}</button>
           </div>
           <span v-if="abilityCardOpen.cardType === 'token' && abilityCardOpen.abilities?.[0]?.disabledReason" class="faction-action-hint">{{ abilityCardOpen.abilities[0].disabledReason }}</span>
           <span v-else-if="!actionsEnabled && activeAbilities(abilityCardOpen).length" class="faction-action-hint">仅在可发动时点可以发动</span>

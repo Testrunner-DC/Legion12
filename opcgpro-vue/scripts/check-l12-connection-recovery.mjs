@@ -195,6 +195,7 @@ async function loadPlatformModule(base = '/') {
     .replace("from './platformSiteContentReads'", `from '${new URL('../src/l12/platformSiteContentReads.ts', import.meta.url).href}'`)
     .replace("from './platformPublicTournamentReads'", `from '${new URL('../src/l12/platformPublicTournamentReads.ts', import.meta.url).href}'`)
     .replace("from './platformPlayerReads'", `from '${new URL('../src/l12/platformPlayerReads.ts', import.meta.url).href}'`)
+    .replace("from './publicArtProjection'", `from '${new URL('../src/l12/publicArtProjection.ts', import.meta.url).href}'`)
     .replace("import { computed, reactive } from 'vue'", `
       const reactive = value => value
       const computed = getter => ({ get value() { return getter() } })
@@ -1119,13 +1120,35 @@ const tests = [
   ['public art rejects malformed reads before caching and accepts the next valid response', async () => {
     installBrowserEnvironment({})
     const platform = await loadPlatformModule()
-    const valid = [{ baseCardId: 'base', imageUrl: '/image', active: true }]
-    const calls = installFetchPlan([() => new Response('{', { status: 200 }), () => response(200, { items: [] }),
-      () => response(200, [null]), () => response(200, [{ active: true, baseCardId: 4 }]), () => response(200, valid)])
-    for (let i = 0; i < 4; i++) await assert.rejects(platform.alternateArtApi.gallery(), /公开异画/)
+    const art = { id:'art', baseCardId:'base', imageUrl:'/image', displayName:'图', active:true }
+    const standalone = { id:'card', kind:'gallery-card', displayName:'独立图' }
+    const valid = [art, standalone, { ...art, id:'official', builtIn:true, products:null, rarities:[] }]
+    const invalid = [
+      { items:[] }, [null], [{ active:true, baseCardId:4 }], [{ kind:'gallery-card' }],
+      [{ ...art, id:'' }], [{ ...art, displayName:2 }], [{ ...art, imageUrl:4 }],
+      [art,{ ...standalone, products:{} }], [{ ...art, rarities:[null] }],
+      [{ ...art, products:[{name:2}] }], [{ ...art, cardInformation:{traits:[false]} }],
+    ]
+    const calls = installFetchPlan([() => new Response('{', { status:200 }),
+      ...invalid.map(body => () => response(200,body)), () => response(200,valid)])
+    for (let i = 0; i <= invalid.length; i++) await assert.rejects(platform.alternateArtApi.gallery(), /公开异画/)
     assert.deepEqual(await platform.alternateArtApi.gallery(), valid)
     assert.deepEqual(await platform.alternateArtApi.gallery(), valid)
-    assert.equal(calls.length, 5)
+    assert.equal(calls.length,invalid.length + 2)
+  }],
+  ['public presentation rejects malformed overlays and recovers', async () => {
+    installBrowserEnvironment({})
+    const platform = await loadPlatformModule()
+    const valid = { regularCards:[{ baseCardId:'base', products:null }], filterProducts:[{ name:'产品' }] }
+    const calls = installFetchPlan([
+      () => response(200, { ...valid, regularCards:[{ baseCardId:'base', products:{} }] }),
+      () => response(200, { ...valid, filterProducts:[null] }),
+      () => response(200, valid),
+    ])
+    for (let i = 0; i < 2; i++) await assert.rejects(platform.alternateArtApi.presentationCatalog(), /公开图鉴/)
+    assert.deepEqual(await platform.alternateArtApi.presentationCatalog(),valid)
+    assert.deepEqual(await platform.alternateArtApi.presentationCatalog(),valid)
+    assert.equal(calls.length,3)
   }],
   ['verified route changes preserve authentication and never force a healthy socket to reconnect', async () => {
     installBrowserEnvironment({ 'l12-auth-token': 'route-token' })

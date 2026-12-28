@@ -74,7 +74,8 @@ public sealed partial class MatchRecorder
         {
             var result = ReadStatOutcome(reader);
             var masterId = reader.GetString(5);
-            var masterName = summary.Add(result, reader.GetString(3), masterId, reader.GetString(6));
+            var masterName = summary.Add(result, summary.NeedsTimestamp ? reader.GetString(3) : null,
+                masterId, reader.GetString(6));
             // Personal names must never come from a legacy username match or a friend's record.
             if (masterName is null || reader.IsDBNull(7) || string.IsNullOrWhiteSpace(reader.GetString(7))) continue;
             var key = (reader.GetString(7).Trim(), masterId);

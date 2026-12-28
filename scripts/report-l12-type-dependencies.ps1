@@ -37,8 +37,14 @@ foreach ($package in $assets.targets['net10.0'].GetEnumerator()) {
         $assemblies += @($paths)[0]
     }
 }
-$files = git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard -- '服务端WebSocket/*.cs'
-if ($LASTEXITCODE -or -not $files) { throw 'No server sources' }
+# Read the worktree, not stale index entries left behind by unstaged moves.
+$removed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$deleted = git -C $root -c core.quotepath=false ls-files --deleted -- '服务端WebSocket/*.cs'
+if ($LASTEXITCODE) { throw 'Could not enumerate deleted server sources' }
+foreach ($file in $deleted) { [void]$removed.Add($file) }
+$files = @(git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard -- '服务端WebSocket/*.cs' |
+    Where-Object { !$removed.Contains($_) })
+if ($LASTEXITCODE -or !$files.Count) { throw 'No server sources' }
 $source = @($files | ForEach-Object { Join-Path $root $_ })
 $source += "$BuildRoot/obj/GrandUMIServer/release/GrandUMIServer.GlobalUsings.g.cs"
 . "$PSScriptRoot/lib/l12-history-dependencies.ps1"

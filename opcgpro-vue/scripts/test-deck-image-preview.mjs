@@ -69,3 +69,9 @@ pending[7].reject(new Error('current error'))
 await failure
 assert.equal(notice.value,'current error')
 console.log('Deck previews passed: reverse completion, replacement, close, identity change, official, errors and URL lifetime')
+
+const editor = readFileSync(new URL('../src/l12/L12DeckEditor.vue',import.meta.url),'utf8')
+const script = ts.createSourceFile('editor.ts',parse(editor).descriptor.scriptSetup.content,ts.ScriptTarget.Latest,true)
+const watchers = script.statements.filter(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
+  && node.expression.expression.getText(script) === 'watch' && node.expression.arguments[1]?.getText(script) === 'closeDeckImage')
+assert.equal(watchers.length,1,'one synchronous preview cleanup per editor change')
