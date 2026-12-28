@@ -1,5 +1,6 @@
 import './check-single-card-fields.mjs'
 import './test-shared-ui-dependencies.mjs'
+import './test-isolated-extensions.mjs'
 import './test-seat-prompt-transitions.mjs'
 import './test-visible-read-lifetime.mjs'
 import './test-public-tournament-reads.mjs'

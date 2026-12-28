@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import { references } from './module-graph.mjs'
 
 // Shared helpers receive decisions, network access and page state from their callers.
-// Inspect emitted imports so type-only contracts do not become runtime dependencies.
+// Inspect runtime import syntax so type-only contracts do not become runtime dependencies.
 const modules = new Map([
   ['game/board/matInteraction', []],
   ['game/board/promptSelection', []],
@@ -25,11 +25,11 @@ const modules = new Map([
 ])
 
 function runtimeImports(source) {
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
-  })
-  return ts.preProcessFile(outputText, true, true).importedFiles.map(file => file.fileName)
+  return references('module.ts', source).map(([, id]) => id)
 }
+assert.deepEqual(runtimeImports("import type { T } from './state'; export type { T }"), [])
+assert.deepEqual(runtimeImports("export * from './store'; import('../app'); require('./socket'); import(path)"),
+  ['./store', '../app', './socket', null])
 for (const [name, allowed] of modules) {
   const source = readFileSync(new URL('../src/l12/' + name + '.ts', import.meta.url), 'utf8')
   const unexpected = runtimeImports(source).filter(id => !allowed.includes(id))

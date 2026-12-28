@@ -31,7 +31,7 @@ export function cyclicEdges(edges) {
   return result.sort()
 }
 
-function references(name, text) {
+export function references(name, text) {
   const blocks = []
   if (name.endsWith('.vue')) {
     const { descriptor, errors } = parse(text, { filename: name, sourceMap: false })
