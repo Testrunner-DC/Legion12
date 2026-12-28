@@ -8,6 +8,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPresentation'
 import DeckCover from './DeckCover.vue'
 import { compareDeckCards } from './deckOrdering'
+import { createDeckImagePreview, type DeckImagePreview } from './site/deckImagePreview'
 import { createDeckImageBlob, downloadDeckImage } from './site/deckShare'
 import { dealOpeningHand, exchangeOpeningHand, type Deal } from './site/publicDeckHands'
 import {
@@ -82,8 +83,9 @@ const pendingDeleteName = ref('')
 const pendingDeleteDeck = ref<EditorSavedDeck | null>(null)
 const deckMutationBusy = ref(false)
 const deletingDeck = ref(false)
-const deckImageUrl = ref('')
-const deckImageBlob = ref<Blob | null>(null)
+const imagePreview = ref<DeckImagePreview | null>(null)
+const imageSession = createDeckImagePreview(imagePreview)
+const deckImageUrl = computed(() => imagePreview.value?.url ?? '')
 const generatingDeckImage = ref(false)
 const publicationId = ref('')
 const publicationCode = ref(typeof route.query.published === 'string' ? route.query.published : '')
@@ -124,6 +126,8 @@ const editorSaveState = computed(() => {
   return activeDeckName.value ? '已保存' : '新牌库'
 })
 // A success message describes the last revision. Keep errors and recovery instructions intact.
+watch([editorContentRevision, () => route.fullPath, () => platformState.account?.id, () => platformState.token],
+  closeDeckImage, { flush: 'sync' })
 watch(editorContentRevision, () => {
   if (/^(已保存〈|已另存为〈|已暂存到本机|已恢复本地草稿|已新建空白牌库)/.test(notice.value)) notice.value = ''
 }, { flush: 'sync' })
@@ -1382,19 +1386,19 @@ function toggleProductFilter(product: string) {
 }
 
 function closeDeckImage() {
-  if (deckImageUrl.value) URL.revokeObjectURL(deckImageUrl.value)
-  deckImageUrl.value = ''
-  deckImageBlob.value = null
+  imageSession.close()
+  generatingDeckImage.value = false
 }
 
 async function generateDeckImage() {
   if (validation.value) { notice.value = validation.value; return }
   generatingDeckImage.value = true
-  closeDeckImage()
-  const context = editorContext()
+  const context = editorContext(), revision = editorContentRevision.value
+  const request = imageSession.begin(() => isCurrentEditorContext(context) && revision === editorContentRevision.value)
   try {
     const deck = currentDeck()
     const publicUrl = await verifiedPublicDeckUrl()
+    if (!request.current()) return
     const presentationDeck = publicUrl
       ? { ...deck, alternateArtSelections: {}, alternateArtCopies: {} }
       : deck
@@ -1402,19 +1406,18 @@ async function generateDeckImage() {
       publicUrl,
       alternateArts: publicUrl ? [] : ownedAlternateArts.value,
     })
-    if (!isCurrentEditorContext(context)) return
-    deckImageBlob.value = imageBlob
-    deckImageUrl.value = URL.createObjectURL(deckImageBlob.value)
+    request.publish(deck, imageBlob)
   } catch (error) {
-    if (isCurrentEditorContext(context) && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库图生成失败'
+    if (request.current() && deckErrorBelongsToCurrentAccount(error)) notice.value = error instanceof Error ? error.message : '牌库图生成失败'
   } finally {
-    generatingDeckImage.value = false
+    if (request.latest()) generatingDeckImage.value = false
   }
 }
 
 async function saveGeneratedDeckImage() {
-  if (!deckImageBlob.value) return
-  await downloadDeckImage(currentDeck(), catalog.value, deckImageBlob.value)
+  const preview = imagePreview.value
+  if (!preview) return
+  await downloadDeckImage(preview.deck, catalog.value, preview.blob)
 }
 
 onBeforeUnmount(() => {
@@ -1601,6 +1604,8 @@ function showComparison() {
 let cleanVersion = openedVersion.value
 let historyEpoch = editorDocumentEpoch
 
+watch([editorContentRevision, () => route.fullPath, () => platformState.account?.id, () => platformState.token],
+  closeDeckImage, { flush: 'sync' })
 watch(editorContentRevision, () => {
   const snapshot = editorSnapshot()
   if (historyEpoch !== editorDocumentEpoch) {

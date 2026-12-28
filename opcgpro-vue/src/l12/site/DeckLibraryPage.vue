@@ -4,6 +4,7 @@ import UiNotice from './UiNotice.vue'
 import { handleDialogKeydown } from './bugFeedbackEntry'
 import CardChoiceField from '../CardChoiceField.vue'
 import { optionalSessionStorage as sessionStorage } from '@/l12/browserStorage'
+import { createDeckImagePreview, type DeckImagePreview } from './deckImagePreview'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createDeckImageBlob, decodeDeckCode, downloadDeckImage, encodeDeckCode } from './deckShare'
 import { captureDeckAccountGuard, deckCountSummary, deleteDeck as deleteSavedDeck, ensureOfficialPrebuiltDecks, initializeDeckCache, loadDeckCatalog, whenDeckCacheReady, loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, loadPrivatePublicationSource, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, saveDeck, validateDeck, type DeckCard, type PrivateDeckSummary, type PrivateDeckSummaryPage, type PrivateDeckSummaryQuery, type SavedL12Deck } from '@/l12/decks'
@@ -80,7 +81,8 @@ function notify(kind: typeof noticeKind.value, text: string) {
 const deleteDialog = ref<InstanceType<typeof DeckDeleteDialog>>()
 const publishName = ref('')
 const showPublish = ref(false)
-const imagePreview = ref<{ deck: SavedL12Deck; blob: Blob; url: string } | null>(null)
+const imagePreview = ref<DeckImagePreview | null>(null)
+const imageSession = createDeckImagePreview(imagePreview)
 // Focus returns to whatever opened the dialog once it closes.
 let dialogOpener: HTMLElement | null = null
 watch([showImport, showPublish, () => Boolean(imagePreview.value)], (open, wasOpen) => {
@@ -102,7 +104,6 @@ const cardFilter = ref('')
 const updatedFilter = ref<'all' | '1' | '7' | '30' | '90' | '365'>('all')
 const sortMode = ref<'trend' | 'copies' | 'likes' | 'views' | 'latest' | 'name'>('trend')
 const plazaFiltersOpen = ref(false)
-let imageReadSequence = 0
 const deletingMine = ref('')
 const mineQuery = ref('')
 const mineSearch = ref<HTMLInputElement | null>(null)
@@ -136,6 +137,9 @@ interface PendingPublicDeckPublish {
 let pendingPublicDeckPublish: PendingPublicDeckPublish | null = null
 let publishRequestSequence = 0
 const route = useRoute()
+watch([tab, () => route.fullPath, () => platformState.account?.id, () => platformState.token],
+  imageSession.close, { flush: 'sync' })
+onBeforeUnmount(imageSession.close)
 const router = useRouter()
 const { pending: actionBusy, isPending: actionPending, run: runAction } = useActionGate()
 let hotDeckResizeObserver: ResizeObserver | null = null
@@ -226,7 +230,6 @@ watch(() => [platformState.account?.id, platformState.token], async () => {
   privateLoadError.value = ''
   ownedAlternateArts.value = []
   deletingMine.value = ''; publishName.value = ''; showPublish.value = false
-  closeImagePreview()
   ownReferences.value = []; referenceState.value = 'idle'; referenceError.value = ''
   if (libraryMounted) {
     await loadSummarySources()
@@ -978,11 +981,8 @@ async function verifiedPublicDeckUrl(deck: SavedL12Deck) {
   const candidate = references[0]
   return matchesOwnPublication(deck, candidate, actor) ? publicDeckUrl(candidate!.publicCode) : ''
 }
-async function previewImage(deck: SavedL12Deck, selectedCurrent: () => boolean = () => true) {
-  const context = libraryContext(), actorCurrent = captureDeckAccountGuard(), request = ++imageReadSequence
-  const current = () => request === imageReadSequence && actorCurrent() && libraryContextCurrent(context) && selectedCurrent()
-  if (imagePreview.value) URL.revokeObjectURL(imagePreview.value.url)
-  imagePreview.value = null
+async function previewImage(deck: SavedL12Deck, request: ReturnType<typeof imageSession.begin>) {
+  const { current } = request
   try {
     const publicUrl = await verifiedPublicDeckUrl(deck)
     if (!current()) return
@@ -990,7 +990,7 @@ async function previewImage(deck: SavedL12Deck, selectedCurrent: () => boolean =
     const blob = await createDeckImageBlob(presentationDeck, catalog.value, {
       publicUrl, alternateArts: publicUrl ? [] : ownedAlternateArts.value,
     })
-    if (current()) imagePreview.value = { deck, blob, url: URL.createObjectURL(blob) }
+    request.publish(deck, blob)
   } catch (error) {
     if (current()) notify('error', error instanceof Error ? error.message : '公开牌库引用当前无法确认，请稍后再生成牌库图')
   }
@@ -998,27 +998,29 @@ async function previewImage(deck: SavedL12Deck, selectedCurrent: () => boolean =
 async function previewMineImage(entry: MineDeckEntry) {
   const key = mineActionKey('image', entry)
   if (actionPending(key)) return
-  const current = captureMineBodyCurrent(entry)
+  const request = imageSession.begin(captureMineBodyCurrent(entry))
+  const { current } = request
   await runAction(key, async () => {
     try {
       const deck = await readMineDeck(entry, current)
-      if (current()) await previewImage(deck, current)
+      if (current()) await previewImage(deck, request)
     } catch (error) {
       if (current() && deckErrorBelongsToCurrentAccount(error)) notify('error', error instanceof Error ? error.message : '牌库图生成失败')
     }
   })
 }
 function closeImagePreview() {
-  imageReadSequence++
-  if (imagePreview.value) URL.revokeObjectURL(imagePreview.value.url)
-  imagePreview.value = null
+  imageSession.close()
 }
 async function copyPreviewImage() {
-  if (!imagePreview.value) return
+  const preview = imagePreview.value
+  if (!preview) return
   try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': imagePreview.value.blob })])
-    notify('success', '牌库图已复制到剪贴板')
-  } catch { notify('warning', '当前浏览器不支持复制图片，请使用下载') }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': preview.blob })])
+    if (imagePreview.value === preview) notify('success', '牌库图已复制到剪贴板')
+  } catch {
+    if (imagePreview.value === preview) notify('warning', '当前浏览器不支持复制图片，请使用下载')
+  }
 }
 async function importFromCode() {
   if (importBusy.value || !showImport.value) return

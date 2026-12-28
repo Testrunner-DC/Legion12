@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createDeckImagePreview } from '../src/l12/site/deckImagePreview.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -277,7 +278,7 @@ function detailLoadRuntime(helper, vueRefs = false) {
   const byId = { get value() { return new Map(catalog.value.map(card => [card.id, card])) } }
   const master = { get value() { return entry.value ? byId.value.get(entry.value.deck.masterId) : null } }
   const dependencies = { ...helper, entry, catalog, notice, loading, refreshRequired, selectedCard, openingHandIds, imagePreview,
-    platformState, route, byId, master, captureDeckAccountGuard: actor.capture,
+    imageSession: createDeckImagePreview(imagePreview), platformState, route, byId, master, captureDeckAccountGuard: actor.capture,
     publicDeckActionKey: (id, account = platformState.account?.id ?? 'anonymous') => `public-deck:${account}:${id}`,
     actionPending: key => active.has(key),
     runAction: async (key, action) => { if (disposed || active.has(key)) return; active.add(key); try { return await action() } finally { active.delete(key) } },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createDeckImagePreview, type DeckImagePreview } from './deckImagePreview'
 import DeckDeleteDialog from './DeckDeleteDialog.vue'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -45,7 +46,8 @@ function captureCounterContext(value: PublicDeckPresentationEntry, key: string) 
 }
 const notice = ref('')
 const loading = ref(true)
-const imagePreview = ref<{ blob: Blob; url: string } | null>(null)
+const imagePreview = ref<DeckImagePreview | null>(null)
+const imageSession = createDeckImagePreview(imagePreview)
 const openingHandIds = ref<string[]>([])
 const selectedCard = ref<DeckCard | null>(null)
 const mobileDetailsOpen = ref(false)
@@ -203,8 +205,7 @@ async function loadDetail() {
   entry.value = null
   selectedCard.value = null
   openingHandIds.value = []
-  if (imagePreview.value) URL.revokeObjectURL(imagePreview.value.url)
-  imagePreview.value = null
+  imageSession.close()
   notice.value = ''
   refreshRequired.value = false
   loading.value = true
@@ -282,6 +283,7 @@ watch(() => [route.fullPath, platformState.account?.id, platformState.token], (n
 }, { flush: 'sync' })
 onMounted(() => { detailMounted = true; void loadDetail() })
 onBeforeUnmount(() => {
+  imageSession.close()
   detailDisposed = true
   detailMounted = false
   detailLoadGeneration++
@@ -454,10 +456,19 @@ async function copyCode() {
   await navigator.clipboard.writeText(encodeDeckCode(entry.value.deck)); notice.value = '牌库码已复制'
 }
 async function previewImage() {
-  if (!entry.value) return
-  if (imagePreview.value) URL.revokeObjectURL(imagePreview.value.url)
-  const blob = await createDeckImageBlob(entry.value.deck, catalog.value, { publicUrl: publicDeckUrl() })
-  imagePreview.value = { blob, url: URL.createObjectURL(blob) }
+  const opened = entry.value
+  if (!opened) return
+  const pinned = capturePinnedReadContext()
+  const actorCurrent = captureDeckAccountGuard(), generation = detailLoadGeneration
+  const request = imageSession.begin(() => pinned ? pinned.current()
+    : opened.source === 'official' && detailMounted && !detailDisposed && actorCurrent()
+      && detailLoadGeneration === generation && entry.value?.deck === opened.deck)
+  try {
+    const blob = await createDeckImageBlob(opened.deck, catalog.value, { publicUrl: publicDeckUrl() })
+    request.publish(opened.deck, blob)
+  } catch (error) {
+    if (request.current()) notice.value = error instanceof Error ? error.message : '牌库图生成失败'
+  }
 }
 async function editDeck() {
   const opened = entry.value
@@ -605,7 +616,7 @@ function formatRate(value: number) { return `${(value * 100).toFixed(1)}%` }
       </section>
 </template>
     <div v-if="notice && entry" class="notice"><span>{{ notice }}</span><button v-if="refreshRequired" @click="refreshCurrentDeck">刷新并重新读取</button></div>
-    <div v-if="imagePreview && entry" class="preview-mask" @click.self="imagePreview = null"><section><button class="close" aria-label="关闭" @click="imagePreview = null">×</button><img :src="imagePreview.url" alt="牌库图预览"/><footer><button class="primary" @click="downloadDeckImage(entry.deck,catalog,imagePreview.blob)">下载 PNG</button></footer></section></div>
+    <div v-if="imagePreview && entry" class="preview-mask" @click.self="imageSession.close()"><section><button class="close" aria-label="关闭" @click="imageSession.close()">×</button><img :src="imagePreview.url" alt="牌库图预览"/><footer><button class="primary" @click="downloadDeckImage(imagePreview.deck,catalog,imagePreview.blob)">下载 PNG</button></footer></section></div>
   </main>
   <CatalogCardDetails v-if="mobileDetailsOpen && selectedCard" :card="selectedCard" :show-catalog-only="false" @close="mobileDetailsOpen = false"/>
 </template>

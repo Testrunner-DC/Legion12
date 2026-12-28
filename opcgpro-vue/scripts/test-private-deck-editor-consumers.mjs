@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createDeckImagePreview } from '../src/l12/site/deckImagePreview.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -118,7 +119,7 @@ function editorRuntime(options = {}) {
     'pendingDeleteName', 'pendingDeleteDeck', 'deletingDeck', 'deckMutationBusy', 'publicationId', 'publicationCode', 'publicationVersion',
     'editorContentRevision', 'persistedContentRevision', 'restoredLocalDraft', 'openingHandIds', 'selected', 'mobileSavedDecksOpen',
     'editorAccountEpoch', 'editorDocumentEpoch', 'editorContext', 'isCurrentEditorContext', 'hasUnsavedChanges',
-    'generatingDeckImage', 'deckImageBlob', 'deckImageUrl']
+    'generatingDeckImage', 'imagePreview', 'imageSession', 'deckImageUrl']
   const functions = ['mutationError', 'savedDeckCountLabel', 'loadSavedDirectory', 'searchSavedDirectory', 'loadRequestedSavedDeck',
     'refreshSavedDirectoryAfterMutation', 'confirmDiscardChanges', 'requestLoadDeck', 'loadDeck', 'newDeck', 'chooseMobileSavedDeck',
     'requestDelete', 'closePendingDelete', 'confirmDelete', 'canSaveCurrentDeck', 'onSave', 'onSaveAs',
@@ -139,7 +140,9 @@ function editorRuntime(options = {}) {
     uniqueDeckCopyName: async (name, current) => { assert.equal(current(), true); return name },
     publicDeckApi: { publish: async deck => { state.published.push(deck); return state.requestPublish(deck) } },
     publicDeckRouteReference: result => result.publicCode,
-    closeDeckImage: () => undefined, verifiedPublicDeckUrl: async () => undefined,
+    createDeckImagePreview: preview => createDeckImagePreview(preview, {
+      createObjectURL: () => 'blob:synthetic-image', revokeObjectURL: () => {},
+    }), verifiedPublicDeckUrl: async () => undefined,
     createDeckImageBlob: async deck => { state.images.push(deck); return { image: true } },
     URL: { createObjectURL: () => 'blob:synthetic-image' },
     router: { replace: async () => undefined },

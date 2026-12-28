@@ -45,6 +45,7 @@ await import('./test-tournament-ruling-policy.mjs')
 await import('./test-activation-cancellation-selection.mjs')
 await import('./test-prompt-command-behavior.mjs')
 await import('./test-trial-ability-snapshot.mjs')
+await import('./test-deck-image-preview.mjs')
 for (const [key, before] of queryFixtureGlobals) {
   const after = Object.getOwnPropertyDescriptor(globalThis, key)
   if (['value', 'get', 'set', 'writable', 'enumerable', 'configurable'].some(field => before?.[field] !== after?.[field]))

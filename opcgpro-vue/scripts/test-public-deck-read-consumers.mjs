@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createDeckImagePreview } from '../src/l12/site/deckImagePreview.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -130,7 +131,7 @@ async function oldLoadUsesLegacyBody() {
     views: 0, likes: 0, copies: 0, liked: false, createdAt: 'now', updatedAt: 'now' }
   const code = `let detailLoadGeneration=0,detailMounted=true,detailDisposed=false,counterDocumentEpoch=0,detailCanonicalNavigation=null;\n${functionSource(source, 'loadDetail')}`
   const loadDetail = evaluated(code, {
-    ...state, captureDeckAccountGuard: () => () => true, loadDeckCatalog: async () => [],
+    ...state, imageSession: createDeckImagePreview(state.imagePreview), captureDeckAccountGuard: () => () => true, loadDeckCatalog: async () => [],
     publicDeckApi: { get: async reference => { calls.push(['legacy', reference]); return body } },
     resolveOfficialDeck: async () => { throw new Error('unexpected official read') }, loadOfficialPresetDecks: async () => [],
     publicDeckRouteReference: value => value.publicCode, router: { resolve: target => ({ fullPath: `/decks/${target.params.deckId}` }), replace: async () => undefined },
