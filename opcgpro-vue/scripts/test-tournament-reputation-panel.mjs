@@ -1,3 +1,4 @@
+import { createPlayerReads, createAccountReputationRead } from '../src/l12/platformPlayerReads.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -150,20 +151,11 @@ if (!process.env.L12_REPUTATION_UI_ENTRY_BASELINE && existsSync(new URL('Tournam
     } finally { f.close() }
   })
   await test('actual dedicated API methods use existing request, self has no target and admin id is encoded', async () => {
-    const source = readFileSync(new URL('../src/l12/platform.ts', import.meta.url), 'utf8')
-    const parsed = ts.createSourceFile('platform.ts', source, ts.ScriptTarget.Latest, true)
+    const request = (...args) => { calls.push(args); return Promise.resolve(null) }
     const calls = []
-    function method(api, name) {
-      let arrow
-      function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === api && node.initializer && ts.isObjectLiteralExpression(node.initializer)) arrow = node.initializer.properties.find(item => ts.isPropertyAssignment(item) && item.name.getText(parsed) === name)?.initializer; ts.forEachChild(node, visit) }
-      visit(parsed); assert(arrow)
-      const module = { exports: {} }
-      vm.runInNewContext(ts.transpileModule('module.exports = ' + arrow.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { module, URLSearchParams, encodeURIComponent, platformRequest: (...args) => { calls.push(args); return Promise.resolve(null) } })
-      return module.exports
-    }
-    await method('playerApi', 'tournamentReputation')({ page: 2, pageSize: 20, expectedRevision: 7, accountId: 'not-allowed' })
+    await createPlayerReads(request).tournamentReputation({ page: 2, pageSize: 20, expectedRevision: 7, accountId: 'not-allowed' })
     assert.equal(calls[0][0], '/api/me/tournament-reputation?page=2&pageSize=20&expectedRevision=7'); assert.equal(calls[0].length, 1)
-    await method('adminApi', 'accountTournamentReputation')('a/b')
+    await createAccountReputationRead(request)('a/b')
     assert.equal(calls[1][0], '/api/admin/accounts/a%2Fb/tournament-reputation?page=1&pageSize=20'); assert.equal(calls[1].length, 1)
     assert(!readFileSync(new URL('TournamentPublicDetail.vue', rootUrl), 'utf8').includes('TournamentReputationPanel'))
   })
@@ -179,7 +171,7 @@ if (!process.env.L12_REPUTATION_UI_ENTRY_BASELINE && existsSync(new URL('Tournam
     { id: '1', sequence: 1, tournamentId: 't', tournamentName: '比赛', kind: 'no-show', effectiveAt: '2026-10-01T00:00:00Z', recordedAt: '2026-10-01T00:00:00Z', assessment: 'no-additional-deduction', effectiveScoreChange: 0 },
     { id: '2', sequence: 2, tournamentId: 't', tournamentName: '比赛', kind: 'revoke', effectiveAt: '2026-10-01T00:00:00Z', recordedAt: '2026-10-01T00:00:00Z', assessment: 'correction', effectiveScoreChange: null },
   ] })); await flush(); assert.match(text(f.root), /不重复扣分/); assert.match(text(f.root), /重新核算/); f.click('下一页'); await flush(); assert.equal(e.calls[1].query.page, 2); assert.equal(e.calls[1].query.pageSize, 20); assert.equal(e.calls[1].query.expectedRevision, 7); e.calls[1].reject(new Error('409')); await flush(); assert.match(text(f.root), /未知/); assert(!text(f.root).includes('100')) } finally { f.close() } })
-  await test('source has no timer, visibility refresh, cross-account storage or public DTO extension', () => { const source = readFileSync(new URL('TournamentReputationPanel.vue', rootUrl), 'utf8'); assert(!/setInterval|setTimeout|visibilitychange|localStorage|sessionStorage/.test(source)); const platform = readFileSync(new URL('../src/l12/platform.ts', import.meta.url), 'utf8'); assert.match(platform, /\/api\/me\/tournament-reputation/); assert.match(platform, /\/tournament-reputation/); })
+  await test('source has no timer, visibility refresh, cross-account storage or public DTO extension', () => { const source = readFileSync(new URL('TournamentReputationPanel.vue', rootUrl), 'utf8'); assert(!/setInterval|setTimeout|visibilitychange|localStorage|sessionStorage/.test(source)); const platform = readFileSync(new URL('../src/l12/platformPlayerReads.ts', import.meta.url), 'utf8'); assert.match(platform, /\/api\/me\/tournament-reputation/); assert.match(platform, /\/tournament-reputation/); })
 }
 if (process.env.L12_REPUTATION_UI_RESULT) writeFileSync(process.env.L12_REPUTATION_UI_RESULT, JSON.stringify({ startedAt, endedAt: new Date().toISOString(), results, passed: results.filter(x => x.passed).length, failed: results.filter(x => !x.passed).length,
   pins: Object.fromEntries(['ProfilePage.vue', 'TournamentAccountDetail.vue', 'AdminAccountDetailPage.vue', 'TournamentReputationPanel.vue'].filter(name => existsSync(new URL(name, rootUrl))).map(name => [name, createHash('sha256').update(readFileSync(new URL(name, rootUrl))).digest('hex')])) }, null, 2))

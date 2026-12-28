@@ -1,3 +1,4 @@
+import { createPlayerReads, createAccountReputationRead } from './platformPlayerReads'
 import { computed, reactive } from 'vue'
 import { disconnect, l12State, type BugClientConnectionDiagnostic } from './net'
 import type { SavedL12Deck } from './decks'
@@ -1596,13 +1597,7 @@ export const playerApi = {
       platformState.account = { ...current, publicHistory: result.publicHistory }
     return result
   },
-  tournamentReputation: (query: TournamentReputationQuery = {}) => {
-    const params = new URLSearchParams({ page: String(query.page ?? 1), pageSize: String(query.pageSize ?? 20) })
-    if (query.expectedRevision !== undefined) params.set('expectedRevision', String(query.expectedRevision))
-    return platformRequest<TournamentReputationPage>(`/api/me/tournament-reputation?${params}`)
-  },
-  statistics: (range: PlayerStatisticsRange = 'season') =>
-    platformRequest<PlayerStatistics>(`/api/me/statistics?range=${encodeURIComponent(range)}`),
+  ...createPlayerReads(platformRequest),
 }
 
 export const updateAudioPreferences = (value: NonNullable<PlatformAccount['audioPreferences']>) =>
@@ -1843,11 +1838,7 @@ export const adminApi = {
     })
   },
   account: (id: string) => platformRequest<PlatformAccount>(`/api/admin/accounts/${encodeURIComponent(id)}`),
-  accountTournamentReputation: (id: string, query: TournamentReputationQuery = {}) => {
-    const params = new URLSearchParams({ page: String(query.page ?? 1), pageSize: String(query.pageSize ?? 20) })
-    if (query.expectedRevision !== undefined) params.set('expectedRevision', String(query.expectedRevision))
-    return platformRequest<TournamentReputationPage>(`/api/admin/accounts/${encodeURIComponent(id)}/tournament-reputation?${params}`)
-  },
+  accountTournamentReputation: createAccountReputationRead(platformRequest),
   previewAccountTournamentReputationRevoke: (id: string, eventId: string, reason: string, expectedReputationRevision: number) =>
     platformRequest<TournamentReputationRevokePreview>(`/api/admin/accounts/${encodeURIComponent(id)}/tournament-reputation/${encodeURIComponent(eventId)}/revoke/preview`, {
       method: 'POST', body: JSON.stringify({ reason, expectedReputationRevision }),

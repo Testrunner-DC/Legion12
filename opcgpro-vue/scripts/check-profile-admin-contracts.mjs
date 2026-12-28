@@ -4,6 +4,7 @@ import { analyzeSource } from './check-performance-architecture.mjs'
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
 const profile = read('../src/l12/site/ProfilePage.vue')
 const platform = read('../src/l12/platform.ts')
+const playerReads = read('../src/l12/platformPlayerReads.ts')
 const admin = read('../src/l12/site/AdminPage.vue')
 const adminAccounts = read('../src/l12/site/AdminAccountsPage.vue')
 const adminReleases = read('../src/l12/site/AdminReleasesPage.vue')
@@ -64,8 +65,9 @@ const checks = [
   [profile.includes("{ id: '7d', label: '近 7 天' }") && profile.includes("{ id: '30d', label: '近 30 天' }")
     && profile.includes("{ id: 'season', label: '本赛季' }") && profile.includes('route.query.range')
     && profile.includes('playerApi.statistics(range)') && profile.includes('statisticsCache.get(range)')
-    && platform.includes("statistics: (range: PlayerStatisticsRange = 'season')")
-    && platform.includes('/api/me/statistics?range=${encodeURIComponent(range)}'),
+    && platform.includes("...createPlayerReads(platformRequest)")
+    && playerReads.includes("statistics: (range: PlayerStatisticsRange = 'season')")
+    && playerReads.includes('/api/me/statistics?range=${encodeURIComponent(range)}'),
   '总体与主宰战绩必须由同一 URL 时间范围和服务端统计响应驱动，禁止前端切片伪筛选'],
   [profile.includes('!platformState.account || platformState.account.mustChangePassword') && profile.includes('pendingSection = pendingSection') && profile.includes('accountGeneration') && profile.includes('loadedResources.has(key)'), '个人资料必须拒绝访客、隔离账号旧响应、串行分区过渡并复用已读资源'],
   [admin.includes('visibleAdminSections(hasPermission)') && admin.includes('v-for="domain in visibleDomains"') && adminWorkbench.includes('visibleAdminSections(hasPermission)') && router.includes("meta: { adminSection: 'accounts' }"), '后台桌面、手机、工作台入口必须同源权限裁剪，并使用独立子路由'],
@@ -79,7 +81,7 @@ const checks = [
     && profile.includes('accountFormKey.value = ++accountGeneration') && profile.includes(':key="accountFormKey"')
     && profile.includes('await loadRenameStatus()') && profile.includes('renameStatus.value = null'),
   '改名状态必须随登录账号切换刷新，并在退出时清空'],
-  [platform.includes("statistics: (range: PlayerStatisticsRange = 'season')")
+  [playerReads.includes("statistics: (range: PlayerStatisticsRange = 'season')")
     && profile.includes('<h2>战绩详情 · {{ statisticsRangeLabel }}</h2>') && profile.includes('<b>主宰战绩</b>')
     && profile.includes('playerStatistics.overall.firstGames') && profile.includes('masterProfileUrl(master.masterId)')
     && !profile.includes('统计摘要独立保留，不依赖录像文件') && !profile.includes('同时列出整体与排位表现'),

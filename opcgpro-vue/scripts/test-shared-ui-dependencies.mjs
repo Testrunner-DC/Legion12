@@ -18,6 +18,8 @@ const modules = new Map([
   ['dialogFocus', ['vue']],
   ['site/deckImagePreview', []],
   ['platformReadQuery', []],
+  ['platformPlayerReads', []],
+  ['gameReentry', []],
   ['platformSiteContentReads', ['./platformReadQuery.ts']],
   ['platformPublicTournamentReads', ['./platformReadQuery.ts']],
 ])

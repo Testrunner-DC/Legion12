@@ -194,6 +194,7 @@ async function loadPlatformModule(base = '/') {
     .replace("from './deckCover'", `from '${leafModuleUrl('deckCover')}'`)
     .replace("from './platformSiteContentReads'", `from '${new URL('../src/l12/platformSiteContentReads.ts', import.meta.url).href}'`)
     .replace("from './platformPublicTournamentReads'", `from '${new URL('../src/l12/platformPublicTournamentReads.ts', import.meta.url).href}'`)
+    .replace("from './platformPlayerReads'", `from '${new URL('../src/l12/platformPlayerReads.ts', import.meta.url).href}'`)
     .replace("import { computed, reactive } from 'vue'", `
       const reactive = value => value
       const computed = getter => ({ get value() { return getter() } })
@@ -1100,6 +1101,20 @@ const tests = [
     assert.equal(sends.length, 1, 'manual retry must not duplicate an active baseline-recovery loop')
     assert.equal(state.notice, '权威恢复快照尚未完整到达，正在重新同步…',
       'a retry that cannot improve active recovery must preserve the truthful error state')
+  }],
+  ['me and admin reads keep their target scope through the real platform transport', async () => {
+    installBrowserEnvironment({})
+    const api = await loadPlatformModule()
+    const calls = installFetchPlan(Array.from({ length: 4 }, () => () => response(200, {})))
+    await api.playerApi.tournamentReputation({ accountId: 'ignored', expectedRevision: 0 })
+    await api.adminApi.accountTournamentReputation('a/b', { page: 3, pageSize: 7, expectedRevision: 8 })
+    await api.playerApi.statistics()
+    await api.playerApi.statistics('7d')
+    assert.deepEqual(calls.map(c => c.url.slice(c.url.indexOf('/api/'))), [
+      '/api/me/tournament-reputation?page=1&pageSize=20&expectedRevision=0',
+      '/api/admin/accounts/a%2Fb/tournament-reputation?page=3&pageSize=7&expectedRevision=8',
+      '/api/me/statistics?range=season', '/api/me/statistics?range=7d',
+    ])
   }],
   ['public art rejects malformed reads before caching and accepts the next valid response', async () => {
     installBrowserEnvironment({})
