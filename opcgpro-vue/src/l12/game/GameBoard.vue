@@ -17,6 +17,7 @@ import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType 
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDisasterIconUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
+import { attackOrder, selectTargetId, supportCandidates } from './board/combatSelection'
 import { usePaymentSelection } from './board/paymentSelection'
 import { activeMoraleCount, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
@@ -1845,21 +1846,8 @@ const mobileTurn = computed(() => {
     state: seat == null ? 'neutral' : playersShareTurn(seat, you) ? 'mine' : 'opponent',
   }
 })
-const eligibleSupportIds = computed(() => {
-  if (!supportDefense.value) return []
-  const targetId = props.game.pendingDefense?.target.instanceId
-  const result: string[] = []
-  for (let slot = 0; slot < me.value.field[0].length; slot++) {
-    const target = me.value.field[0][slot]
-    if (!target || target.instanceId !== targetId) continue
-    me.value.field[1].forEach((support, supportSlot) => {
-      if (!support || support.cannotSupport) return
-      const hasCooperativeSupport = support.activeKeywords?.includes('协防')
-      if (supportSlot === slot || hasCooperativeSupport) result.push(support.instanceId)
-    })
-  }
-  return result
-})
+const eligibleSupportIds = computed(() => supportDefense.value
+  ? supportCandidates(me.value.field, props.game.pendingDefense?.target.instanceId) : [])
 watch(eligibleSupportIds, ids => {
   if (supportIds.value.some(id => !ids.includes(id)))
     supportIds.value = supportIds.value.filter(id => ids.includes(id))
@@ -2393,8 +2381,13 @@ function enemySlot(row: number, slot: number, card: Card | null) {
     playArmed.value = false
     return
   }
-  if (mode.value !== 'attack' || !selectedId.value || !card || !selectedAttackTargets.value.includes(card.instanceId)) return
-  freeCommand('attack', { cardInstanceId: selectedId.value, target: { type: 'legion', instanceId: card.instanceId } })
+  if (card) attackSelected({ type: 'legion', instanceId: card.instanceId })
+}
+function attackSelected(target: Parameters<typeof attackOrder>[2]) {
+  if (mode.value !== 'attack') return
+  const order = attackOrder(selectedId.value, selectedAttackTargets.value, target)
+  if (!order) return
+  freeCommand('attack', order)
   selectedId.value = null
   mode.value = 'play'
 }
@@ -2407,11 +2400,7 @@ function selectBoardTarget(card: Card) {
   if (decisionLocked.value || !prompt || !boardTargetableIds.value.includes(card.instanceId)) return
   if (mobileInspectorOpen.value) mobileInspectorOpen.value = false
   focusCard.value = mobileLandscapeViewport.value ? card : targetSource.value ?? card
-  if (lockedIds(prompt).includes(card.instanceId)) return
-  const index = boardTargetIds.value.indexOf(card.instanceId)
-  if (index >= 0) boardTargetIds.value.splice(index, 1)
-  else if (prompt.maxChoose === 1 && !lockedIds(prompt).length) boardTargetIds.value = [card.instanceId]
-  else if (boardTargetIds.value.length < prompt.maxChoose) boardTargetIds.value.push(card.instanceId)
+  boardTargetIds.value = selectTargetId(prompt, boardTargetIds.value, card.instanceId)
 }
 function resolveBoardTarget(skip = false) {
   const prompt = boardTargetPrompt.value
@@ -2422,10 +2411,7 @@ function resolveBoardTarget(skip = false) {
 }
 function attackMaster() {
   if (hasBlockingPrompt.value) return
-  if (mode.value !== 'attack' || !selectedId.value || !selectedAttackTargets.value.includes('master')) return
-  freeCommand('attack', { cardInstanceId: selectedId.value, target: { type: 'master' } })
-  selectedId.value = null
-  mode.value = 'play'
+  attackSelected({ type: 'master' })
 }
 function enemyMaster() {
   if (hasBlockingPrompt.value) return
