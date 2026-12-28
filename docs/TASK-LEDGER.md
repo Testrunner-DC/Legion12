@@ -1,5 +1,11 @@
 # 十二军团任务台账
 
+## 2026-12-28 工程可维护性专项 E08　免死与阵亡替代核查
+
+- P0/P1，只读。五份 cards.*.json 共 329 个不同卡号，按免死、即将阵亡、代替承受等词命中 12 张，加查陵墓守卫、亚瑟王和王者之剑。历史 b59c344b、f85483f2 涉及不同的替代问题。本次没有复现需要跨入口一起修正的行为，保留内核和结算顺序。
+- 免死由 L12GameEngine 的 GrantImmortalUntilNextTurnStart 与 HasActiveImmortal 处理。墨子、卡诺匹斯罐 四、安倍晴明、狮心王理查一世、布狄卡须保留各自授予条件。库丘林限前排，八尺琼勾玉另走 L12S2FactionEffects 的本回合期限。检查 ImmortalReplacementLifecycleProfileTests 和 ImmortalExpiryKeepsResetLockTests。
+- 战斗和效果入口见 L12Actions 与 L12GameEngine。L12LethalReplacements 负责共用选择。霍列姆赫布取战场守卫，海伦取私有手牌，近藤勇排除同时致死的来源。阿喀琉斯的神力支付和《湖中仙女的馈赠》的移剑条件另核。复查 LethalReplacementLifecycleProfileTests、KondoPersistentLethalReplacementTests、LakeLadySwordReplacementLifecycleProfileTests 和遍历 Round17，关注失效选择、恢复、私区投影及重复提交。
+
 ## 2026-12-28 工程可维护性专项　E01–E08 四项验收与弹窗依赖修正
 
 - 验收标准。模块化要求每类状态和生命周期有明确所有者。低耦合要求共用模块不反向依赖业务页面。易扩展要求同类变化有已知扩展点，无需复制另一套流程。易维护要求能从调用关系定位改动并用独立预期发现回归。
