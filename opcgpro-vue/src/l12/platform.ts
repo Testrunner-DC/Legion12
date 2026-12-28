@@ -4,7 +4,8 @@ import type { SavedL12Deck } from './decks'
 import type { RecordedCommand } from './replayModel'
 import type { AlternateArt, AlternateArtSearchPage, AlternateArtGrantNotification, AlternateArtProduct, AlternateArtProductMergeResult, AlternateArtRarity, GalleryPresentationCatalog, AlternateArtRankedParticipantDispatchPreview, AlternateArtGrant, AlternateArtGrantSearchPage, AlternateArtAwardRule } from './platformAlternateArtContracts'
 export type { AlternateArt, AlternateArtSearchPage, AlternateArtGrantNotification, AlternateArtProduct, AlternateArtProductMergeResult, AlternateArtRarity, GalleryPresentationCatalog, AlternateArtRankedParticipantDispatchPreview, AlternateArtGrant, AlternateArtGrantSearchPage, AlternateArtAwardRule } from './platformAlternateArtContracts'
-import type { SiteContentKind, SiteMediaKind, SiteMediaPolicy, SiteMedia, SiteMediaSearch, SiteCategory, Article, ArticleSummary, ArticleRevision, ArticleDraft, ModianImportPreview, ModianImportBatchResult, SiteHomePayload, SiteHomeSummaryPayload } from './platformSiteContentContracts'
+import type { SiteContentKind, SiteMediaKind, SiteMediaPolicy, SiteMedia, SiteMediaSearch, SiteCategory, Article, ArticleRevision, ArticleDraft, ModianImportPreview, ModianImportBatchResult } from './platformSiteContentContracts'
+import { createSiteContentReads } from './platformSiteContentReads'
 export type { SiteContentKind, SiteMediaKind, SiteMediaPolicy, SiteMedia, SiteMediaSearch, SiteMediaEmbed, SiteCategory, ArticleStatus, Article, ArticleSummary, ArticleRevision, ArticleDraft, ModianImportState, ModianImportPreviewItem, ModianImportPreview, ModianImportItemResult, ModianImportBatchResult, SiteHomePayload, SiteHomeSummaryPayload } from './platformSiteContentContracts'
 import { deploymentStorageKey, endpointHttpBase, usesSharedGallery } from './deploymentBase'
 import { createRequestCoordinator, RequestDeadlineError } from './platformRequestReliability'
@@ -2214,25 +2215,7 @@ export const seasonSummaryApi = {
   acknowledge: (id: string) => platformRequest<void>(`/api/me/season-summary-notifications/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }),
 }
 
-export const articleApi = {
-  get: (id: string) => platformRequest<Article>(`/api/articles/by-key/${encodeURIComponent(id)}`),
-  summaries: (query: { category?: string; search?: string; limit?: number; kind?: SiteContentKind } = {}) => {
-    const params = new URLSearchParams()
-    Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
-    return platformRequest<ArticleSummary[]>(`/api/articles/summaries${params.size ? `?${params}` : ''}`)
-  },
-  list: (query: { category?: string; search?: string; limit?: number; kind?: SiteContentKind } = {}) => {
-    const params = new URLSearchParams()
-    Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
-    return platformRequest<Article[]>(`/api/articles${params.size ? `?${params}` : ''}`)
-  },
-}
-
-export const siteContentApi = {
-  home: () => platformRequest<SiteHomePayload>('/api/site/home'),
-  homeSummary: () => platformRequest<SiteHomeSummaryPayload>('/api/site/home-summary'),
-  categories: (kind?: SiteContentKind) => platformRequest<SiteCategory[]>(`/api/site/categories${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`),
-}
+export const { articleApi, siteContentApi } = createSiteContentReads(platformRequest)
 
 export const publicTournamentApi = {
   summaries: (query: { section?: 'discover' | 'history'; format?: string; search?: string; page?: number; pageSize?: number; startFrom?: string; startTo?: string } = {}) => {

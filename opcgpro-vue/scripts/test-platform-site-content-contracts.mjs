@@ -6,6 +6,8 @@ const names = ['SiteContentKind', 'SiteMediaKind', 'SiteMediaPolicy', 'SiteMedia
   'SiteMediaEmbed', 'SiteCategory', 'ArticleStatus', 'Article', 'ArticleSummary', 'ArticleRevision', 'ArticleDraft',
   'ModianImportState', 'ModianImportPreviewItem', 'ModianImportPreview', 'ModianImportItemResult',
   'ModianImportBatchResult', 'SiteHomePayload', 'SiteHomeSummaryPayload']
+const reads = fs.readFileSync(new URL('../src/l12/platformSiteContentReads.ts', import.meta.url), 'utf8')
+const readNames = ['Article', 'ArticleSummary', 'SiteCategory', 'SiteContentKind', 'SiteHomePayload', 'SiteHomeSummaryPayload']
 const localNames = names.filter(name => !['SiteMediaEmbed', 'ArticleStatus', 'ModianImportState',
   'ModianImportPreviewItem', 'ModianImportItemResult'].includes(name))
 const moduleSource = fs.readFileSync(new URL('../src/l12/platformSiteContentContracts.ts', import.meta.url), 'utf8')
@@ -18,11 +20,17 @@ function validate(source, entry) {
   assert(tree.statements.every(node => node.modifiers?.some(token => token.kind === ts.SyntaxKind.ExportKeyword)))
   assert.deepEqual(tree.statements.map(node => node.name.text).sort(), [...names].sort())
   assert(!root.statements.some(node => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && names.includes(node.name.text)))
-  const imports = root.statements.filter(node => ts.isImportDeclaration(node) && node.moduleSpecifier.text === './platformSiteContentContracts')
-  assert.equal(imports.length, 1)
-  assert.equal(imports[0].importClause.isTypeOnly, true)
-  assert(imports[0].importClause.namedBindings.elements.every(node => !node.propertyName))
-  assert.deepEqual(imports[0].importClause.namedBindings.elements.map(node => node.name.text).sort(), [...localNames].sort())
+  function typeNames(owner) {
+    const imports = owner.statements.filter(node => ts.isImportDeclaration(node) && node.moduleSpecifier.text === './platformSiteContentContracts')
+    assert.equal(imports.length, 1)
+    assert.equal(imports[0].importClause.isTypeOnly, true)
+    assert(imports[0].importClause.namedBindings.elements.every(node => !node.propertyName))
+    return imports[0].importClause.namedBindings.elements.map(node => node.name.text).sort()
+  }
+  const clientNames = typeNames(root)
+  assert.deepEqual(typeNames(parse(reads)), readNames)
+  assert.deepEqual(clientNames, localNames.filter(name => !['ArticleSummary','SiteHomePayload','SiteHomeSummaryPayload'].includes(name)).sort())
+  assert.deepEqual([...new Set([...clientNames, ...readNames])].sort(), [...localNames].sort())
   const exports = root.statements.filter(node => ts.isExportDeclaration(node) && node.moduleSpecifier?.text === './platformSiteContentContracts')
   assert.equal(exports.length, 1)
   assert.equal(exports[0].isTypeOnly, true)
