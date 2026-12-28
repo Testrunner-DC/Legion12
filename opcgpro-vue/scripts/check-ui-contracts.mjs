@@ -43,6 +43,7 @@ await import('./test-admin-bug-server-pages.mjs')
 await import('./test-admin-command-server-pages.mjs')
 await import('./test-tournament-ruling-policy.mjs')
 await import('./test-activation-cancellation-selection.mjs')
+await import('./test-prompt-command-behavior.mjs')
 for (const [key, before] of queryFixtureGlobals) {
   const after = Object.getOwnPropertyDescriptor(globalThis, key)
   if (['value', 'get', 'set', 'writable', 'enumerable', 'configurable'].some(field => before?.[field] !== after?.[field]))
