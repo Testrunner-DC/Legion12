@@ -55,8 +55,17 @@ async function visibleDecisionButtons(panel, decision, label) {
 try {
   const page = await browser.newPage()
   const errors = []
-  page.on('pageerror', error => errors.push(error.message))
+  // A navigation can discard a rejected update before pageerror is delivered.
+  // Capture the phase and viewport synchronously, without suppressing any warning.
+  await page.addInitScript(() => {
+    const trace = reason => console.info('defense-diagnostic', location.search, innerWidth, innerHeight,
+      window.__l12State?.game?.revision, String(reason?.stack ?? reason))
+    addEventListener('unhandledrejection', e => trace(e.reason))
+    addEventListener('error', e => { if (e.error) trace(e.error) })
+  })
+  page.on('pageerror', error => errors.push(error.stack || error.message))
   page.on('console', message => {
+    if (message.text().startsWith('defense-diagnostic')) errors.push(message.text())
     if (message.type() === 'error' || /\[Vue warn\]/.test(message.text()))
       errors.push(`${message.text()} @ ${message.location().url}`)
   })
@@ -289,8 +298,8 @@ try {
     assert.equal(await page.locator('.combat-decision-info-trigger').count(), 0, `${observer} must not receive private defense controls`)
     assert.equal(await page.locator('.combat-resolution-panel').count(), 0, `${observer} must not receive private defense choices`)
   }
-  assert.deepEqual(errors, [], 'browser page errors')
   fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ results, errors }, null, 2))
+  assert.deepEqual(errors, [], 'browser page errors')
   console.log(`Stage2C browser: ${results.length}/${results.length} decisions passed`)
 } finally {
   await browser.close()

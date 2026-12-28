@@ -1100,6 +1100,17 @@ const tests = [
     assert.equal(state.notice, '权威恢复快照尚未完整到达，正在重新同步…',
       'a retry that cannot improve active recovery must preserve the truthful error state')
   }],
+  ['public art rejects malformed reads before caching and accepts the next valid response', async () => {
+    installBrowserEnvironment({})
+    const platform = await loadPlatformModule()
+    const valid = [{ baseCardId: 'base', imageUrl: '/image', active: true }]
+    const calls = installFetchPlan([() => new Response('{', { status: 200 }), () => response(200, { items: [] }),
+      () => response(200, [null]), () => response(200, [{ active: true, baseCardId: 4 }]), () => response(200, valid)])
+    for (let i = 0; i < 4; i++) await assert.rejects(platform.alternateArtApi.gallery(), /公开异画/)
+    assert.deepEqual(await platform.alternateArtApi.gallery(), valid)
+    assert.deepEqual(await platform.alternateArtApi.gallery(), valid)
+    assert.equal(calls.length, 5)
+  }],
   ['verified route changes preserve authentication and never force a healthy socket to reconnect', async () => {
     installBrowserEnvironment({ 'l12-auth-token': 'route-token' })
     const platform = await loadPlatformModule()

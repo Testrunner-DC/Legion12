@@ -1,5 +1,10 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-28 E19　异画响应异常触发对战详情更新报错
+
+- 本地合成多卡抵挡提交后，从 667×375 切至 1280×720 并立即导航，12 次中 2 次捕获 publicAlternateArts.value.find is not a function。受影响路径为 GameBoard.visibleAlternateArt。通用请求在 JSON 解析失败时回退到空对象，gallery 原先将非数组也当作成功结果缓存。截断正文与错误结构均可复现缓存问题，原偶发请求的具体正文未留存，未推断为线上故障。
+- 扫描公开异画的对战、图鉴、文章编辑和展示入口。platform.ts 在共享 gallery 写缓存前拒绝格式错误，允许下次需求重试，保留空数组和有效缓存。私人库存、权限、隐藏信息逻辑不变。check-l12-connection-recovery.mjs 覆盖坏正文、分页对象、空元素、错误卡号类型、重读与复用，修正前失败。verify-battle-defense-information-stage2c.mjs 保留导航异常证据。
+
 ## 2026-12-28 E06　公开牌库详情晚到的预览覆盖新图
 
 - 合成详情 A 的图片晚于 B 完成，原逻辑直接写入当前预览，出现 B 页面显示 A 图的风险。旧遮罩关闭按钮只清空引用，未释放 URL。复现于本地合成数据，未认定为线上事件。
