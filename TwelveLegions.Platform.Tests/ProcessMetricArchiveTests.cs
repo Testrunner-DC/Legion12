@@ -474,6 +474,12 @@ public sealed class ProcessMetricArchiveTests
     [InlineData(31, 8, false, false)]
     [InlineData(31, -1, false, false)]
     [InlineData(31, -2, false, false)]
+    [InlineData(31, -45, false, true)]
+    [InlineData(31, -527, false, true)]
+    [InlineData(30, -45, false, false)]
+    [InlineData(31, -527, true, false)]
+    [InlineData(31, -3, false, false)]
+    [InlineData(31, -4096, false, false)]
     public async Task OnlyOldCanonicalInterruptedTailsExpire(int age, int length, bool pinned, bool remove)
     {
         using var root = new TestRoot();
@@ -485,6 +491,8 @@ public sealed class ProcessMetricArchiveTests
         {
             -1 => sample.Json,
             -2 => sample.Json[..40].Concat(Encoding.UTF8.GetBytes("invalid")).ToArray(),
+            -3 => new byte[44].Append((byte)1).ToArray(),
+            < 0 => new byte[-length],
             _ => sample.Json[..length]
         };
         var path = root.WriteOwnedDay(day, InstanceB, pinned: pinned, raw: Line(sample).Concat(tail).ToArray());

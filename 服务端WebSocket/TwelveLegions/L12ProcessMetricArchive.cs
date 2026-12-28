@@ -1052,6 +1052,11 @@ internal sealed partial class L12ProcessMetricFileArchive : IL12ProcessMetricArc
 
     private static bool IsInterruptedTail(ReadOnlySpan<byte> tail, ReadOnlySpan<byte> prior)
     {
+        // A torn write can leave a zero-filled suffix instead of a partial
+        // envelope. Accept only padding smaller than one block after a
+        // canonical line. Never accept a zero-only file or mixed binary data.
+        if (tail.Length is > 0 and < 4096 && tail.IndexOfAnyExcept((byte)0) < 0)
+            return !prior.IsEmpty;
         // Match the previous canonical envelope, including version, commit and
         // instance up to the interruption. After that, only matching JSON keys
         // and token kinds are allowed. A finished object is not a torn write.
