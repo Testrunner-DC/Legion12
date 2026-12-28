@@ -88,7 +88,7 @@ public sealed partial class L12RoomManager
         var retentionEnvironment = Environment.GetEnvironmentVariable("L12_STORAGE_RETENTION_ENVIRONMENT");
         async Task Sandbox(CancellationToken token)
         {
-            // Test environment uses its independently validated 14-day payload policy below.
+            // Test environment uses its independently validated 7-day payload policy below.
             if (retentionEnvironment == "testrun") return;
             var activeSandboxMatches = _rooms.Values.Where(room => room.IsTraining && room.Game is not null)
                 .Select(room => room.Game!.State.MatchId).ToArray();
@@ -119,9 +119,11 @@ public sealed partial class L12RoomManager
             var active = _rooms.Values.Where(room => room.Game is not null).Select(room => room.Game!.State.MatchId);
             _platform.RunAuditLifecycle(now, holds.Concat(active).Distinct().ToArray(), token);
         }
-        await MatchRecorder.RunStorageSlicesAsync(now,
-            [("Sandbox", Sandbox), ("Card analytics", token => _recorder.RunCardFactStorageMaintenanceIfDueAsync(now,token)),
-             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken);
+        var pending = await MatchRecorder.RunStorageSlicesAsync(now,
+            [("Sandbox", Sandbox), ("Card analytics", token => retentionEnvironment == "testrun"
+                ? Task.CompletedTask : _recorder.RunCardFactStorageMaintenanceIfDueAsync(now,token)),
+             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken, _recorder.StorageSliceOffset);
+        if (pending) _recorder.RequestStorageContinuation();
         return replayCleanup;
     }
 

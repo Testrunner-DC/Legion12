@@ -24,8 +24,8 @@ public sealed class ReplayEvidenceStageCompatibilityTests
         var report = AddBoundBug(fixture, now, roomCode, matchId);
 
         var untriaged = fixture.Store.ReplayEvidenceAt(now);
-        Assert.Empty(untriaged.MatchIds);
-        Assert.Empty(untriaged.RoomCodes);
+        Assert.Equal([matchId], untriaged.MatchIds);
+        Assert.Equal([roomCode], untriaged.RoomCodes);
 
         var updated = fixture.Store.UpdateBug(fixture.Admin, report.Id, status,
             null, null, null);
@@ -59,7 +59,8 @@ public sealed class ReplayEvidenceStageCompatibilityTests
         Assert.Equal("closed", fixture.Store.UpdateBug(fixture.Admin, report.Id,
             "closed", null, null, null, "reviewed terminal evidence",
             closureDisposition: "rejected")!.Status);
-        Assert.Empty(fixture.Store.ReplayEvidenceAt(now).MatchIds);
+        Assert.Equal(["match-reopen"], fixture.Store.ReplayEvidenceAt(now).MatchIds);
+        Assert.Empty(fixture.Store.ReplayEvidenceAt(now.AddDays(15)).MatchIds);
 
         var implementation = fixture.Store.UpdateBug(fixture.Admin, report.Id,
             "implementation", null, null, null)!;
@@ -70,7 +71,7 @@ public sealed class ReplayEvidenceStageCompatibilityTests
         Assert.Equal("resolved", fixture.Store.UpdateBug(fixture.Admin, report.Id,
             "resolved", null, null, null, "reviewed resolved evidence",
             closureDisposition: "rejected")!.Status);
-        Assert.Empty(fixture.Store.ReplayEvidenceAt(now).RoomCodes);
+        Assert.NotEmpty(fixture.Store.ReplayEvidenceAt(now).RoomCodes);
 
         var deploy = fixture.Store.UpdateBug(fixture.Admin, report.Id,
             "deploy", null, null, null)!;
@@ -82,7 +83,7 @@ public sealed class ReplayEvidenceStageCompatibilityTests
     }
 
     [Fact]
-    public void ExactSevenDayCutoffIsInclusiveAndOneTickOlderIsReleased()
+    public void UnresolvedEvidenceSurvivesTheFormerSevenDayCutoff()
     {
         using var fixture = new RankedIdentityFixture();
         var report = AddBoundBug(fixture, DateTimeOffset.UtcNow,
@@ -95,8 +96,8 @@ public sealed class ReplayEvidenceStageCompatibilityTests
         Assert.Equal(["ROOM-cutoff"], exact.RoomCodes);
 
         var expired = fixture.Store.ReplayEvidenceAt(exactCutoff.AddTicks(1));
-        Assert.Empty(expired.MatchIds);
-        Assert.Empty(expired.RoomCodes);
+        Assert.Equal(["match-cutoff"], expired.MatchIds);
+        Assert.Equal(["ROOM-cutoff"], expired.RoomCodes);
     }
 
     [Fact]

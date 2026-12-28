@@ -12,7 +12,7 @@ namespace TwelveLegions.Tests;
 public sealed class SandboxReplayRetentionTests
 {
     [Fact]
-    public async Task WeeklySandboxCleanupPreservesLateBugRoomReference()
+    public async Task DailySandboxCleanupPreservesLateBugRoomReference()
     {
         var directory=TestDirectory("late-bug-hold");
         var now=DateTimeOffset.UtcNow;
@@ -51,7 +51,7 @@ public sealed class SandboxReplayRetentionTests
 
         var initialSchedule = await recorder.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
         Assert.False(initialSchedule.Ran);
-        Assert.Equal(now.AddDays(7), initialSchedule.NextRunUtc);
+        Assert.Equal(now.AddDays(1), initialSchedule.NextRunUtc);
 
         var game = new L12GameEngine(catalog, "sandbox-admin-replay", "SBOX01", 901,
             ["沙盒控制者", "测试对手"], decks, skipPreparation: true, stateFormatVersion: 2);
@@ -113,7 +113,7 @@ public sealed class SandboxReplayRetentionTests
         Assert.Empty(await recorder.ListMatchesForAccountAsync("sandbox-owner", "沙盒控制者"));
         Assert.Null(await recorder.GetMatchForAccountAsync(game.State.MatchId,
             "sandbox-owner", "沙盒控制者"));
-        now = now.AddDays(7);
+        now = now.AddDays(3);
         var boundary = await recorder.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
         Assert.True(boundary.Ran);
         Assert.Equal(0, boundary.Deleted);
@@ -122,7 +122,7 @@ public sealed class SandboxReplayRetentionTests
         var cleanup = await recorder.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
         Assert.True(cleanup.Ran);
         Assert.Equal(1, cleanup.Deleted);
-        Assert.Equal(recorder.NextStorageCleanupUtc(now.AddDays(6)), cleanup.NextRunUtc);
+        Assert.Equal(recorder.NextStorageCleanupUtc(now), cleanup.NextRunUtc);
         Assert.Null(await recorder.GetMatchAsync(game.State.MatchId));
         Assert.True(await recorder.IsSandboxReplayExpiredAsync(game.State.MatchId));
         Assert.Contains(platform.Bugs(null), item => item.Id == bug.Id && item.MatchId == game.State.MatchId);
@@ -145,7 +145,7 @@ public sealed class SandboxReplayRetentionTests
     }
 
     [Fact]
-    public async Task WeeklyScheduleSurvivesRestartAndProtectsActiveSandboxAtBoundary()
+    public async Task DailyScheduleSurvivesRestartAndProtectsActiveSandboxAtBoundary()
     {
         var directory = TestDirectory("weekly-active");
         var path = Path.Combine(directory, "matches.db");
@@ -184,13 +184,13 @@ public sealed class SandboxReplayRetentionTests
             await anomaly.ExecuteNonQueryAsync();
         }
 
-        now = origin.AddDays(6).AddHours(23);
+        now = origin.AddHours(23);
         await using (var restarted = new MatchRecorder(path, () => now))
         {
             await restarted.InitializeAsync();
             var early = await restarted.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
             Assert.False(early.Ran);
-            Assert.Equal(origin.AddDays(7), early.NextRunUtc);
+            Assert.Equal(origin.AddDays(1), early.NextRunUtc);
 
             now = origin.AddDays(7).AddSeconds(1);
             var boundary = await restarted.RunSandboxReplayCleanupIfDueAsync(
@@ -219,16 +219,16 @@ public sealed class SandboxReplayRetentionTests
             }
         }
 
-        now = origin.AddDays(13);
+        now = origin.AddDays(7).AddSeconds(2);
         await using var secondRestart = new MatchRecorder(path, () => now);
         await secondRestart.InitializeAsync();
         var persisted = await secondRestart.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
         Assert.False(persisted.Ran);
-        Assert.Equal(secondRestart.NextStorageCleanupUtc(origin.AddDays(13).AddSeconds(1)), persisted.NextRunUtc);
+        Assert.Equal(secondRestart.NextStorageCleanupUtc(origin.AddDays(7).AddSeconds(1)), persisted.NextRunUtc);
         now = origin.AddDays(14).AddSeconds(1);
-        var nextWeeklyRun = await secondRestart.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
-        Assert.True(nextWeeklyRun.Ran);
-        Assert.Equal(1, nextWeeklyRun.Deleted);
+        var nextDailyRun = await secondRestart.RunSandboxReplayCleanupIfDueAsync(utcNow: now);
+        Assert.True(nextDailyRun.Ran);
+        Assert.Equal(1, nextDailyRun.Deleted);
         Assert.Null(await secondRestart.GetMatchAsync("sandbox-protected"));
         Assert.NotNull(await secondRestart.GetMatchAsync("sandbox-ranked-anomaly"));
         var rankedRowsAfterSecondRun = await ReadPersistenceRowCountsAsync(path,
@@ -294,7 +294,7 @@ public sealed class SandboxReplayRetentionTests
     }
 
     [Fact]
-    public async Task ActiveDatabaseStateAndDurableLeasePreventCleanupAndDuplicateWeeklyRuns()
+    public async Task ActiveDatabaseStateAndDurableLeasePreventCleanupAndDuplicateDailyRuns()
     {
         var directory = TestDirectory("active-and-lease");
         var path = Path.Combine(directory, "matches.db");
@@ -340,7 +340,7 @@ public sealed class SandboxReplayRetentionTests
         await using var reader = await schedule.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         Assert.Equal(now, DateTimeOffset.Parse(reader.GetString(0)));
-        Assert.Equal(first.NextStorageCleanupUtc(now.AddDays(6)), DateTimeOffset.Parse(reader.GetString(1)));
+        Assert.Equal(first.NextStorageCleanupUtc(now), DateTimeOffset.Parse(reader.GetString(1)));
         Assert.True(reader.IsDBNull(2));
         Assert.True(reader.IsDBNull(3));
     }

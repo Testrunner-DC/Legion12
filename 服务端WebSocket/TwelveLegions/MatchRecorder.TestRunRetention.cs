@@ -91,7 +91,7 @@ public sealed partial class MatchRecorder
                         evidenceProvider() ?? throw new InvalidDataException("Bug 回放证据引用快照缺失"),
                         heldMatches, heldRooms, cancellationToken);
                     if (await IsTestRunPurgeEligibleAsync(connection, transaction, item.MatchId,
-                            now.AddDays(-14), cancellationToken))
+                            now.AddDays(-7), cancellationToken))
                     {
                         var metrics = await ReadPlayerReplayPayloadMetricsAsync(connection, transaction,
                             item.MatchId, cancellationToken);
@@ -99,7 +99,21 @@ public sealed partial class MatchRecorder
                             metrics.CommandCount, metrics.PayloadBytes, cancellationToken);
                         var facts = connection.CreateCommand();
                         facts.Transaction = transaction;
-                        facts.CommandText = "DELETE FROM match_card_facts WHERE match_id=$match;";
+                        facts.CommandText = """
+                            DELETE FROM match_card_facts WHERE match_id=$match
+                              AND NOT EXISTS(SELECT 1 FROM matches m WHERE m.match_id=$match
+                                  AND m.mode_id='ranked' AND m.analytics_version>=2
+                                  AND m.effect_version IS NOT NULL AND lower(trim(m.effect_version)) NOT IN ('','unknown')
+                                  AND m.error IS NULL AND m.winner IN (0,1))
+                            """;
+                        if (await SummaryMatchesAsync(connection, transaction, item.MatchId, cancellationToken))
+                        {
+                            facts.CommandText = """
+                                DELETE FROM match_card_facts WHERE match_id=$match;
+                                UPDATE match_card_fact_compactions SET details_pruned_utc=$now WHERE match_id=$match;
+                                """;
+                            facts.Parameters.AddWithValue("$now", now.ToString("O"));
+                        }
                         facts.Parameters.AddWithValue("$match", item.MatchId);
                         await facts.ExecuteNonQueryAsync(cancellationToken);
                         StorageFailureInjector?.Invoke("before-testrun-replay-purge-commit");
@@ -117,6 +131,7 @@ public sealed partial class MatchRecorder
                 }
             }
             L12Log.Info("matchrecorder-testrunretention", $"Test replay retention: visited={visited};pruned={purged};scanRemaining={more};budgetReached={elapsed.Elapsed >= limit}");
+            if (more && _inStorageWindow) RequestStorageContinuation();
             // Conservative metadata backlog, not a claim all unvisited matches are eligible.
             return new(true, purged, commands, bytes, more, now, next);
         }
@@ -197,6 +212,8 @@ public sealed partial class MatchRecorder
             SELECT m.ended_utc,o.payload_json,o.payload_hash,m.mode_id
             FROM matches m LEFT JOIN ranked_settlement_outbox o ON o.match_id=m.match_id
             WHERE m.match_id=$match AND m.ended_utc IS NOT NULL
+              AND m.mode_id<>'tournament' AND m.match_id NOT LIKE 'testrun-acceptance-%'
+              AND NOT EXISTS(SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id)
               AND NOT EXISTS(SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id)
               AND NOT EXISTS(SELECT 1 FROM player_replay_cleanup_match_holds h WHERE h.value=m.match_id)
               AND NOT EXISTS(SELECT 1 FROM player_replay_cleanup_room_holds h WHERE h.value=m.room_code)

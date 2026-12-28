@@ -4,8 +4,8 @@ namespace TwelveLegions.Server;
 
 public sealed partial class MatchRecorder
 {
-    public static readonly TimeSpan SandboxReplayRetention = TimeSpan.FromDays(7);
-    public static readonly TimeSpan SandboxReplayCleanupInterval = TimeSpan.FromDays(7);
+    public static readonly TimeSpan SandboxReplayRetention = TimeSpan.FromDays(3);
+    public static readonly TimeSpan SandboxReplayCleanupInterval = TimeSpan.FromDays(1);
     private static readonly TimeSpan SandboxReplayCleanupLease = TimeSpan.FromHours(2);
 
     private readonly string _sandboxRecorderInstanceId = Guid.NewGuid().ToString("N");
@@ -74,7 +74,15 @@ public sealed partial class MatchRecorder
         await EnsureColumnAsync(connection, "sandbox_replay_cleanup_schedule", "lease_expires_utc", "TEXT");
 
         var schedule = connection.CreateCommand();
-        schedule.CommandText = "SELECT next_run_utc FROM sandbox_replay_cleanup_schedule WHERE singleton_id=1;";
+        schedule.CommandText = """
+            UPDATE sandbox_replay_cleanup_schedule SET next_run_utc=$next
+            WHERE singleton_id=1 AND lease_owner IS NULL
+              AND julianday(next_run_utc)>julianday($next)
+              AND julianday(last_run_utc)<=julianday($now);
+            SELECT next_run_utc FROM sandbox_replay_cleanup_schedule WHERE singleton_id=1;
+            """;
+        schedule.Parameters.AddWithValue("$now", now.ToString("O"));
+        schedule.Parameters.AddWithValue("$next", now.Add(SandboxReplayCleanupInterval).ToString("O"));
         var stored = Convert.ToString(await schedule.ExecuteScalarAsync());
         if (!DateTimeOffset.TryParse(stored, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.RoundtripKind, out var nextRun))
@@ -392,7 +400,7 @@ public sealed partial class MatchRecorder
 
             // Anchor the next weekly sweep to the shared clock rather than this tick's
             // milliseconds, which could otherwise make next week's 04:00 tick miss its due time.
-            var nextRun = NextStorageCleanupUtc(now.AddDays(6));
+            var nextRun = NextStorageCleanupUtc(now);
             using (var finish = connection.BeginTransaction(deferred: false))
             {
                 var updateSchedule = connection.CreateCommand();

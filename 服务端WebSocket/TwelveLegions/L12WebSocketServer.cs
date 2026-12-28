@@ -130,7 +130,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _sandboxReplayMaintenanceInterval = sandboxReplayMaintenanceInterval is { } maintenanceInterval
                                             && maintenanceInterval > TimeSpan.Zero
             ? maintenanceInterval : TimeSpan.FromMinutes(5);
-        _storageSnapshot = storageSnapshot ?? (() => L12ServerStorageMonitor.Read());
+        _storageSnapshot = storageSnapshot ?? (() => _recorder.WithMaintenanceStatus(L12ServerStorageMonitor.Read()));
         _seasonActivationUtcNow = seasonActivationUtcNow ?? (() => DateTimeOffset.UtcNow);
         _transportDiagnostics = transportDiagnostics;
         _presenceRefreshCoalescer = new L12PresenceRefreshSchedule(
@@ -4232,7 +4232,11 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
         _app.MapGet("/api/admin/server-storage", (HttpRequest request) =>
         {
             if (!TryAuthorize(request, L12Permission.AdminSecurityRead, out _, out var failure)) return failure;
-            try { return Results.Ok(_storageSnapshot()); }
+            try
+            {
+                if (request.Query["mediaReview"] == "1") return Results.Ok(_platform.ReviewMediaStorage());
+                return Results.Ok(_storageSnapshot());
+            }
             catch (Exception error)
             {
                 LogAdminReadFailure(request, "server-storage", error);

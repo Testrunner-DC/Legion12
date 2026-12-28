@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-tournament-replay-window",
+  "date": "2026-12-29",
+  "audience": "players",
+  "title": "赛事对局回放保留时间",
+  "changes": [
+    {
+      "category": "tournaments",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/MatchRecorder.PlayerReplayRetention.cs"
+      ],
+      "text": "赛事完赛后，对局回放通常保留 30 天。回放到期后仍可查看赛果。"
+    }
+  ]
+}

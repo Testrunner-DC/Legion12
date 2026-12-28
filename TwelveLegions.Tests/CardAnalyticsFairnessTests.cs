@@ -200,10 +200,10 @@ public sealed class CardAnalyticsFairnessTests
             now.AddDays(-11), null);
         await SeedRetentionFactAsync(connection, "error-ranked-11", "ranked", 2, "effects-v2",
             now.AddDays(-11), 0, "invalid");
-        await SeedRetentionFactAsync(connection, "friendly-7", "friendly", 0, null,
-            now.AddDays(-7), 0);
-        await SeedRetentionFactAsync(connection, "friendly-6", "friendly", 0, null,
-            now.AddDays(-6), 0);
+        await SeedRetentionFactAsync(connection, "friendly-boundary", "friendly", 0, null,
+            now.AddDays(-3), 0);
+        await SeedRetentionFactAsync(connection, "friendly-recent", "friendly", 0, null,
+            now.AddDays(-2), 0);
         await SeedRetentionFactAsync(connection, "sandbox-11", "sandbox", 0, null,
             now.AddDays(-11), 0);
         await SeedRetentionFactAsync(connection, "unrecognized-mode-11", "future-mode", 0, null,
@@ -234,7 +234,7 @@ public sealed class CardAnalyticsFairnessTests
                  WHERE match_id IN ('friendly-11','casual-11','legacy-ranked-11',
                      'draw-ranked-11','error-ranked-11')),
                 (SELECT COUNT(*) FROM match_card_facts
-                 WHERE match_id IN ('friendly-7','friendly-6','sandbox-11','active-old','unrecognized-mode-11',
+                 WHERE match_id IN ('friendly-boundary','friendly-recent','sandbox-11','active-old','unrecognized-mode-11',
                      'ranked-7-compacted','ranked-31-uncompacted')),
                 (SELECT COUNT(*) FROM match_card_facts WHERE match_id='ranked-31-compacted'),
                 (SELECT COUNT(*) FROM match_card_fact_summaries WHERE match_id='ranked-31-compacted'),
@@ -253,6 +253,27 @@ public sealed class CardAnalyticsFairnessTests
         Assert.True(reader.GetInt32(5) > 0);
         Assert.Equal(1, reader.GetInt32(6));
         Assert.Equal(0, reader.GetInt32(7));
+    }
+
+    [Fact]
+    public async Task CorruptSummaryBlocksOnlyItsOwnPageAndCannotDiscardFacts()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var path = Path.Combine(TestDirectory("fact-mismatch"), "matches.db");
+        await using var recorder = new MatchRecorder(path, () => now);
+        await recorder.InitializeAsync();
+        await using var db = new SqliteConnection($"Data Source={path}");
+        await db.OpenAsync();
+        for (var i = 0; i < 26; i++)
+            await SeedRetentionFactAsync(db, $"r{i:00}", "ranked", 2, "effects", now.AddDays(-10), 0);
+        Assert.Equal(26, await recorder.CompactCompletedCardFactsBatchAsync());
+        using var command = db.CreateCommand();
+        command.CommandText = "UPDATE match_card_fact_summaries SET drawn=99 WHERE match_id<>'r25'";
+        Assert.True(await command.ExecuteNonQueryAsync() >= 25);
+        var result = await recorder.RunCardFactStorageMaintenanceIfDueAsync(now, timeBudget:TimeSpan.FromSeconds(5));
+        Assert.Equal(1, result.Pruned);
+        command.CommandText = "SELECT COUNT(DISTINCT match_id) FROM match_card_facts WHERE match_id<>'r25'";
+        Assert.Equal(25L, await command.ExecuteScalarAsync());
     }
 
     private static async Task SeedMatchAsync(SqliteConnection connection, string matchId, string mode,

@@ -117,6 +117,8 @@ foreach($scenario in $cases) {
             Assert-Case ($retired.status -ceq 'removed' -and $retired.keptSidecars) 'receipt'
             $marker=Get-Content "$backupRoot/$name.cold-verified.json" -Raw|ConvertFrom-Json
             Assert-Case ((Get-FileHash (Join-Path $marker.coldPath $name)).Hash -ieq $digest) 'cold readback'
+            $registered = Get-Content -LiteralPath (Join-Path $marker.coldPath 'nas-group.json') -Raw | ConvertFrom-Json
+            Assert-Case ($registered.pinned -and !$registered.cleanupEligible -and $registered.files.Count -eq 3) 'protected group'
         }
     }
     if ($scenario -eq 'inventory-no-refs'){Assert-Case ($result.missingReferenceDirs -contains 'reconciled-failures') 'missing refs not reported'}

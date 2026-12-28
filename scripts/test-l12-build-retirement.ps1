@@ -25,6 +25,17 @@ function New-FixtureBuild([string]$name,[int]$age) {
     Set-Content -LiteralPath $dll -Value 'synthetic'
     Set-Content -LiteralPath "$path/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt" -Value $dll
     [IO.File]::SetLastWriteTimeUtc($dll,$timestamp.UtcDateTime)
+    if ($name -like 'native-*') {
+        $nativePath=Join-Path $path 'bin/runtimes/linux-x64/native'
+        $null=New-Item -ItemType Directory -Path $nativePath
+        $copy=Join-Path $nativePath 'libSkiaSharp.so'
+        Set-Content -LiteralPath $copy 'synthetic copy'
+        Add-Content -LiteralPath "$path/obj/TwelveLegions.Tests.csproj.FileListAbsolute.txt" $copy
+        [IO.File]::SetLastWriteTimeUtc($copy,$timestamp.UtcDateTime)
+        foreach ($directory in Get-ChildItem -LiteralPath "$path/bin" -Directory -Recurse) {
+            [IO.Directory]::SetLastWriteTimeUtc($directory.FullName,$timestamp.UtcDateTime)
+        }
+    }
     if ($name -in 'clean','cardchanged') {
         $cardCopies = Join-Path $path 'bin/TwelveLegions.Tests/release/TwelveLegions/Data'
         $null = New-Item -ItemType Directory -Path $cardCopies
@@ -158,15 +169,19 @@ try {
     $missing = @(Invoke-L12BuildRetirement -Root $fixture | Where-Object reason -eq 'missing-bin')
     Assert-Case ($missing.Count -eq 1 -and $missing[0].status -eq 'protected' -and $missing[0].bytes -eq 0 -and
         (Get-Content -LiteralPath $missing[0].path -Raw | ConvertFrom-Json).receipt -eq $missingReceipt) 'missing output must stay protected'
-    $null = New-FixtureBuild 'oldest-fresh' 6
-    $null = New-FixtureBuild 'newer-fresh' 4
-    $null = New-FixtureBuild 'newest-fresh' 2
+    $null = New-FixtureBuild 'oldest-fresh' 2
+    $null = New-FixtureBuild 'newer-fresh' 1
+    $null = New-FixtureBuild 'newest-fresh' 0
     $second = @(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
     Assert-Case ($second.Count -eq 2 -and (Test-Path "$cache/oldest-fresh/bin")) 'minimum age or retirement count'
     Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired').Count -eq 0) 'repeat retirement'
-    foreach ($size in @(-1L, 'unknown', '0', 10GB, (10GB + 1))) {
+    foreach ($size in @(-1L, 'unknown', '0')) {
         $script:available=$size
         Assert-Case ((Get-L12BuildRetentionHours) -eq 168) 'normal or uncertain capacity'
+    }
+    foreach ($size in @(10GB, (10GB + 1))) {
+        $script:available=$size
+        Assert-Case ((Get-L12BuildRetentionHours) -eq 72) 'normal capacity three days'
     }
     $script:available=10GB - 1
     $low=@(Invoke-L12BuildRetirement -Root $fixture | Where-Object status -eq 'eligible')
@@ -179,7 +194,7 @@ try {
     $null=New-FixtureBuild 'hot-one' 0
     $null=New-FixtureBuild 'hot-two' 0
     $low=@(Invoke-L12BuildRetirement -Root $fixture -Apply | Where-Object status -eq 'retired')
-    Assert-Case ($low.Count -eq 3 -and $low[0].path -eq (Join-Path $cache 'oldest-fresh/bin') -and
+    Assert-Case ($low.Count -eq 2 -and $low[0].path -eq (Join-Path $cache 'oldest-fresh/bin') -and
         (Test-Path "$cache/under-a-day/bin") -and (Test-Path "$cache/oldest-fresh/obj")) 'low-space oldest-first scope'
     Assert-Case (@(Invoke-L12BuildRetirement -Root $fixture | Where-Object status -eq 'eligible').Count -eq 0) 'repeat after low space'
     Write-Host '[STORE-02F] Low space, capacity recovery, hot builds, newest two, oldest-first and repeat passed.'
@@ -188,6 +203,45 @@ try {
     if ($link.FullName -eq (Join-Path $cache 'linked/bin/redirect') -and $link.LinkType -eq 'Junction') { $link.Delete() }
 }
 
+# A complete, receipt-bound native retirement is reconstructible. Missing
+# receipt, altered sibling, altered log and new content must remain protected.
+$script:available=20GB
+$runFolder=Join-Path $fixture ("artifacts/local-retirement/native-copies/runs/"+[guid]::NewGuid().ToString('N'))
+$null=New-Item -ItemType Directory $runFolder
+foreach ($case in 'native-ok','native-nolog','native-edited','native-extra','native-incomplete') {
+    $receipt=New-FixtureBuild $case 4
+    $bin=Join-Path $cache "$case/bin"
+    $copy=Join-Path $bin 'runtimes/linux-x64/native/libSkiaSharp.so'
+    $sha=(Get-FileHash -LiteralPath $copy).Hash
+    $len=(Get-Item -LiteralPath $copy).Length
+    $token='1'*64
+    $resultLog=Join-Path $runFolder ([guid]::NewGuid().ToString('N')+'.files.jsonl')
+    $escaped=$false
+    try { $null=New-L12NativeBuildProof $fixture $receipt $bin @(@{target=$receipt;bytes=$len;sha256=$sha}) }
+    catch { $escaped=$_.Exception.Message -eq 'native-copy-scope' }
+    Assert-Case $escaped 'native proof must not open arbitrary indexed paths'
+    $bridge=New-L12NativeBuildProof $fixture $receipt $bin @(@{target=$copy;bytes=$len;sha256=$sha})
+    Assert-Case ($null -ne $bridge) 'missing preimage'
+    Remove-Item -LiteralPath $copy
+    $nativeParent=Split-Path $copy -Parent
+    [IO.Directory]::SetLastWriteTimeUtc($nativeParent,[DateTime]::UtcNow.AddDays(-4).AddMinutes(5))
+    @(@{event='session';bin=$bin;index=$token;apply=$true},
+      @{event='intent';target=$copy;bytes=$len;sha256=$sha},
+      @{event='removed';target=$copy;bytes=$len},
+      @{event='complete';removed=1;restored=0})|ForEach-Object {$_|ConvertTo-Json -Compress}|Set-Content -LiteralPath $resultLog
+    if ($case -ne 'native-incomplete') {
+        Save-L12NativeBuildProof $fixture $bridge @{status='complete';bin=$bin;removed=1;restored=0;log=$resultLog} $token
+    }
+    if ($case -eq 'native-nolog') { Add-Content -LiteralPath $resultLog 'altered' }
+    if ($case -eq 'native-edited') { Set-Content -LiteralPath "$bin/TwelveLegions.Tests.dll" 'changed' }
+    if ($case -eq 'native-extra') { Set-Content -LiteralPath "$bin/extra.dll" 'unknown' }
+}
+$nativePreview=@(Invoke-L12BuildRetirement -Root $fixture|Where-Object {$_.path -like '*\native-*\bin' -and $_.status -eq 'eligible'})
+Assert-Case ($nativePreview.Count -eq 1 -and $nativePreview[0].path -eq (Join-Path $cache 'native-ok/bin') -and
+    $nativePreview[0].bytes -eq (Get-Item "$cache/native-ok/bin/TwelveLegions.Tests.dll").Length) 'native proof bridge preview'
+$nativeApply=@(Invoke-L12BuildRetirement -Root $fixture -Apply|Where-Object {$_.path -like '*\native-*\bin' -and $_.status -eq 'retired'})
+Assert-Case ($nativeApply.Count -eq 1 -and !(Test-Path "$cache/native-ok/bin") -and (Test-Path "$cache/native-ok/obj")) 'native proof bridge apply'
+Write-Host '[ST-04] whole bin follows complete native proofs only'
 # Drive the existing TRX supervisor, keeping both tracking hooks scoped to this
 # fixture. The deeply nested build is outside the production depth allowlist.
 function Invoke-FixtureTest {

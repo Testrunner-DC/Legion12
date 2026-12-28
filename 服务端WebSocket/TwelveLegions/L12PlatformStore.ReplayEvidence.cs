@@ -4,6 +4,20 @@ public sealed partial class L12PlatformStore
 {
     internal static readonly TimeSpan BugReplayEvidenceMaximumAge = TimeSpan.FromDays(7);
 
+    internal bool TournamentReplayMayExpire(string tournamentId, DateTimeOffset now)
+    {
+        var pins = Environment.GetEnvironmentVariable("L12_PINNED_TOURNAMENT_IDS");
+        if (pins?.Split(',', StringSplitOptions.TrimEntries).Contains(tournamentId, StringComparer.OrdinalIgnoreCase) == true)
+            return false;
+        lock (_gate)
+        {
+            var row = _data.Tournaments.SingleOrDefault(t => t.Id == tournamentId);
+            return row is { Status: "completed", CompletedAt: { } completed }
+                && completed > DateTimeOffset.UnixEpoch && completed < now.AddDays(-30)
+                && !row.JudgeCases.Any(BlocksProgress);
+        }
+    }
+
     // Only identifiers are copied: no report text, histories or player data in maintenance caches.
     internal L12ReplayEvidenceReferences UnresolvedReplayEvidence()
         => ReplayEvidenceAt(DateTimeOffset.UtcNow);
@@ -18,12 +32,11 @@ public sealed partial class L12PlatformStore
             foreach (var matchId in RankedIntegrityProtectedMatchIds()) Add(matches, matchId);
             foreach (var report in _data.BugReports)
             {
-                // A report protects replay payload only after human triage, only for an explicit
-                // top-level binding, and never beyond the short diagnostic window. Auto-captured
-                // diagnostics may describe a stale page/session and must not create fuzzy holds.
-                if (report.Status is not ("confirmed" or "in-progress" or "decision"
-                        or "implementation" or "retest" or "deploy")
-                    || report.CreatedAt.ToUniversalTime() < cutoff) continue;
+                // Only explicit top-level bindings are trustworthy. Keep them through the
+                // investigation and for the following two weeks, including a reopened case.
+                if (report.Status is "closed" or "resolved"
+                    && report.UpdatedAt > DateTimeOffset.UnixEpoch
+                    && report.UpdatedAt < utcNow.AddDays(-14)) continue;
                 Add(matches, report.MatchId);
                 Add(rooms, report.RoomCode);
             }

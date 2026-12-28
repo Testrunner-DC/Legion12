@@ -262,6 +262,35 @@ foreach ($item in $candidates) {
         if (-not (Test-Path -LiteralPath $target)) { [IO.File]::Copy((Join-Path $localDir $key), $target, $false) }
         Confirm-SnapshotFile $target $files[$key]
     }
+    # A successful transfer may become the only copy. Register it, but never
+    # treat a transfer receipt as approval to remove the new recovery point.
+    $manifestPath = Join-Path $coldDir 'nas-group.json'
+    $members = @(foreach ($key in $files.Keys) {
+        $member = Get-Item -LiteralPath (Join-Path $coldDir $key) -Force
+        [ordered]@{path=$key;bytes=$member.Length;sha256=$files[$key]}
+    })
+    if (@(Get-ChildItem -LiteralPath $coldDir -Force | Where-Object {
+        $_.Name -cnotin @($files.Keys) -and $_.Name -cne 'nas-group.json'
+    }).Count) { throw '冷存组有额外项目，保留现场' }
+    if (!(Test-Path -LiteralPath $manifestPath)) {
+        $manifest = [ordered]@{schema=1;status='verified';layout='legacy-in-place';group=(Split-Path $coldDir -Leaf)
+            pinned=$true;cleanupEligible=$false;completedUtc=[DateTimeOffset]::UtcNow.ToString('o')
+            fileCount=$members.Count;files=$members}
+        $json = $manifest | ConvertTo-Json -Depth 5
+        $writer = [IO.File]::Open($manifestPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $writer.Write([Text.Encoding]::UTF8.GetBytes($json));$writer.Flush($true) } finally { $writer.Dispose() }
+    }
+    $entry = Get-Item -LiteralPath $manifestPath -Force
+    if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or $entry.Length -gt 16384) { throw '冷存清单类型异常' }
+    $bound = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+    if ($bound.schema -ne 1 -or $bound.status -cne 'verified' -or $bound.group -cne (Split-Path $coldDir -Leaf) -or
+        $bound.pinned -isnot [bool] -or !$bound.pinned -or $bound.cleanupEligible -isnot [bool] -or $bound.cleanupEligible -or
+        $bound.files.Count -ne 3 -or $bound.fileCount -ne 3) { throw '冷存组未固定，保留服务器原件' }
+    foreach ($m in $members) {
+        if (@($bound.files | Where-Object { $_.path -ceq $m.path -and $_.sha256 -ceq $m.sha256 -and $_.bytes -eq $m.bytes }).Count -ne 1) {
+            throw '冷存清单与副本不符'
+        }
+    }
     $proof = [ordered]@{ schema=1; verified=$true; archive=$name; sha256=$item.sha256; bytes=$item.bytes
         proofSha256=$item.proofSha256; checksumSha256=$item.checksumSha256
         coldPath=$coldDir; verifiedAtUtc=[DateTimeOffset]::UtcNow.ToString('o') }

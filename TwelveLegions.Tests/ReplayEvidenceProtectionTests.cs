@@ -6,7 +6,7 @@ namespace TwelveLegions.Tests;
 public sealed class ReplayEvidenceProtectionTests
 {
     [Fact]
-    public void OnlyTriagedRecentExplicitBugBindingsProtectReplayPayload()
+    public void ExplicitBugBindingsRemainProtectedUntilTwoWeeksAfterClosure()
     {
         var path = Path.Combine(Path.GetTempPath(), "l12-replay-evidence",
             Guid.NewGuid().ToString("N"), "platform.json");
@@ -18,7 +18,7 @@ public sealed class ReplayEvidenceProtectionTests
             new L12ClientConnectionDiagnosticView(now, "/battle", "ok", 200, "ok", 200,
                 "open", null, null, null, null, 0, "CLIENT", "client", null, "ready", "ok", "none"),
             new L12ConnectionClaimDiagnosticView(now, "ready", 1, null, "CLAIM", "claim", null, null));
-        Assert.Empty(store.ReplayEvidenceAt(now).MatchIds); // untriaged reports do not hold payloads
+        Assert.Equal(["primary"], store.ReplayEvidenceAt(now).MatchIds);
         var admin = new L12AccountView("fixture-admin", "fixture", "admin", now, false);
         foreach (var status in new[] { "confirmed", "in-progress" })
         {
@@ -30,14 +30,14 @@ public sealed class ReplayEvidenceProtectionTests
             Assert.DoesNotContain("claim", evidence.MatchIds);
         }
         store.UpdateBug(admin, report.Id, "closed", null, null, null, "回放证据已审查", closureDisposition: "rejected");
-        Assert.Empty(store.ReplayEvidenceAt(now).MatchIds);
+        Assert.Equal(["primary"], store.ReplayEvidenceAt(now).MatchIds);
         store.UpdateBug(admin, report.Id, "new", null, null, null);
-        Assert.Empty(new L12PlatformStore(path).ReplayEvidenceAt(now).MatchIds);
+        Assert.Equal(["primary"], new L12PlatformStore(path).ReplayEvidenceAt(now).MatchIds);
         store.UpdateBug(admin, report.Id, "confirmed", null, null, null);
-        Assert.Empty(store.ReplayEvidenceAt(
-            report.CreatedAt.Add(L12PlatformStore.BugReplayEvidenceMaximumAge).AddTicks(1)).MatchIds);
+        Assert.Equal(["primary"], store.ReplayEvidenceAt(report.CreatedAt.AddDays(45)).MatchIds);
         store.UpdateBug(admin, report.Id, "closed", null, null, null, "超过保留期限", closureDisposition: "rejected");
-        Assert.Empty(store.ReplayEvidenceAt(now).RoomCodes);
+        Assert.Equal(["PRIMARY"], store.ReplayEvidenceAt(now.AddDays(14)).RoomCodes);
+        Assert.Empty(store.ReplayEvidenceAt(now.AddDays(15)).RoomCodes);
         Assert.Single(store.Bugs(null)); // Cleanup protection never deletes the report itself.
     }
 }

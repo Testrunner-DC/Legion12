@@ -8,7 +8,7 @@ public sealed partial class MatchRecorder
     // Detailed facts are short-lived diagnostic material. Ranked analytic matches are compacted
     // before pruning, so long-term reports continue to use the durable per-match summaries.
     internal static readonly TimeSpan DetailedCardFactRetention = TimeSpan.FromDays(7);
-    internal static readonly TimeSpan NonAnalyticCardFactRetention = TimeSpan.FromDays(7);
+    internal static readonly TimeSpan NonAnalyticCardFactRetention = TimeSpan.FromDays(3);
     private readonly SemaphoreSlim _cardFactMaintenanceGate = new(1, 1);
     private long _nextCardFactMaintenanceUtcTicks = DateTimeOffset.MinValue.UtcDateTime.Ticks;
     internal sealed record CardFactMaintenanceSnapshot(DateTimeOffset CheckedAt, int Compacted,
@@ -19,6 +19,8 @@ public sealed partial class MatchRecorder
     {
         var command = connection.CreateCommand();
         command.CommandText = """
+            CREATE INDEX IF NOT EXISTS ix_matches_cleanup_ended ON matches(ended_utc,match_id)
+                WHERE ended_utc IS NOT NULL;
             CREATE TABLE IF NOT EXISTS match_card_fact_summaries (
                 match_id TEXT NOT NULL,
                 player_index INTEGER NOT NULL,
@@ -73,25 +75,15 @@ public sealed partial class MatchRecorder
         await EnsureColumnAsync(connection, "match_card_fact_compactions", "hand_summary_json", "TEXT");
     }
 
-    private static async Task CompactCardFactsForMatchAsync(SqliteConnection connection,
-        SqliteTransaction transaction, string matchId, string compactedUtc, L12GameEngine? engine = null)
-    {
-        var clear = connection.CreateCommand();
-        clear.Transaction = transaction;
-        clear.CommandText = "DELETE FROM match_card_fact_summaries WHERE match_id=$match;";
-        clear.Parameters.AddWithValue("$match", matchId);
-        await clear.ExecuteNonQueryAsync();
-
-        var summarize = connection.CreateCommand();
-        summarize.Transaction = transaction;
-        summarize.CommandText = """
-            INSERT INTO match_card_fact_summaries(
+    private const string SummaryColumns = """
                 match_id,player_index,card_id,drawn,played,activated_sample,settled_sample,
                 resolved_sample,negated_sample,fizzled_sample,observed_sample,first_draw_turn,
                 first_play_turn,activated,resolved,negated,fizzled,exact_facts,inferred_facts,
                 partial_facts,draw_exact,draw_inferred,draw_partial,play_exact,play_inferred,
                 play_partial,activation_exact,activation_inferred,activation_partial,
-                settlement_exact,settlement_inferred,settlement_partial)
+                settlement_exact,settlement_inferred,settlement_partial
+                """;
+    private const string SummarySelect = """
             SELECT f.match_id,f.player_index,f.card_id,
                    MAX(CASE WHEN f.kind='draw' AND f.coverage='exact' THEN 1 ELSE 0 END),
                    MAX(CASE WHEN f.kind='play' AND f.coverage='exact' THEN 1 ELSE 0 END),
@@ -133,8 +125,42 @@ public sealed partial class MatchRecorder
               AND lower(trim(m.effect_version))<>'unknown'
               AND m.ended_utc IS NOT NULL AND m.error IS NULL
               AND m.winner IN (0,1)
-            GROUP BY f.match_id,f.player_index,f.card_id;
+            GROUP BY f.match_id,f.player_index,f.card_id
             """;
+
+    // Recompute from immutable facts under the deleting transaction. Verify both
+    // directions so an absent card, an extra card or an altered counter stops deletion.
+    private static async Task<bool> SummaryMatchesAsync(SqliteConnection db, SqliteTransaction tx,
+        string matchId, CancellationToken token)
+    {
+        using var check = db.CreateCommand();
+        check.Transaction = tx;
+        check.CommandText = $"""
+            WITH expected({SummaryColumns}) AS ({SummarySelect}),
+                 stored AS (SELECT {SummaryColumns} FROM match_card_fact_summaries WHERE match_id=$match)
+            SELECT EXISTS(SELECT 1 FROM match_card_fact_compactions
+                          WHERE match_id=$match AND summary_schema_version=1 AND details_pruned_utc IS NULL
+                            AND source_fact_count=(SELECT COUNT(*) FROM match_card_facts WHERE match_id=$match)
+                            AND source_fact_max_id=(SELECT MAX(id) FROM match_card_facts WHERE match_id=$match))
+               AND NOT EXISTS(SELECT * FROM expected EXCEPT SELECT * FROM stored)
+               AND NOT EXISTS(SELECT * FROM stored EXCEPT SELECT * FROM expected);
+            """;
+        check.Parameters.AddWithValue("$match", matchId);
+        return Convert.ToInt64(await check.ExecuteScalarAsync(token)) == 1;
+    }
+
+    private static async Task CompactCardFactsForMatchAsync(SqliteConnection connection,
+        SqliteTransaction transaction, string matchId, string compactedUtc, L12GameEngine? engine = null)
+    {
+        var clear = connection.CreateCommand();
+        clear.Transaction = transaction;
+        clear.CommandText = "DELETE FROM match_card_fact_summaries WHERE match_id=$match;";
+        clear.Parameters.AddWithValue("$match", matchId);
+        await clear.ExecuteNonQueryAsync();
+
+        var summarize = connection.CreateCommand();
+        summarize.Transaction = transaction;
+        summarize.CommandText = $"INSERT INTO match_card_fact_summaries({SummaryColumns}) {SummarySelect}";
         summarize.Parameters.AddWithValue("$match", matchId);
         await summarize.ExecuteNonQueryAsync();
 
@@ -214,8 +240,18 @@ public sealed partial class MatchRecorder
         return compacted;
     }
 
-    internal async Task<int> PruneCompactedCardFactDetailsAsync(DateTimeOffset? utcNow = null,
+    internal Task<int> PruneCompactedCardFactDetailsAsync(DateTimeOffset? utcNow = null,
         int limit = 100, CancellationToken cancellationToken = default)
+        => PrunePageAsync(new FactCursor(), utcNow, limit, cancellationToken);
+
+    private sealed class FactCursor
+    {
+        internal string Ended = "", Id = "";
+        internal int Read, Blocked;
+    }
+
+    private async Task<int> PrunePageAsync(FactCursor cursor, DateTimeOffset? utcNow,
+        int limit, CancellationToken cancellationToken)
     {
         var now = (utcNow ?? _utcNow()).ToUniversalTime();
         var analyticCutoff = now.Subtract(DetailedCardFactRetention).ToString("O");
@@ -232,9 +268,13 @@ public sealed partial class MatchRecorder
                             THEN 1 ELSE 0 END AS requires_summary
                 FROM matches m
                 WHERE m.mode_id IN ('casual','friendly','ranked') AND m.ended_utc IS NOT NULL
+                  AND m.ended_utc<$nonAnalyticCutoff
+                  AND (m.ended_utc,m.match_id)>($after,$afterId)
+                  AND NOT EXISTS (SELECT 1 FROM match_card_fact_compactions done
+                                  WHERE done.match_id=m.match_id AND done.details_pruned_utc IS NOT NULL)
                   AND EXISTS(SELECT 1 FROM match_card_facts f WHERE f.match_id=m.match_id)
             )
-            SELECT candidate.match_id,candidate.requires_summary
+            SELECT candidate.match_id,candidate.requires_summary,candidate.ended_utc
             FROM candidates candidate
             WHERE (candidate.requires_summary=0 AND candidate.ended_utc<$nonAnalyticCutoff)
                OR (candidate.requires_summary=1 AND candidate.ended_utc<$analyticCutoff
@@ -248,22 +288,40 @@ public sealed partial class MatchRecorder
         select.Parameters.AddWithValue("$analyticCutoff", analyticCutoff);
         select.Parameters.AddWithValue("$nonAnalyticCutoff", nonAnalyticCutoff);
         select.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
-        var candidates = new List<(string MatchId, bool RequiresSummary)>();
+        select.Parameters.AddWithValue("$after", cursor.Ended);
+        select.Parameters.AddWithValue("$afterId", cursor.Id);
+        var candidates = new List<(string MatchId, bool RequiresSummary, string Ended)>();
         await using (var reader = await select.ExecuteReaderAsync(cancellationToken))
             while (await reader.ReadAsync(cancellationToken))
-                candidates.Add((reader.GetString(0), reader.GetInt32(1) == 1));
+                candidates.Add((reader.GetString(0), reader.GetInt32(1) == 1, reader.GetString(2)));
+        cursor.Read = candidates.Count;
 
         var pruned = 0;
         foreach (var candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+            cursor.Ended = candidate.Ended;
+            cursor.Id = candidate.MatchId;
+            if (candidate.RequiresSummary && !await SummaryMatchesAsync(connection, transaction,
+                    candidate.MatchId, cancellationToken))
+            {
+                cursor.Blocked++;
+                if (cursor.Blocked == 1)
+                    L12Log.Warn("matchrecorder-storagemaintenance", "Card summary mismatch; detail retained");
+                continue;
+            }
             var delete = connection.CreateCommand();
             delete.Transaction = transaction;
             delete.CommandText = """
                 DELETE FROM match_card_facts WHERE match_id=$match AND EXISTS(
                     SELECT 1 FROM matches m WHERE m.match_id=$match
                       AND m.mode_id IN ('casual','friendly','ranked') AND m.ended_utc IS NOT NULL
+                      AND (m.mode_id<>'ranked' OR m.ended_utc<$analyticCutoff)
+                      AND NOT EXISTS (SELECT 1 FROM ranked_recovery_quarantine r WHERE r.match_id=m.match_id)
+                      AND NOT EXISTS (SELECT 1 FROM ranked_settlement_outbox o WHERE o.match_id=m.match_id AND o.status<>'applied')
+                      AND NOT EXISTS (SELECT 1 FROM ranked_match_runtime r WHERE r.match_id=m.match_id
+                          AND (r.status<>'completed' OR NOT EXISTS(SELECT 1 FROM ranked_settlement_outbox o WHERE o.match_id=m.match_id)))
                       AND CASE WHEN m.mode_id='ranked' AND m.analytics_version>=2
                               AND m.effect_version IS NOT NULL AND trim(m.effect_version)<>''
                               AND lower(trim(m.effect_version))<>'unknown'
@@ -323,24 +381,27 @@ public sealed partial class MatchRecorder
             var compacted = 0;
             var pruned = 0;
             var batches = 0;
+            var cursor = new FactCursor();
             var backlogLikely = false;
             do
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var compactedBatch = await CompactCompletedCardFactsBatchAsync(25, cancellationToken);
-                var prunedBatch = await PruneCompactedCardFactDetailsAsync(now, 25, cancellationToken);
+                var prunedBatch = await PrunePageAsync(cursor, now, 25, cancellationToken);
                 compacted += compactedBatch;
                 pruned += prunedBatch;
                 batches++;
-                backlogLikely = compactedBatch == 25 || prunedBatch == 25;
+                backlogLikely = compactedBatch == 25 || cursor.Read == 25;
                 if (!backlogLikely) break;
             } while (batches < maxBatches && timer.Elapsed < budget);
 
             var oldestPending = await ReadOldestPendingCardFactMaintenanceAsync(now, cancellationToken);
             var budgetReached = backlogLikely && (batches == maxBatches || timer.Elapsed >= budget);
             LastCardFactMaintenance = new(now, compacted, pruned, batches, oldestPending, budgetReached);
+            if (_inStorageWindow && budgetReached) RequestStorageContinuation();
+            if (cursor.Blocked != 0) _storageMismatch = true;
             Volatile.Write(ref _nextCardFactMaintenanceUtcTicks,
-                NextStorageCleanupUtc(now).UtcDateTime.Ticks);
+                (_inStorageWindow && budgetReached ? now.AddMinutes(1) : NextStorageCleanupUtc(now)).UtcDateTime.Ticks);
             L12Log.Info("matchrecorder-cardanalyticsstorage", $"Card fact maintenance: compacted={compacted};pruned={pruned};batches={batches};"
                 + $"oldestPendingEndedUtc={oldestPending?.ToString("O") ?? "none"};budgetReached={budgetReached}");
             return (compacted, pruned);
@@ -366,7 +427,7 @@ public sealed partial class MatchRecorder
                 THEN (NOT EXISTS(SELECT 1 FROM match_card_fact_compactions c WHERE c.match_id=m.match_id)
                       OR (m.ended_utc<$analyticCutoff
                           AND EXISTS(SELECT 1 FROM match_card_facts f WHERE f.match_id=m.match_id)))
-                ELSE (m.ended_utc<$nonAnalyticCutoff
+                ELSE ((m.mode_id<>'ranked' OR m.ended_utc<$analyticCutoff) AND m.ended_utc<$nonAnalyticCutoff
                       AND EXISTS(SELECT 1 FROM match_card_facts f WHERE f.match_id=m.match_id)) END
             ORDER BY m.ended_utc,m.match_id LIMIT 1;
             """;

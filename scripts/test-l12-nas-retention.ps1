@@ -105,3 +105,25 @@ try{ $null=& $scriptPath -PolicyPath $policy -ReceiptDirectory $receipts -Mode A
 catch{ $rejected=$_.Exception.Message -match 'PROOF_BLOCKED' }
 if(!$rejected -or !(Test-Path -LiteralPath "$target/data/not-listed") -or !(Test-Path -LiteralPath $meta)){throw 'unexpected deletion'}
 "NAS retention passed. Synthetic test-a and test-b retired in order. Evidence $work"
+
+# Synthetic production snapshots are older than the normal 90-day floor.
+# Their creation times, not the copy dates, drive the seven-day keep set.
+foreach ($i in 1..7) {
+    $d=[DateTimeOffset]::UtcNow.AddDays(-130-$i)
+    $name='formal-'+$i
+    $folder=Join-Path $nas "formal-server-backups/$name"
+    $null=New-Item -ItemType Directory -Path $folder -Force
+    $pack='runtime-before-abcdef123456-'+$d.ToString('yyyyMMddTHHmmssZ')+'.tar.gz'
+    Set-Content -LiteralPath "$folder/$pack" -Value "formal-$i"
+    Set-Content -LiteralPath "$folder/$pack.sha256" -Value (Get-FileHash "$folder/$pack").Hash
+    $files=@(foreach($file in Get-ChildItem -LiteralPath $folder -File){
+        @{path=$file.Name;bytes=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName).Hash}
+    })
+    @{schema=1;status='verified';cleanupEligible=$true;pinned=$false;group=$name;layout='grouped';
+      completedUtc=$d.ToString('o');files=$files;fileCount=2}|ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$folder/nas-group.json"
+}
+$run=& $scriptPath -PolicyPath $policy -ReceiptDirectory $receipts -Mode Plan
+$tiers=Get-Content -LiteralPath $run.receiptPath -Raw|ConvertFrom-Json
+if (@($tiers.inventory | Where-Object { $_.name -like '*formal-server-backups*' -and $_.reason -in 'calendar','recent' }).Count -ne 7) {
+    throw 'production snapshot calendar retention failed'
+}

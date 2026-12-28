@@ -22,6 +22,21 @@ def copy(day, where="nas", **kw):
 
 
 class ReviewTests(unittest.TestCase):
+    def test_independent_local_and_remote_slots_and_copy_before_release(self):
+        rows = [copy(0, "opt"), copy(1, "www"), copy(2, "opt"), copy(1, "opt"),
+                copy(0, "test"), copy(2, "test")]
+        rows += [copy(i, registered=True) for i in range(3, 18)]
+        result = review(rows, NOW)["rotation"]
+        self.assertEqual(set(result["keep"]["production"]), {rows[0]["digest"], rows[1]["digest"]})
+        self.assertTrue(all(copy(i)["digest"] in result["keep"]["nas"] for i in range(3, 10)))
+        self.assertEqual(2, len(result["keep"]["test"]))
+        self.assertFalse(result["remove"])
+        self.assertIn("copy-and-verify-first", {a["target"] for a in result["actions"]})
+        rows += [copy(2, registered=True)]
+        self.assertIn("review-local-locks", {a["target"] for a in review(rows, NOW)["rotation"]["actions"]})
+        self.assertNotIn("review-local-locks",
+                         {a["target"] for a in review(rows, NOW, unknown=1)["rotation"]["actions"]})
+
     def test_retention_is_a_union_and_never_a_deletion_permit(self):
         rows = [copy(i) for i in range(100)]
         result = review(rows + [copy(0, "opt"), copy(1, "www"), copy(2, "test")], NOW)

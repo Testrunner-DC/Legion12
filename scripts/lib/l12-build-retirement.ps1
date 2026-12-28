@@ -49,8 +49,80 @@ function Get-L12BuildProof {
     return [pscustomobject]@{ run=$run; utc=$utc; hash=(Get-FileHash -LiteralPath $Receipt -ErrorAction Stop).Hash }
 }
 
+# Bind the signed build inventory to a completed STORE-02H removal. Missing
+# files participate only in the old digest. They never enter the erase list.
+function New-L12NativeBuildProof([string]$Root,[string]$Receipt,[string]$Bin,$Targets) {
+    $id = Split-Path (Split-Path $Receipt -Parent) -Leaf
+    if ($id -cnotmatch '^test-[0-9a-f]{32}$') { return }
+    $index = Join-Path (Get-L12BuildIndex $Root) "$id.json"
+    Assert-L12PlainTestPath $index
+    if (!(Test-Path -LiteralPath $index) -or (Test-Path -LiteralPath "$index.reused") -or
+        (Test-Path -LiteralPath "$index.native")) { return }
+    $entry = Get-Content -LiteralPath $index -Raw | ConvertFrom-Json
+    if ($entry.receipt -cne $Receipt -or (Join-Path $entry.build 'bin') -cne $Bin) { return }
+    $before = Get-L12BuildSnapshot $Root $entry.build
+    if ($entry.digest -cne $before.digest -or $entry.bytes -ne $before.bytes) { return }
+    $meta = foreach ($r in $Targets) {
+        if ($r.target -isnot [string] -or !$r.target.StartsWith("$Bin\",[StringComparison]::Ordinal) -or
+            [IO.Path]::GetFullPath($r.target) -cne $r.target -or
+            $r.target -cnotmatch '\\runtimes\\(linux|osx|android|maccatalyst)[a-zA-Z0-9.-]*\\native\\(libSkiaSharp\.(so|dylib|a)|libe_sqlite3\.(so|dylib))$') { throw 'native-copy-scope' }
+        Assert-L12PlainTestPath $r.target
+        $item = Get-Item -LiteralPath $r.target -Force
+        $parent = Get-Item -LiteralPath $item.DirectoryName -Force
+        if ($item.Length -ne $r.bytes -or $item.LinkType -or (Get-FileHash -LiteralPath $item.FullName).Hash -ine $r.sha256) { throw 'native-copy-changed' }
+        @{path=$item.FullName;created=$item.CreationTimeUtc.Ticks;modified=$item.LastWriteTimeUtc.Ticks
+          parentModified=$parent.LastWriteTimeUtc.Ticks;sha=$r.sha256.ToUpperInvariant();bytes=$item.Length}
+    }
+    return @{schema=1;buildIndex=$index;digest=$entry.digest;bin=$Bin;files=@($meta)}
+}
+
+function Save-L12NativeBuildProof([string]$Root,$Proof,$Result,[string]$IndexSha) {
+    if ($Result.status -cne 'complete' -or $Result.bin -cne $Proof.bin -or $Result.removed -ne $Proof.files.Count -or $Result.restored -ne 0) { throw 'native-incomplete' }
+    $Proof.indexSha=$IndexSha
+    $Proof.log=$Result.log
+    $Proof.logSha=(Get-FileHash -LiteralPath $Result.log).Hash
+    foreach ($file in $Proof.files) {
+        $file.parentAfter=[IO.Directory]::GetLastWriteTimeUtc((Split-Path $file.path -Parent)).Ticks
+    }
+    $dest="$($Proof.buildIndex).native"
+    Assert-L12PlainTestPath $dest
+    $null=Assert-L12GeneratedPath $dest
+    $stream=[IO.File]::Open($dest,'CreateNew','Write','None')
+    try { $stream.Write([Text.Encoding]::UTF8.GetBytes(($Proof|ConvertTo-Json -Compress -Depth 5)));$stream.Flush($true) }
+    finally { $stream.Dispose() }
+}
+
+function Read-L12NativeBuildProof([string]$Root,[string]$Index,$Entry) {
+    $path="$Index.native"
+    if (!(Test-Path -LiteralPath $path)) { return }
+    Assert-L12PlainTestPath $path
+    if ((Get-Item -LiteralPath $path).Length -gt 16MB) { throw 'native-proof-size' }
+    $doc=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $rel=[IO.Path]::GetRelativePath($Root,$doc.log)
+    if ($doc.schema -ne 1 -or $doc.buildIndex -cne $Index -or $doc.digest -cne $Entry.digest -or
+        $doc.bin -cne (Join-Path $Entry.build 'bin') -or $doc.files.Count -lt 1 -or $doc.files.Count -gt 10000 -or
+        $rel -cnotmatch '^artifacts\\local-retirement\\native-copies\\runs\\[a-f0-9]{32}\\[a-f0-9]{32}\.files\.jsonl$' -or
+        $doc.indexSha -notmatch '^[0-9a-f]{64}$') { throw 'native-proof-binding' }
+    Assert-L12PlainTestPath $doc.log
+    if ((Get-Item -LiteralPath $doc.log).Length -gt 32MB -or (Get-FileHash -LiteralPath $doc.log).Hash -cne $doc.logSha) { throw 'native-log' }
+    $log=@(Get-Content -LiteralPath $doc.log | ForEach-Object { $_|ConvertFrom-Json })
+    if ($log.Count -ne (2+2*$doc.files.Count) -or $log[0].event -cne 'session' -or $log[0].bin -cne $doc.bin -or
+        $log[0].index -ine $doc.indexSha -or $log[0].apply -ne $true -or $log[-1].event -cne 'complete' -or
+        $log[-1].removed -ne $doc.files.Count -or $log[-1].restored -ne 0) { throw 'native-session' }
+    $i=1
+    foreach ($f in $doc.files) {
+        $intent=$log[$i++];$removed=$log[$i++]
+        if ($intent.event -cne 'intent' -or $removed.event -cne 'removed' -or $intent.target -cne $f.path -or
+            $removed.target -cne $f.path -or $f.sha -ine $intent.sha256 -or $removed.bytes -ne $f.bytes -or $f.bytes -le 0 -or
+            !$f.path.StartsWith("$($doc.bin)\",[StringComparison]::Ordinal) -or [IO.Path]::GetFullPath($f.path) -cne $f.path -or
+            $f.path -cnotmatch '\\runtimes\\(linux|osx|android|maccatalyst)[a-zA-Z0-9.-]*\\native\\(libSkiaSharp\.(so|dylib|a)|libe_sqlite3\.(so|dylib))$' -or
+            (Test-Path -LiteralPath $f.path)) { throw 'native-receipt' }
+    }
+    return $doc
+}
+
 function Get-L12BuildSnapshot {
-    param([string]$Root,[string]$Build)
+    param([string]$Root,[string]$Build,$NativeProof=$null)
     Assert-L12BuildLocation $Root $Build
     $bin = Join-Path $Build 'bin'
     $obj = Join-Path $Build 'obj'
@@ -67,7 +139,25 @@ function Get-L12BuildSnapshot {
     $tree = @(Get-L12PlainTestTree $bin | Sort-Object FullName)
     $bytes = 0L
     $hasSuite = $false
-    foreach ($item in $tree) {
+    $removed=0L
+    $parents=@{}
+    $signedTree=$tree
+    if ($null -ne $NativeProof) {
+        $past=foreach ($f in $NativeProof.files) {
+            $parents[(Split-Path $f.path -Parent)]=$f
+            $removed += $f.bytes
+            [pscustomobject]@{FullName=$f.path;past=$f}
+        }
+        $signedTree=@(($tree+@($past)) | Sort-Object FullName)
+    }
+    foreach ($item in $signedTree) {
+        if ($item.PSObject.Properties['past']) {
+            $f=$item.past
+            if (!$owned.Contains($f.path)) { throw 'unowned-native-copy' }
+            [void]$signature.AppendLine("$($f.path) $($f.created) $($f.modified)")
+            [void]$signature.AppendLine($f.sha)
+            continue
+        }
         if ($item.Name -match '^(PINNED|FAILED|FAILURE|ACTIVE|LEASE|\.keep|\.git)(\.|$)|\.lock$') { throw 'protected' }
         if ($item.PSIsContainer) {
             # Enumeration can cache the directory stamp from before its last
@@ -76,7 +166,13 @@ function Get-L12BuildSnapshot {
             if (!$item.Exists -or !($item.Attributes -band [IO.FileAttributes]::Directory) -or
                 ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'changed-directory' }
         }
-        [void]$signature.AppendLine("$($item.FullName) $($item.CreationTimeUtc.Ticks) $($item.LastWriteTimeUtc.Ticks)")
+        $stamp=$item.LastWriteTimeUtc.Ticks
+        if ($item.PSIsContainer -and $parents.ContainsKey($item.FullName)) {
+            $prior=$parents[$item.FullName]
+            if ($stamp -ne $prior.parentAfter) { throw 'changed-native-parent' }
+            $stamp=$prior.parentModified
+        }
+        [void]$signature.AppendLine("$($item.FullName) $($item.CreationTimeUtc.Ticks) $stamp")
         if ($item.PSIsContainer) { continue }
         # Only the two shipped data files in their MSBuild output locations.
         # Manifest ownership, link checks and the binary digest still apply.
@@ -92,7 +188,7 @@ function Get-L12BuildSnapshot {
     }
     if (!$hasSuite -or !$bytes) { throw 'missing-suite' }
     [pscustomobject]@{ digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($signature.ToString())))
-        bytes=$bytes; tree=$tree }
+        bytes=$bytes; tree=$tree; removed=$removed }
 }
 
 function Initialize-L12BuildTracking {
@@ -152,6 +248,7 @@ function Get-L12BuildRetentionHours {
     try {
         $free = Get-L12BuildFreeBytes
         if (($free -is [long] -or $free -is [int]) -and $free -ge 0 -and $free -lt 10GB) { return 24 }
+        if (($free -is [long] -or $free -is [int]) -and $free -ge 10GB) { return 72 }
     } catch { return 168 }
     return 168
 }
@@ -212,8 +309,9 @@ function Invoke-L12BuildRetirement {
             $row.reason='busy-or-unknown'
             Assert-L12BuildIdle $entry.build
             $row.reason='changed-or-unknown'
-            $snapshot = Get-L12BuildSnapshot $Root $entry.build
-            if ($entry.digest -cne $snapshot.digest -or $entry.bytes -ne $snapshot.bytes -or
+            $native=Read-L12NativeBuildProof $Root $file.FullName $entry
+            $snapshot = Get-L12BuildSnapshot $Root $entry.build $native
+            if ($entry.digest -cne $snapshot.digest -or $entry.bytes -ne ($snapshot.bytes+$snapshot.removed) -or
                 @($snapshot.tree | Where-Object LastWriteTimeUtc -GE $cutoff).Count) { continue }
             $row.bytes = $snapshot.bytes
             $row.reason = 'verified'
@@ -227,8 +325,9 @@ function Invoke-L12BuildRetirement {
             if ((Test-Path -LiteralPath "$($file.FullName).reused") -or $proof.hash -cne $entry.hash -or (Resolve-Path -LiteralPath $bin).Path -ine $bin -or
                 (Get-Item -LiteralPath $file.FullName).LastWriteTimeUtc -ne $file.LastWriteTimeUtc) { throw 'changed' }
             # A run can tighten its cutoff, never expand its deletion scope.
-            if ($hours -eq 24 -and (Get-L12BuildRetentionHours) -ne 24) {
-                $hours = 168
+            $freshHours=Get-L12BuildRetentionHours
+            if ($freshHours -gt $hours) {
+                $hours = $freshHours
                 $cutoff = $asOf.AddHours(-$hours)
                 $row.retentionHours = $hours
                 if ($item.utc -ge $cutoff -or $file.LastWriteTimeUtc -ge $cutoff -or
@@ -238,6 +337,10 @@ function Invoke-L12BuildRetirement {
                     $row.bytes=0L
                     continue
                 }
+            }
+            if ($null -ne $native) {
+                $again=Read-L12NativeBuildProof $Root $file.FullName $entry
+                if ($null -eq $again -or $again.logSha -cne $native.logSha) { throw 'native-receipt-changed' }
             }
             # Never recursively remove a directory. A late addition must survive.
             $row.status='retiring'

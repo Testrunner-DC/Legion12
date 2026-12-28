@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-STORAGE｜低峰任务耗尽预算后无法继续清理
+
+- 状态：local_verified_not_deployed
+- 现象：低峰任务以预算耗尽结束，已过期的普通回放和卡牌明细仍有积压。
+- 根因：MatchRecorder.StorageMaintenance.cs 的每日领取将部分进度当作当天执行完毕。回放候选每轮对完整历史重排，按窗口查找的成本随历史增长。单卡清理仅有标记不能证明汇总内容正确。
+- 同型扫描：沿 L12RoomManager.SandboxRecording.cs 的四个任务分支核查沙盒、卡牌、正式及测试回放、审计的时间、租约和回滚。另核对举报、赛事裁判、排位恢复和单卡统计读取。
+- 改动：在限定时间内按分钟轮换首项并允许积压续领。MatchRecorder.PlayerReplayRetention.cs 对已超过日期的候选免做双方排名。MatchRecorder.CardAnalyticsStorage.cs 逐场在事务内复核双向差集，异常保留并向后翻页。
+- 回归：DailyStorageMaintenanceTests 覆盖续领与重复领取。CorruptSummaryBlocksOnlyItsOwnPageAndCannotDiscardFacts 覆盖异常汇总与后续正常页。补充赛事保护、沙盒、验收对局、有效证据和边界时间。
+- 验证：48 项专项、10,580 项规则和 3,800 项集成后平台回归通过。Batch 及存储工具回执按 st10-1229 独立保存，线上吞吐待部署后实测。
+- 回滚：停用新维护版本并保留所有证据、结算和恢复检查。对已清内容仅从独立备份在隔离库核对，不能用旧库覆盖新对局。
+
 ## 2026-12-29 CI-01　无 Git 的前端隔离目录无法读取模块清单
 
 - 主线 37759907 的运行 52334456821 在正式打包的前端检查失败。隔离复制目录没有 .git，也不包含完整的项目文件。module-graph.mjs 在此运行 git ls-files --deleted 时以 128 退出。使用标准前端复制步骤在本机复现。

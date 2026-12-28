@@ -10,6 +10,47 @@ namespace TwelveLegions.Tests;
 public sealed class PlayerReplayRetentionTests
 {
     [Fact]
+    public async Task TournamentUsesItsOwnAppliedOutboxAndProtectsPinnedAndRecentEvents()
+    {
+        var path = Path.Combine(TestDirectory("tournament-age"), "matches.db");
+        var now = DateTimeOffset.UtcNow;
+        await using var recorder = new MatchRecorder(path, () => now)
+        {
+            TournamentReplayMayExpire = (id, _) => id != "pinned"
+        };
+        await recorder.InitializeAsync();
+        await using var db = new SqliteConnection($"Data Source={path}");
+        await db.OpenAsync();
+        using (var tx = db.BeginTransaction())
+        {
+            foreach (var id in new[] { "old", "pinned", "recent", "pending" })
+            {
+                await SeedMatchAsync(db, tx, id, "tournament", "a", "b", now.AddDays(-40),
+                    now.AddDays(id == "recent" ? -20 : -35));
+                using var write = db.CreateCommand();
+                write.Transaction = tx;
+                write.CommandText = """
+                    UPDATE matches SET winner=0 WHERE match_id=$id;
+                    INSERT INTO tournament_result_outbox(match_id,tournament_id,tournament_match_id,winner,status,created_utc,applied_utc)
+                        VALUES($id,$id,'table',0,$status,$utc,$utc);
+                    INSERT INTO ranked_match_runtime(match_id,room_code,status,checkpoint_json,checkpoint_hash,checkpoint_generation,updated_utc)
+                        VALUES($id,$id,'completed','{}','hash',1,$utc);
+                    """;
+                write.Parameters.AddWithValue("$id", id);
+                write.Parameters.AddWithValue("$status", id == "pending" ? "pending" : "applied");
+                write.Parameters.AddWithValue("$utc", now.AddDays(-20).ToString("O"));
+                await write.ExecuteNonQueryAsync();
+            }
+            tx.Commit();
+        }
+        var result = await recorder.RunPlayerReplayCleanupIfDueAsync(utcNow: now.AddDays(2));
+        Assert.Equal(1, result.PurgedMatches);
+        using var read = db.CreateCommand();
+        read.CommandText = "SELECT match_id FROM player_replay_payload_expirations";
+        Assert.Equal("old", await read.ExecuteScalarAsync());
+    }
+
+    [Fact]
     public async Task CleanupPreservesBothPlayersWindowAndEvidenceWhilePurgingOnlyReplayPayload()
     {
         var directory = TestDirectory("union-evidence");

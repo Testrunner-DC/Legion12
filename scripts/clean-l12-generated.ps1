@@ -78,11 +78,20 @@ try { $processes = @(Get-ProcessSnapshot) } catch {
     # Inaccessible process information cannot establish that any path is idle.
     $processes = @([pscustomobject]@{ Name='unknown'; CommandLine='' })
 }
+function Get-EvidenceCutoff([string]$Reason) {
+    # Mixed historical proof bundles contain summaries and receipts. Use
+    # their longest lifetime even if a shorter generic limit was supplied.
+    if ($Reason -in 'old proven-success test run','old proven-success verification evidence') {
+        return [DateTime]::UtcNow.AddHours(-[math]::Max(2160,$MinimumAgeHours))
+    }
+    return $cutoff
+}
 function Add-Target([string]$Path, [string]$Reason, [bool]$RequireAge = $false, [string]$ExpectedSha256='') {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     $tree = @(Get-PlainTree $Path)
     if (@($tree | Where-Object { $_.Name -match '^(PINNED|FAILED|FAILURE|\.keep)(\..*)?$' }).Count) { Write-Host "[skip protected evidence] $Path"; return }
-    if ($RequireAge -and @($tree | Where-Object { $_.LastWriteTimeUtc -gt $cutoff }).Count) { return }
+    $threshold=Get-EvidenceCutoff $Reason
+    if ($RequireAge -and @($tree | Where-Object { $_.LastWriteTimeUtc -gt $threshold }).Count) { return }
     if (Test-InUse $Path $processes) { Write-Host "[skip active] $Path"; return }
     [long]$bytes = 0
     $tree | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $bytes += $_.Length }
@@ -227,7 +236,8 @@ function Assert-TargetStillEligible($Target, $Processes) {
     if ($Target.Reason -eq 'unretained deployment artifact' -and -not (Test-CompleteRelease $Target.Path)) { throw "Deployment artifact changed: $($Target.Path)" }
     if ($Target.ExpectedSha256 -and (Get-FileHash -LiteralPath $Target.Path -Algorithm SHA256).Hash -ne $Target.ExpectedSha256) { throw "Verified archive changed: $($Target.Path)" }
     if (Test-InUse $Target.Path $Processes) { throw "Target became active: $($Target.Path)" }
-    if ($Target.RequireAge -and @($tree | Where-Object LastWriteTimeUtc -GT $cutoff).Count) { throw "Target changed: $($Target.Path)" }
+    $threshold=Get-EvidenceCutoff $Target.Reason
+    if ($Target.RequireAge -and @($tree | Where-Object LastWriteTimeUtc -GT $threshold).Count) { throw "Target changed: $($Target.Path)" }
     return $tree
 }
 $processes = Get-ProcessSnapshot

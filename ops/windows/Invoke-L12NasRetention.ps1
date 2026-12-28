@@ -189,16 +189,41 @@ try{
                 $mixed=!$bundles.Count -or @($m.files|Where-Object {$_.path -notmatch '\.(?:gz|zip|7z|tar|zst|json|sha256)$'}).Count -gt 0 -or
                     @($m.files|Where-Object {$_.path -match '\.sha256$'}).Count -lt $bundles.Count
             }
+            $snapshotDate=$null
+            if ($name.Replace('\','/') -like 'formal-server-backups/*') {
+                if ($bundles.Count -ne 1 -or $bundles[0].path -cnotmatch '(?:^|[/\\])runtime-before-[0-9a-f]{12}-(\d{8}T\d{6}Z)\.tar\.gz$') {
+                    $mixed=$true
+                } else {
+                    $snapshotDate=[DateTimeOffset]::ParseExact($Matches[1],"yyyyMMdd'T'HHmmss'Z'",
+                        [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToOffset([TimeSpan]::FromHours(8))
+                    if ($snapshotDate -gt $now) {throw 'future-snapshot'}
+                }
+            }
             $pointKey=if($bundles.Count){@($bundles.sha256|Sort-Object -Unique) -join ','}else{$digest}
             $reason=if($m.pinned -or (Test-ProtectedName $name)){'protected'}
                 elseif($class -eq 'unknown'){'unknown'}
                 elseif($mixed){'incomplete-or-mixed'}
                 elseif(@(Get-ChildItem -LiteralPath $dir.FullName -Force | Where-Object {Test-ProtectedName $_.Name}).Count){'protected'}
                 else{'retained'}
-            [pscustomobject]@{name=$name;path=$dir.FullName;class=$class;completedUtc=$date;reason=$reason
+            [pscustomobject]@{name=$name;path=$dir.FullName;class=$class;completedUtc=$date;reason=$reason;snapshotDate=$snapshotDate
                 fileCount=$m.files.Count;bytes=$sum;digest=$digest;pointKey=$pointKey;expiresUtc=$date.AddDays($maxAge)}
         }catch{$excluded.Add($name)}
     })
+    # Additional keep set for standard production snapshots. Index by creation
+    # time, not transfer time. One digest fills at most one period per cadence.
+    $tiers=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $days=@{}; $weeks=@{}; $months=@{}
+    $snapshots=@($groups | Where-Object { $_.snapshotDate -and $_.reason -eq 'retained' } |
+        Group-Object pointKey | ForEach-Object { $_.Group | Sort-Object snapshotDate | Select-Object -First 1 } |
+        Sort-Object snapshotDate -Descending)
+    foreach ($g in $snapshots) {
+        $d=$g.snapshotDate.Date
+        $week=$d.AddDays(-(([int]$d.DayOfWeek + 6) % 7))
+        $month=$d.ToString('yyyy-MM',[Globalization.CultureInfo]::InvariantCulture)
+        if ($days.Count -lt 7 -and !$days.ContainsKey($d)) {$days[$d]=$true; $null=$tiers.Add($g.pointKey)}
+        if ($weeks.Count -lt 4 -and !$weeks.ContainsKey($week)) {$weeks[$week]=$true; $null=$tiers.Add($g.pointKey)}
+        if ($months.Count -lt 3 -and !$months.ContainsKey($month)) {$months[$month]=$true; $null=$tiers.Add($g.pointKey)}
+    }
     $ordered=@($groups|Sort-Object @{Expression='completedUtc';Descending=$true},name)
     $keep=@($ordered|Select-Object -First $keepLatest)
     $latest=[ordered]@{}
@@ -212,6 +237,7 @@ try{
         $latest[$class]=@($recent|ForEach-Object name)
         foreach($g in $pool){
             if($recent.Count -lt $keepLatest -or $keep -contains $g -or $recent -contains $g -or $newest -contains $g){$g.reason='recent';continue}
+            if ($tiers.Contains($g.pointKey)) {$g.reason='calendar';continue}
             if($g.completedUtc -lt $cutoff){$g.reason='due';$due.Add($g)}
         }
     }

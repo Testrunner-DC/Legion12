@@ -76,7 +76,10 @@ if (bootstrapIndex >= 0)
     return;
 }
 
-await using var recorder = new MatchRecorder(Path.Combine(runtimePath, "matches.db"));
+await using var recorder = new MatchRecorder(Path.Combine(runtimePath, "matches.db"))
+{
+    TournamentReplayMayExpire = platform.TournamentReplayMayExpire
+};
 await recorder.InitializeAsync();
 // 改名后同步对局记录库里的展示名（用户 2026-11-26：各处显示的名字都要跟随）。
 platform.UsernameChanged += recorder.RenameAccountPlayers;
@@ -105,8 +108,11 @@ await server.StartAsync(port);
 var processMetricStart = L12ProcessMetricArchiveStartup.TryStart(runtimePath,
     runtimeBuild.ServerRelease, processMetricInstance,
     reason => L12Log.Error("program", $"Process metrics degraded: {reason}."),
-    compressClosedDays: ephemeralTestMatches &&
-        Environment.GetEnvironmentVariable("L12_TEST_COMPRESS_CLOSED_METRICS") == "1");
+    compressClosedDays: ephemeralTestMatches
+        ? Environment.GetEnvironmentVariable("L12_TEST_COMPRESS_CLOSED_METRICS") == "1"
+        : Environment.GetEnvironmentVariable("L12_PRODUCTION_COMPRESS_CLOSED_METRICS") != "0"
+          && L12ResolvedProcessMetricArchiveRoot.TryResolve(runtimePath, out var archiveRoot, out _)
+          && archiveRoot?.PhysicalArchivePath == "/opt/legion12-runtime/metrics/process");
 var processMetricRuntime = processMetricStart.Runtime;
 if (!processMetricStart.Started)
     L12Log.Error("program", $"Process metrics unavailable: {processMetricStart.Reason}.");

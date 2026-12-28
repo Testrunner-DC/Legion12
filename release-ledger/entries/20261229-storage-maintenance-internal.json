@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-storage-maintenance-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "调整低峰维护、证据保护、卡牌汇总校验、进程指标压缩与管理员存储提示。",
+  "paths": [
+    "服务端WebSocket/Program.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.MediaStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.ReplayEvidence.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.SandboxRecording.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalyticsStorage.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.SandboxRetention.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.StorageMaintenance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.TestRunRetention.cs"
+  ]
+}

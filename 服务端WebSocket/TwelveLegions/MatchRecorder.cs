@@ -179,6 +179,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         await InitializePublicDeckBindingsAsync(connection);
         await InitializeTournamentResultOutboxAsync(connection);
         await InitializeResponsePreferenceOutboxAsync(connection);
+        await LoadMaintenanceResultAsync(connection);
     }
 
     public Task StartAsync(L12GameState state, string modeId = "friendly",

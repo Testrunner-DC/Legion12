@@ -62,13 +62,13 @@ public sealed class TestRunReplayRetentionTests
     }
 
     [Fact]
-    public async Task StrictFourteenDayBoundaryProtectsEvidenceAndPreservesArchivesAndAppliedOutbox()
+    public async Task StrictSevenDayBoundaryProtectsEvidenceAndPreservesArchivesAndAppliedOutbox()
     {
         await using var f = await Fixture.Create();
         foreach (var id in new[] { "old", "bug", "room", "active", "pending", "legacy", "ranked", "quarantine", "recovering", "corrupt" })
             await f.Seed(id, Now.AddDays(-15));
-        await f.Seed("boundary", Now.AddDays(-14));
-        await f.Seed("recent", Now.AddDays(-14).AddTicks(1));
+        await f.Seed("boundary", Now.AddDays(-7));
+        await f.Seed("recent", Now.AddDays(-7).AddTicks(1));
         await f.Seed("unfinished", null);
         await f.Outbox("pending", 3, "pending");
         await f.Outbox("legacy", 0, "applied");

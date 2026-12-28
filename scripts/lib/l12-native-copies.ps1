@@ -1,4 +1,5 @@
 # STORE-02H is deliberately independent from whole-bin retirement.
+. (Join-Path $PSScriptRoot 'l12-build-retirement.ps1')
 function Get-L12NativeStateRoot {
     $path='D:\GPT\Legion12\artifacts\local-retirement\native-copies'
     $null=Assert-L12GeneratedPath $path
@@ -336,6 +337,7 @@ function Invoke-L12NativeCopies {
             $bin=$group.Name
             try {
                 Assert-L12NativeBin $bin -Restore:($Mode -eq 'Restore')
+                $bridge=$null
                 $guard=@{indexSha256=$ExpectedSha256;bin=$bin;blocked=$false;at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()/1000.0}
                 if ($Mode -eq 'Apply') {
                     Assert-L12LivePins $required
@@ -343,6 +345,9 @@ function Invoke-L12NativeCopies {
                     $owners=@($fresh.known.rows|Where-Object bin -IEQ $bin)
                     if ($owners.Count -ne 1 -or $fresh.recent.Contains($bin)) { throw 'Unbound/recent build' }
                     Assert-L12NativeIdle $bin $owners[0].owner
+                    # Only a full, still verifiable original build can produce a bridge.
+                    # Legacy or reused native groups retain the stricter whole-bin hold.
+                    $bridge=New-L12NativeBuildProof $root $owners[0].receipt $bin $group.Group
                     $versions=Get-L12NativeVersions $bin
                     if ($owners[0].ContainsKey('versions') -and (@($owners[0].versions|Sort-Object) -join ',') -cne (@($versions|Sort-Object) -join ',')) { throw 'Fresh legacy version changed' }
                     foreach ($id in $versions) { if ($fresh.pins.Contains($id)) { throw 'Fresh protected version' } }
@@ -367,7 +372,12 @@ function Invoke-L12NativeCopies {
                 if ($Mode -eq 'Apply') { $args+='--apply' } else { $args+='--restore' }
                 $output=& $PythonPath @args
                 if ($LASTEXITCODE) { throw "Native worker blocked: $output" }
-                $results+=($output|ConvertFrom-Json -AsHashtable)
+                $result=$output|ConvertFrom-Json -AsHashtable
+                $results+=$result
+                if ($null -ne $bridge) {
+                    try { Save-L12NativeBuildProof $root $bridge $result $ExpectedSha256 }
+                    catch { $result['wholeBinHold']='native-proof-write-failed' }
+                }
             } catch { $results+=@{bin=$bin;state='protected-or-blocked';reason=$_.Exception.Message} }
         }
         $summary=@{schema=1;mode=$Mode;index=$registered;indexSha256=$ExpectedSha256;groups=$results;run=$run}

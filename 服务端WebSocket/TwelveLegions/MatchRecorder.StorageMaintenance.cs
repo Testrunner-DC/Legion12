@@ -37,12 +37,13 @@ public sealed partial class MatchRecorder
         return (start > now ? start : start.AddDays(1)).ToUniversalTime();
     }
 
-    internal static async Task RunStorageSlicesAsync(DateTimeOffset now,
+    internal static async Task<bool> RunStorageSlicesAsync(DateTimeOffset now,
         IReadOnlyList<(string Name, Func<CancellationToken,Task> Run)> work,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int offset = 0)
     {
-        if (work.Count == 0) return;
-        var first = DateOnly.FromDateTime(now.ToOffset(CleanupTimeZone).Date).DayNumber % work.Count;
+        if (work.Count == 0) return false;
+        var pending = false;
+        var first = (DateOnly.FromDateTime(now.ToOffset(CleanupTimeZone).Date).DayNumber + offset) % work.Count;
         // Rotate the first consumer of the fixed total budget; a busy replay task must not
         // permanently starve audit expiry (or vice versa). Never parallelize SQLite writers.
         for (var step = 0; step < work.Count; step++)
@@ -75,16 +76,62 @@ public sealed partial class MatchRecorder
             }
             finally
             {
+                pending |= result != "returned";
                 // A successful callback may have no due work. Don't claim that data was purged.
                 var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 L12Log.Info("matchrecorder-storagemaintenance", $"Slice {item.Name} result={result} elapsedMs={elapsed.TotalMilliseconds:F1}");
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
+        return pending;
     }
 
+    private bool _storageBacklog;
+    private bool _storageMismatch;
+    private sealed record Sweep(DateTimeOffset Window, string Outcome);
+    private volatile Sweep? _lastSweep;
+
+    private async Task LoadMaintenanceResultAsync(SqliteConnection connection)
+    {
+        using var inspect = connection.CreateCommand();
+        inspect.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_daily_maintenance'";
+        if (await inspect.ExecuteScalarAsync() is null) return;
+        inspect.CommandText = "SELECT window_utc, outcome FROM storage_daily_maintenance WHERE singleton_id=1";
+        await using var reader = await inspect.ExecuteReaderAsync();
+        if (await reader.ReadAsync() && TryParseUtc(reader.GetString(0), out var window))
+            _lastSweep = new(window, reader.GetString(1));
+    }
+
+    internal L12ServerStorageView WithMaintenanceStatus(L12ServerStorageView view)
+    {
+        var sweep = _lastSweep;
+        if (sweep is null) return view;
+        var late = view.ObservedAt > sweep.Window.AddDays(1).Add(CleanupStartWindow);
+        var message = sweep.Outcome switch
+        {
+            "window-completed" => late ? "已错过最近一次清理窗口" : "",
+            "budget-exhausted" => "清理耗尽本轮预算",
+            "backlog" => "清理仍有积压",
+            "mismatch" => "单卡汇总不符，已保留明细",
+            "running" => "上次清理缺少完成记录",
+            _ => "清理中断或失败"
+        };
+        var stamp = sweep.Window.ToOffset(CleanupTimeZone).ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        if (message.Length == 0)
+            return view with { Conclusion = view.Conclusion + $" · {stamp} 清理窗口已执行" };
+        return view with {
+            Health = view.Health == "healthy" ? "warning" : view.Health,
+            Conclusion = view.Conclusion + $" · {stamp} {message}",
+            RecommendedAction = "核对清理记录和下次低峰处理结果。" +
+                (view.Health == "healthy" ? "" : view.RecommendedAction)
+        };
+    }
+    private bool _inStorageWindow;
+    internal int StorageSliceOffset { get; private set; }
+    internal void RequestStorageContinuation() => _storageBacklog = true;
+
     // 正常定时调用只有时钟比较；只在低峰窗口访问计划表。先持久化当天领取记录，
-    // 重启/重复调用/另一个 Recorder 都不能同日重复启动。错过窗口留到次日，不在启动时补扫。
+    // 只有未完成的批次可在原窗口内隔分钟续跑。已完成、运行中和异常退出的领取不可重复。
     internal async Task<bool> RunDailyStorageMaintenanceIfDueAsync(
         Func<CancellationToken, Task> work, DateTimeOffset? utcNow = null,
         CancellationToken cancellationToken = default)
@@ -123,22 +170,35 @@ public sealed partial class MatchRecorder
                 VALUES(1,$day,$window,$now,'running')
                 ON CONFLICT(singleton_id) DO UPDATE SET day_key=excluded.day_key,window_utc=excluded.window_utc,
                     started_utc=excluded.started_utc,finished_utc=NULL,outcome='running'
-                WHERE storage_daily_maintenance.day_key < excluded.day_key;
+                WHERE storage_daily_maintenance.day_key < excluded.day_key
+                   OR (storage_daily_maintenance.window_utc=excluded.window_utc
+                       AND storage_daily_maintenance.outcome IN ('budget-exhausted','backlog')
+                       AND julianday(storage_daily_maintenance.started_utc)<=julianday(excluded.started_utc,'-1 minute'));
                 """;
             claim.Parameters.AddWithValue("$window", start.ToString("O"));
             claim.Parameters.AddWithValue("$day", local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             claim.Parameters.AddWithValue("$now", now.ToString("O"));
             var claimed = await claim.ExecuteNonQueryAsync(cancellationToken) == 1;
             Volatile.Write(ref _nextDailyStorageCheckUtcTicks, start.AddDays(1).UtcDateTime.Ticks);
-            if (!claimed) return false;
+            if (!claimed)
+            {
+                Volatile.Write(ref _nextDailyStorageCheckUtcTicks, now.AddMinutes(1).UtcTicks);
+                return false;
+            }
+            _storageBacklog = false;
+            _storageMismatch = false;
+            StorageSliceOffset = (int)(now - start).TotalMinutes;
 
             var outcome = "window-completed";
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(StorageCleanupBudget);
             try
             {
+                _inStorageWindow = true;
                 await work(budget.Token);
                 budget.Token.ThrowIfCancellationRequested();
+                if (_storageBacklog) outcome = "backlog";
+                else if (_storageMismatch) outcome = "mismatch";
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && budget.IsCancellationRequested)
             {
@@ -151,6 +211,7 @@ public sealed partial class MatchRecorder
             }
             finally
             {
+                _inStorageWindow = false;
                 var finish = connection.CreateCommand();
                 finish.CommandText = """
                     UPDATE storage_daily_maintenance SET finished_utc=$now,outcome=$outcome
@@ -160,7 +221,14 @@ public sealed partial class MatchRecorder
                 finish.Parameters.AddWithValue("$outcome", outcome);
                 finish.Parameters.AddWithValue("$window", start.ToString("O"));
                 await finish.ExecuteNonQueryAsync(CancellationToken.None);
-                L12Log.Info("matchrecorder-storagemaintenance", $"Daily storage cleanup: windowUtc={start:O};outcome={outcome};nextUtc={start.AddDays(1):O}");
+                _lastSweep = new(start, outcome);
+                var next = start.AddDays(1);
+                if ((outcome is "backlog" or "budget-exhausted") && now.AddMinutes(1) < start + CleanupStartWindow)
+                    next = now.AddMinutes(1);
+                Volatile.Write(ref _nextDailyStorageCheckUtcTicks, next.UtcTicks);
+                var status = $"Daily storage cleanup: windowUtc={start:O};outcome={outcome};nextUtc={next:O}";
+                if (outcome == "window-completed") L12Log.Info("matchrecorder-storagemaintenance", status);
+                else L12Log.Warn("matchrecorder-storagemaintenance", status);
             }
             return true;
         }

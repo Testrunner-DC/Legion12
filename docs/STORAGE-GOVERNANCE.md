@@ -1,10 +1,44 @@
 # Legion12 本地存储治理
 
+## 2026-12-29 ST-04、ST-09　构建与验收资料
+
+**成功的独立构建**保留最近两个有效版本。其余在正常容量下至少保留 72 小时，严格低于 10 GiB 时至少 24 小时，容量不可信时至少 168 小时。执行途中只会收紧门槛。仍需手动或批次收尾调用 `Invoke-L12LocalRetention.ps1`，默认预览。发布包仍按 7 天及版本保护集执行。
+
+**原生依赖与整组构建的衔接**。仅当移除前完整签名与原构建登记一致，且原生工作器完整结束，才在原构建索引旁新增 `.native` 旁证。它记录被移除文件的内容摘要、原时间戳及直接父目录的变更前后时间戳。整组预览从逐文件日志与旁证重建原签名，检查仍在场的所有内容，并仅计入剩余文件的大小。复用、补回、失配、日志缺失、中途失败或旧版没有旁证仍保留。原记录和 NuGet 母本的保护义务不变。增加一份小型清单，每个依赖路径约数百字节，不写业务库。
+
+**证据分级**。已证明成功的临时测试目录沿用监督进程退出即回收。旧混合验收目录中的成功摘要至少保留 90 天和最近两份。单独退役入口为 `scripts/Invoke-L12EvidenceRetention.ps1`，按一份已结案清单逐组处理。没有清单的旧目录、唯一复现、私有数据、原始素材、活库、失败未结案和归属不清的资料不可进入此入口。未设置后台任务。
+
+| kind | 用途 | 最少保留 |
+|---|---|---|
+| browser | 独立可再生浏览器缓存，不含会话 | 24 小时 |
+| capture | 普通验收截图、录屏 | 7 天 |
+| synthetic | 已结案且独立重现的合成失败库副本 | 7 天 |
+| acceptance | 正式验收截图、录屏 | 30 天 |
+| reproduction | 已结案的重复复现样本 | 30 天 |
+| summary | 小型结果、日志、摘要及验证记录 | 90 天 |
+
+输出方在 D 盘 `artifacts/evidence-retention/manifests/group-<32位小写十六进制>.json` 建立清单，文件在同级 `groups/<group>` 下。下列示例中摘要必须换为真实大写 SHA-256。相对路径使用 Windows 分隔符。整个目录所有文件必须逐一登记。时长从结案和目录树最近写入两者较晚者算起。
+
+```json
+{"schema":1,"group":"group-0123456789abcdef0123456789abcdef","owner":"qa-batch","status":"closed","kind":"capture","disposable":true,"protected":false,"closedUtc":"2026-12-29T00:00:00Z","files":[{"path":"example.png","sha256":"<SHA256>"}]}
+```
+
+合成失败库仅接受 `cache/primary/test-temp/<testRun>` 及直接对应的 `test-evidence/<testRun>/receipt.json`，保留完整监督回执。额外要求 testRun、syntheticOnly 和 reproduced 均明确、receiptSha256 与 proofSha256 匹配。后者绑定 `preserved/<group>.json`，其中保留 runId、commit、issue 和 reproduction，必须事前核实最小复现脱离原目录可用。复核人仍须确认未决事项、首份与最后必要样本、租约和来源，脚本不能自行推断结案。历史目录使用 `scripts/l12_test_residue.py` 只读分级，启动未结束、无回执、跨根歧义继续保护。
+
+```powershell
+$plan = ./scripts/Invoke-L12EvidenceRetention.ps1 -Manifest $manifest
+$plan
+# 人工核对清单、来源、保护项及预览摘要后，独立传入已审核的 digest
+./scripts/Invoke-L12EvidenceRetention.ps1 -Manifest $manifest -Apply -ExpectedDigest $reviewedDigest
+```
+
+实际执行使用单独互斥文件、进程检查、独占读取与摘要复验。每组最多 2 GiB、2,048 个文件。移除前持久记录意图，保留原清单与小型回执，不递归删目录。中断或重复申请会被原回执阻止，需要人工核对。回退可停止调用，已移除的副本只能从保留的复现材料或独立来源重建。回归入口为 `test-l12-build-retirement.ps1`、`test-l12-native-copies.ps1`、`test-l12-evidence-retention.ps1` 与 `test-l12-cleanup.ps1`。
+
 ## 2026-12-28 STORE-02H　第三方非 Windows 原生副本
 
-用户在逐文件提案审阅后批准执行并长期沿用。仅退役能从保留 NuGet 母本精确恢复的非 Windows RID 原生依赖副本；固定 24 小时，不随 D 盘达到 10 GiB 改回七天。每轮冻结索引最多 10,000 文件、20 GiB 逻辑量。Windows RID、输出根原生文件、第一方 DLL/PDB、所有 obj、源码、数据和验收/失败资料不处理。P0—P4 不变；不是部署或构建验收。
+用户在逐文件提案审阅后批准执行并长期沿用。仅退役能从保留 NuGet 母本精确恢复的非 Windows RID 原生依赖副本；固定 24 小时，不随 D 盘达到 10 GiB 延长。每轮冻结索引最多 10,000 文件、20 GiB 逻辑量。Windows RID、输出根原生文件、第一方 DLL/PDB、所有 obj、源码、数据和验收/失败资料不处理。P0—P4 不变；不是部署或构建验收。
 
-使用独立入口；`Invoke-L12LocalRetention.ps1 -Scope All` 没有加入 NativeCopies。两入口共用 local-retirement/run.lock 串行执行。先做既有整 bin 预览/收尾；已整 bin 退休的索引排除。原生副本退出后，旧整 bin 内容指纹不再相等，既有整 bin 规则会保守保留，不把这类目录冒作新的完整构建或重复计量。
+使用独立入口；`Invoke-L12LocalRetention.ps1 -Scope All` 没有加入 NativeCopies。两入口共用 local-retirement/run.lock 串行执行。先做既有整 bin 预览/收尾；已整 bin 退休的索引排除。原生副本退出后，整 bin 原始指纹以 ST-04 旁证重建。无旁证时仍保守保留。
 
 ```powershell
 # 默认 Preview。显式三个完整提交允许离线预览。
@@ -49,9 +83,9 @@ if ($plan.Count -gt 0) {
 
 ## 2026-12-27 STORE-02F　D 盘低空间下的独立构建保留期
 
-- 仅在 STORE-02 批次收尾入口处理。D 盘可用空间严格低于 10 GiB 时，独立构建的保留期缩短为 24 小时。可用空间达到 10 GiB 或容量读取不可信时按七天。40 GiB 仍为治理目标和检查触发线。发布包、服务器备份与冷存规则不变。
+- 仅在 STORE-02 批次收尾入口处理。D 盘可用空间严格低于 10 GiB 时，独立构建的保留期缩短为 24 小时。可用空间达到 10 GiB 时按三天，容量读取不可信时按七天。40 GiB 仍为治理目标和检查触发线。发布包、服务器备份与冷存规则不变。
 - 先保留最近两个不同的有效构建，其他按成功时间从旧到新检查。登记、全项成功和 bin 内所有条目的最后写入均须早于本轮截止点。逐组复核进程、占用、路径、保护标记、测试回执、文件清单和内容指纹。复用、变动、失败、跳过、在用或无法确认时均保留。只退役可再生 bin，保留 obj、源码、登记和原回执。
-- 低空间模式下每组移除前重读容量，恢复或读数异常时从该组起按七天重新判断。本轮不再缩短。预览与执行分别计算，完成后复查实际目录、退役回执与可用空间。逻辑字节数单列。
+- 低空间模式下每组移除前重读容量，恢复时按三天、读数异常时按七天重新判断。本轮不再缩短。预览与执行分别计算，完成后复查实际目录、退役回执与可用空间。逻辑字节数单列。
 
 ## 2026-12-27 STORE-02E　旧版单提交发布目录
 
@@ -71,7 +105,7 @@ if ($plan.Count -gt 0) {
 - 默认只预览。-Scope Builds 仅核对登记的独立构建。-Scope Packages 仅处理发布压缩包。单项回执不推迟整体验收。旧 clean-l12-generated.ps1 的预览与删除边界保持原样。
 - 发布包只在 artifacts/deploy 或 cache/primary/release 的单批根下查找。按正式服、测试服公开健康回读识别版本，由正式版本唯一的 releaseBaseCommit 识别回退。可传入完整的 -ProductionCommit、-TestCommit、-RollbackCommit 在离线环境预览。应用前仍核对两服与维护状态。保护当前主线检出、两服、回退及这些版本的基线、待发版、未正常结束的会话两端、最近两个通过摘要验证的版本和七天内的包。正式服 Git 祖先以外的版本不处理。
 - 只移除受支持的 schema 3 运行包和已核对公共母本的独立卡图副本。压缩时间戳不同的副本在回执中保留文件头。保留共享硬链接、原始卡图、清单、验收与失败证据。缺失协议字段、跨组引用、未知文件、校验不符、失败、活动进程或路径不确定时，保护相关对象或终止。被退役版本若需复用，必须重建发布包。
-- 独立测试首次新建 cache/primary 下合规的 --artifacts-path 并全部通过时，按受监督回执、MSBuild 文件清单与完整内容指纹登记。新登记会多读一遍 bin。已有构建不补登记。共享缓存、发布 q 目录、obj、复用、污染、活动或失败目录全部保留。登记时间与成功时间通常须满七天，低空间例外见 STORE-02F，保留最近两个不同的有效构建。逐文件删除可再生 bin，迟到文件保留并停止，不递归强删。
+- 独立测试首次新建 cache/primary 下合规的 --artifacts-path 并全部通过时，按受监督回执、MSBuild 文件清单与完整内容指纹登记。新登记会多读一遍 bin。已有构建不补登记。共享缓存、发布 q 目录、obj、复用、污染、活动或失败目录全部保留。登记时间与成功时间通常须满三天，低空间例外见 STORE-02F，保留最近两个不同的有效构建。逐文件删除可再生 bin，迟到文件保留并停止，不递归强删。
 - 应用记录在 artifacts/local-retirement，构建索引在 artifacts/build-retirement。中断时核对 intent、removed、retired 与实际文件，未出现完整完成记录不计成功。回滚时停用本入口及测试登记，保留既有回执。数据库、服务器快照、冷存、源文件和原测试记录不在本流程范围。
 
 ## 2026-10-31 盘点后直接执行：有资格旧档与可再生缓存

@@ -124,7 +124,9 @@ function Write-Evidence([string]$Path, [string]$Status='success', [bool]$Passed=
     (Get-Item -LiteralPath $Path).LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-3)
 }
 foreach ($base in @("$fixture\artifacts\test-runs", "$deploy\verification-evidence\$production")) {
-    foreach ($name in @('old-success','newer-success','newest-success')) { Write-Evidence "$base\$name" }
+    foreach ($name in @('old-success','third-success','newer-success','newest-success')) { Write-Evidence "$base\$name" }
+    (Get-Item "$base\old-success\timings.json").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-92)
+    (Get-Item "$base\old-success").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-92)
     (Get-Item "$base\newer-success").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-2.5)
     (Get-Item "$base\newest-success").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-2)
     Write-Evidence "$base\failed" 'failed' $false
@@ -167,7 +169,7 @@ Assert (Test-Path "$fixture\repo\node_modules\keep.txt") 'Other worktree modifie
 Assert (-not (Test-Path "$fixture\artifacts\verify-expired")) 'Reviewed expired archives not removed'
 foreach ($base in @("$fixture\artifacts\test-runs", "$deploy\verification-evidence\$production")) {
     Assert (-not (Test-Path "$base\old-success")) 'Old success was not reclaimed'
-    foreach ($name in @('newer-success','newest-success','failed','false-success','empty-stages','unknown','pinned')) {
+    foreach ($name in @('third-success','newer-success','newest-success','failed','false-success','empty-stages','unknown','pinned')) {
         Assert (Test-Path "$base\$name") "Protected evidence lost: $name"
     }
 }

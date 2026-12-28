@@ -112,6 +112,9 @@ public sealed partial class MatchRecorder
         var now = utcNow.ToUniversalTime();
         var command = connection.CreateCommand();
         command.CommandText = """
+            CREATE INDEX IF NOT EXISTS ix_matches_cleanup_age
+                ON matches(julianday(ended_utc),ended_utc,julianday(started_utc),started_utc,match_id)
+                WHERE ended_utc IS NOT NULL;
             CREATE TABLE IF NOT EXISTS player_replay_cleanup_schedule (
                 singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
                 last_run_utc TEXT NOT NULL,
@@ -396,6 +399,11 @@ public sealed partial class MatchRecorder
 
             var hasMore = await HasPlayerReplayCleanupCandidateAsync(connection, now, cancellationToken);
             var nextRun = NextStorageCleanupUtc(now);
+            if (hasMore && _inStorageWindow)
+            {
+                RequestStorageContinuation();
+                nextRun = now.AddMinutes(1);
+            }
             L12Log.Info("matchrecorder-playerreplayretention", $"Player replay cleanup: pruned={purgedMatches};backlog={hasMore};nextUtc={nextRun:O}");
             using (var finish = connection.BeginTransaction(deferred: false))
             {
@@ -517,57 +525,73 @@ public sealed partial class MatchRecorder
             SqliteConnection connection, int limit, DateTimeOffset now,
             CancellationToken cancellationToken)
     {
-        var command = connection.CreateCommand();
-        command.CommandText = PlayerReplayWindowCte + """
-            SELECT m.match_id,m.room_code
-            FROM matches m
-            WHERE m.mode_id <> 'sandbox' AND m.ended_utc IS NOT NULL
-              AND NOT (m.mode_id='tournament' AND EXISTS (
-                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id))
-              AND NOT EXISTS(
-                  SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)
-              AND NOT EXISTS(
-                  SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id)
-              AND NOT EXISTS(
-                  SELECT 1 FROM player_replay_cleanup_match_holds h WHERE h.value=m.match_id)
-              AND NOT EXISTS(
-                  SELECT 1 FROM player_replay_cleanup_room_holds h WHERE h.value=m.room_code)
-              AND NOT EXISTS(
-                  SELECT 1 FROM ranked_settlement_outbox o
-                  WHERE o.match_id=m.match_id AND o.status<>'applied')
-              AND NOT EXISTS(
-                  SELECT 1 FROM ranked_match_runtime r
-                  WHERE r.match_id=m.match_id AND r.status<>'completed')
-              AND NOT EXISTS(
-                  SELECT 1 FROM ranked_match_runtime r
-                  WHERE r.match_id=m.match_id
-                    AND NOT EXISTS(SELECT 1 FROM ranked_settlement_outbox o
-                                   WHERE o.match_id=m.match_id))
-              AND NOT EXISTS(
-                  SELECT 1 FROM ranked_recovery_quarantine q WHERE q.match_id=m.match_id)
-              AND (
-                    m.initial_state_json IS NOT NULL
-                    OR EXISTS(SELECT 1 FROM match_events e
-                              WHERE e.match_id=m.match_id AND e.state_json<>'{}')
-                    OR EXISTS(SELECT 1 FROM match_action_requests r WHERE r.match_id=m.match_id)
-                    OR EXISTS(SELECT 1 FROM match_action_events e WHERE e.match_id=m.match_id)
-                    OR EXISTS(SELECT 1 FROM match_state_checkpoints c WHERE c.match_id=m.match_id)
-                  )
-            ORDER BY julianday(m.ended_utc),m.ended_utc,
-                     julianday(m.started_utc),m.started_utc,m.match_id
-            LIMIT $limit;
-            """;
-        command.Parameters.AddWithValue("$window", PlayerReplayWindowSize);
-        command.Parameters.AddWithValue("$cutoff", now.Subtract(PlayerReplayMaximumAge).ToString("O"));
-        command.Parameters.AddWithValue("$limit", limit);
-        var result = new List<PlayerReplayCleanupCandidate>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-            result.Add(new PlayerReplayCleanupCandidate(reader.GetString(0), reader.GetString(1)));
-        return result;
+        // Anything older than the age cutoff is outside BOTH seats' recent windows.
+        // Drain that ordered range first without sorting all historic player entries.
+        var old = await ReadPage(true);
+        return old.Count > 0 ? old : await ReadPage(false);
+
+        async Task<IReadOnlyList<PlayerReplayCleanupCandidate>> ReadPage(bool expired)
+        {
+            using var command = connection.CreateCommand();
+            var protection = expired ? "julianday(m.ended_utc)<julianday($cutoff)"
+                : "NOT EXISTS(SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)";
+            command.CommandText = (expired ? "" : PlayerReplayWindowCte) + $$"""
+                SELECT m.match_id,m.room_code
+                FROM matches m
+                WHERE m.mode_id <> 'sandbox' AND m.ended_utc IS NOT NULL
+                  AND (m.mode_id<>'tournament' OR EXISTS (
+                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id
+                    AND t.status='applied' AND julianday(t.applied_utc) IS NOT NULL
+                    AND trim(coalesce(t.last_error,''))='' AND trim(t.tournament_id)<>''
+                    AND trim(t.tournament_match_id)<>'' AND t.winner=m.winner AND t.winner IN (0,1)
+                    AND julianday(m.ended_utc)<julianday($tournamentCutoff)))
+                  AND {{protection}}
+                  AND NOT EXISTS(
+                      SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id)
+                  AND NOT EXISTS(
+                      SELECT 1 FROM player_replay_cleanup_match_holds h WHERE h.value=m.match_id)
+                  AND NOT EXISTS(
+                      SELECT 1 FROM player_replay_cleanup_room_holds h WHERE h.value=m.room_code)
+                  AND NOT EXISTS(
+                      SELECT 1 FROM ranked_settlement_outbox o
+                      WHERE o.match_id=m.match_id AND o.status<>'applied')
+                  AND NOT EXISTS(
+                      SELECT 1 FROM ranked_match_runtime r
+                      WHERE r.match_id=m.match_id AND r.status<>'completed')
+                  AND NOT EXISTS(
+                      SELECT 1 FROM ranked_match_runtime r
+                      WHERE r.match_id=m.match_id AND m.mode_id<>'tournament'
+                        AND NOT EXISTS(SELECT 1 FROM ranked_settlement_outbox o
+                                       WHERE o.match_id=m.match_id))
+                  AND NOT EXISTS(
+                      SELECT 1 FROM ranked_recovery_quarantine q WHERE q.match_id=m.match_id)
+                  AND (
+                        m.initial_state_json IS NOT NULL
+                        OR EXISTS(SELECT 1 FROM match_events e
+                                  WHERE e.match_id=m.match_id AND e.state_json<>'{}')
+                        OR EXISTS(SELECT 1 FROM match_action_requests r WHERE r.match_id=m.match_id)
+                        OR EXISTS(SELECT 1 FROM match_action_events e WHERE e.match_id=m.match_id)
+                        OR EXISTS(SELECT 1 FROM match_state_checkpoints c WHERE c.match_id=m.match_id)
+                      )
+                ORDER BY julianday(m.ended_utc),m.ended_utc,
+                         julianday(m.started_utc),m.started_utc,m.match_id
+                LIMIT $limit;
+                """;
+            if (!expired) command.Parameters.AddWithValue("$window", PlayerReplayWindowSize);
+            command.Parameters.AddWithValue("$cutoff", now.Subtract(PlayerReplayMaximumAge).ToString("O"));
+            command.Parameters.AddWithValue("$tournamentCutoff", now.AddDays(-30).ToString("O"));
+            command.Parameters.AddWithValue("$limit", limit);
+            var result = new List<PlayerReplayCleanupCandidate>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                result.Add(new PlayerReplayCleanupCandidate(reader.GetString(0), reader.GetString(1)));
+            return result;
+        }
     }
 
-    private static async Task<bool> IsPlayerReplayPurgeEligibleAsync(
+    internal Func<string, DateTimeOffset, bool>? TournamentReplayMayExpire { get; init; }
+
+    private async Task<bool> IsPlayerReplayPurgeEligibleAsync(
         SqliteConnection connection, SqliteTransaction transaction, string matchId,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -578,10 +602,14 @@ public sealed partial class MatchRecorder
             FROM matches m
             WHERE m.match_id=$match
               AND m.mode_id <> 'sandbox' AND m.ended_utc IS NOT NULL
-              AND NOT (m.mode_id='tournament' AND EXISTS (
-                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id))
-              AND NOT EXISTS(
-                  SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id)
+              AND (m.mode_id<>'tournament' OR EXISTS (
+                  SELECT 1 FROM tournament_result_outbox t WHERE t.match_id=m.match_id
+                    AND t.status='applied' AND julianday(t.applied_utc) IS NOT NULL
+                    AND trim(coalesce(t.last_error,''))='' AND trim(t.tournament_id)<>''
+                    AND trim(t.tournament_match_id)<>'' AND t.winner=m.winner AND t.winner IN (0,1)
+                    AND julianday(m.ended_utc)<julianday($tournamentCutoff)))
+              AND CASE WHEN julianday(m.ended_utc)<julianday($cutoff) THEN 1
+                       ELSE NOT EXISTS(SELECT 1 FROM protected_replays p WHERE p.match_id=m.match_id) END
               AND NOT EXISTS(
                   SELECT 1 FROM player_replay_payload_expirations x WHERE x.match_id=m.match_id)
               AND NOT EXISTS(
@@ -596,7 +624,7 @@ public sealed partial class MatchRecorder
                   WHERE r.match_id=m.match_id AND r.status<>'completed')
               AND NOT EXISTS(
                   SELECT 1 FROM ranked_match_runtime r
-                  WHERE r.match_id=m.match_id
+                  WHERE r.match_id=m.match_id AND m.mode_id<>'tournament'
                     AND NOT EXISTS(SELECT 1 FROM ranked_settlement_outbox o
                                    WHERE o.match_id=m.match_id))
               AND NOT EXISTS(
@@ -612,22 +640,24 @@ public sealed partial class MatchRecorder
             """;
         command.Parameters.AddWithValue("$window", PlayerReplayWindowSize);
         command.Parameters.AddWithValue("$cutoff", now.Subtract(PlayerReplayMaximumAge).ToString("O"));
+        command.Parameters.AddWithValue("$tournamentCutoff", now.AddDays(-30).ToString("O"));
         command.Parameters.AddWithValue("$match", matchId);
         if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) != 1)
             return false;
         return await HasReleasableRankedRecoveryStateAsync(
-            connection, transaction, matchId, cancellationToken);
+            connection, transaction, matchId, now, cancellationToken);
     }
 
-    private static async Task<bool> HasReleasableRankedRecoveryStateAsync(
+    private async Task<bool> HasReleasableRankedRecoveryStateAsync(
         SqliteConnection connection, SqliteTransaction transaction, string matchId,
-        CancellationToken cancellationToken)
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT m.mode_id,r.status,o.status,o.payload_json,o.payload_hash
+            SELECT m.mode_id,r.status,o.status,o.payload_json,o.payload_hash,t.tournament_id
             FROM matches m
+            LEFT JOIN tournament_result_outbox t ON t.match_id=m.match_id
             LEFT JOIN ranked_match_runtime r ON r.match_id=m.match_id
             LEFT JOIN ranked_settlement_outbox o ON o.match_id=m.match_id
             WHERE m.match_id=$match;
@@ -636,6 +666,8 @@ public sealed partial class MatchRecorder
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return false;
         var mode = reader.GetString(0);
+        if (mode == "tournament" && (reader.IsDBNull(5)
+            || TournamentReplayMayExpire?.Invoke(reader.GetString(5), now) != true)) return false;
         var hasRuntime = !reader.IsDBNull(1);
         var hasOutbox = !reader.IsDBNull(2);
 
@@ -645,6 +677,7 @@ public sealed partial class MatchRecorder
         if (!hasRuntime && !hasOutbox) return true;
         if (hasRuntime && !string.Equals(reader.GetString(1), "completed", StringComparison.Ordinal))
             return false;
+        if (mode == "tournament") return !hasOutbox;
         if (!hasOutbox || !string.Equals(reader.GetString(2), "applied", StringComparison.Ordinal))
             return false;
         try

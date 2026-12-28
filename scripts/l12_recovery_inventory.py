@@ -119,6 +119,50 @@ def cold_inventory(root):
     return rows, unknown
 
 
+def rotation(points, unknown, gaps):
+    """Do not let local-only snapshots consume NAS days or vice versa."""
+    pools = {"production": set(), "test": set(), "nas": set()}
+    days, weeks, months = set(), set(), set()
+    actions = []
+    for point in points:
+        env, digest = point["environment"], point["digest"]
+        date = datetime.fromisoformat(point["created"]).astimezone(LOCAL).date()
+        observations = point["observations"]
+        verified = {o["volume"] for o in observations if o.get("checksumBound") is True
+                    and (env == "test" or o.get("verified") is True)}
+        local = pools[env]
+        if verified - {"nas"} and len(local) < 2:
+            local.add(digest)
+        if "nas" in verified:
+            remote = pools["nas"]
+            if len(remote) < 2:
+                remote.add(digest)
+            for periods, key, cap in ((days, date, 7), (weeks, date.isocalendar()[:2], 4),
+                                      (months, (date.year, date.month), 3)):
+                if len(periods) < cap and key not in periods:
+                    periods.add(key)
+                    remote.add(digest)
+        for o in observations:
+            volume = o["volume"]
+            if volume not in verified or o.get("pinned") is not False or "incomplete" in point["reasons"]:
+                action = "hold"
+            elif volume == "nas":
+                action = ("register-review" if o.get("registered") is not True else
+                          "retain" if digest in pools["nas"] else "review-obligations")
+            elif env == "test":
+                action = "retain" if digest in local or gaps else "test-rotation-review"
+            elif digest in local:
+                action = "retain"
+            elif unknown or "nas" not in verified:
+                action = "copy-and-verify-first"
+            else:
+                action = "review-local-locks"
+            actions.append(dict(volume=volume, name=o["name"], target=action, bytes=o["bytes"]))
+    return dict(keep={k: sorted(v) for k, v in pools.items()}, actions=actions,
+                missingLocal={k: max(0, 2-len(v)) for k, v in pools.items()},
+                remove=False)
+
+
 def review(rows, now, gaps=(), unknown=0):
     if now.utcoffset() is None:
         raise ValueError("explicit timezone required")
@@ -186,6 +230,7 @@ def review(rows, now, gaps=(), unknown=0):
     age = (now - max(remote)).total_seconds()/3600 if remote else None
     used = logical["nas"]
     return dict(schema=1, mode="observation-only", observed=now.isoformat(), removalAuthorized=False,
+                rotation=rotation(result, unknown, missing),
                 logicalBytes=dict(logical), unknownNasGroups=unknown, missingTestArchives=missing,
                 points=result, slotCounts={k: len(v) for k, v in slots.items()},
                 nasAgeHours=round(age, 2) if age is not None else None,
