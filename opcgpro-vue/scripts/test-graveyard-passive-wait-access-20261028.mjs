@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import ts from 'typescript'
+import { decisionKey } from '../src/l12/game/board/inlineDecision.ts'
 import { parse } from '@vue/compiler-sfc'
 import { computed, effectScope, nextTick, proxyRefs, reactive, ref, watch } from 'vue'
 
@@ -87,7 +88,7 @@ function fixture(owner, mode) {
     board.graveyardInspectionAllowed = value('board', 'graveyardInspectionAllowed', board)
   board.clearOrdinaryInteractionState = actualFunction('board', 'clearOrdinaryInteractionState', board)
   const overlay = { computed, watch, props: { get game() { return props.game }, suppressedPromptIds: [] }, l12State,
-    selected: ref([]), hoveredChoice: ref(null), minimized: ref(false), placementTop: ref([]), placementBottom: ref([]),
+    decisionKey, selected: ref([]), hoveredChoice: ref(null), minimized: ref(false), placementTop: ref([]), placementBottom: ref([]),
     placementSelected: ref(null), draggedChoice: ref(null), placementOrder: ref([]),
     emit(type, value) { if (type === 'minimizedChange') board.promptMinimized.value = value } }
   for (const name of ['prompt', 'sandboxActorIndex', 'me']) overlay[name] = value('overlay', name, overlay)
