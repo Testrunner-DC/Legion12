@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import ts from 'typescript'
 import { references } from './module-graph.mjs'
 
 // Shared helpers receive decisions, network access and page state from their callers.
@@ -25,9 +26,14 @@ const modules = new Map([
 ])
 
 function runtimeImports(source) {
-  return references('module.ts', source).map(([, id]) => id)
+  // TypeScript may keep an empty import for side effects under verbatimModuleSyntax.
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
+  })
+  return references('module.ts', outputText).map(([, id]) => id)
 }
 assert.deepEqual(runtimeImports("import type { T } from './state'; export type { T }"), [])
+assert.deepEqual(runtimeImports("import { type T } from './sideEffect'"), ['./sideEffect'])
 assert.deepEqual(runtimeImports("export * from './store'; import('../app'); require('./socket'); import(path)"),
   ['./store', '../app', './socket', null])
 for (const [name, allowed] of modules) {
