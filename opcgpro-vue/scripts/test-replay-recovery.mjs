@@ -409,6 +409,8 @@ if(process.argv.includes('--baseline')){
  })
  await test('changed replay modules pass strict TypeScript semantics without emitting files',()=>{
   const options={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Bundler,strict:true,noEmit:true,skipLibCheck:true,
+   // Match the Vue app's no-emit resolver for transitive platform imports.
+   allowImportingTsExtensions:true,
    paths:{'@/*':[path.resolve(root,'../*')]},types:[]}
   const host=ts.createCompilerHost(options),shim=path.join(root,'__replay_type_environment__.d.ts')
   const originalGetSourceFile=host.getSourceFile.bind(host)
