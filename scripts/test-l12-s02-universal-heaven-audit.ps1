@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$ProjectRoot)
 
 $ErrorActionPreference = 'Stop'
@@ -84,9 +84,12 @@ Assert-Contains $moralePayments '.MoraleZoneResourceRule(morale.CardId)?.Resourc
 Assert-Contains $moraleReturns '.MoraleZoneResourceRule(morale.CardId)?.ResourceType' 'Morale return prompt must project structured morale-zone resource identity.'
 Assert-Contains $game 'L12StructuredCardSemantics.MoraleZoneResourceRule(card.CardId) is { ReturnsToOwnerGraveyard: true }' 'Morale return settlement must use the structured destination rule.'
 Assert-Contains $game 'morale = SnapshotMorale(player)' 'Both player snapshots must use the authoritative morale projection.'
-Assert-Contains $playerMat "card.resourceType === 'black-lotus'" 'Player mat Black Lotus identity must come from the authoritative resource type.'
-Assert-Contains $gameBoard "resource.resourceType === 'black-lotus'" 'Mobile picker Black Lotus identity must come from the authoritative resource type.'
-foreach ($source in @($playerMat, $gameBoard)) {
+$moraleDecision = [System.IO.File]::ReadAllText(
+    (Join-Path $ProjectRoot 'opcgpro-vue/src/l12/game/board/moraleDecision.ts'), [System.Text.Encoding]::UTF8)
+Assert-Contains $moraleDecision "card.resourceType === 'black-lotus'" 'Black Lotus identity must come from the authoritative resource type.'
+Assert-Contains $playerMat 'isBlackLotusMorale(morale)' 'Player mat must use the shared Black Lotus identity.'
+Assert-Contains $gameBoard 'isBlackLotusMorale(resource)' 'Mobile picker must use the shared Black Lotus identity.'
+foreach ($source in @($playerMat, $gameBoard, $moraleDecision)) {
     if ($source.Contains("cardId === 'S02-0010'")) { throw 'Black Lotus UI must not restore a card-id identity branch.' }
 }
 Assert-Contains $replayModel "resourceType: value(card, 'ResourceType', 'resourceType', undefined)" 'Replay projection must preserve structured morale-zone resource identity.'
