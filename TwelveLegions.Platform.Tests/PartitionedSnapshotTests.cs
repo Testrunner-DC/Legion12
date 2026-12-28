@@ -156,6 +156,133 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(fact), saved));
     }
 
+    private static void InsertAudit(L12PlatformStore store, int id, string body)
+    {
+        var rows = Rows(store, "AdminAudit");
+        var type = rows.GetType().GetGenericArguments()[0];
+        var row = Activator.CreateInstance(type, nonPublic: true)!;
+        type.GetProperty("Id")!.SetValue(row, $"synthetic-{id:D6}");
+        type.GetProperty("CreatedAt")!.SetValue(row, DateTimeOffset.UnixEpoch.AddYears(80).AddSeconds(id));
+        type.GetProperty("Category")!.SetValue(row, "security");
+        type.GetProperty("Action")!.SetValue(row, "synthetic");
+        type.GetProperty("Target")!.SetValue(row, body);
+        rows.Insert(0, row);
+    }
+
+    private static void CheckRollbackContent(L12PlatformStore store)
+    {
+        var open = typeof(L12PlatformStore).GetMethod("OpenRollbackMembers",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        using var stream = (Stream)open.Invoke(null, [CurrentRollback(store)])!;
+        using var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Decompress);
+        using var actual = JsonDocument.Parse(gzip);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(State(store)), actual.RootElement));
+    }
+
+    [Fact]
+    public void LargeAuditWindowSurvivesStableSavesAndPrependingRows()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("auditwindow");
+        int original = Rows(store, "AdminAudit").Count;
+        var body = new string('x', 16384);
+        for (var i = 0; i < 512; i++) InsertAudit(store, i, body);
+        SeedHistory(store);
+        long start = 0, allocated = 0;
+        double elapsed = 0;
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-commit")
+            {
+                start = System.Diagnostics.Stopwatch.GetTimestamp();
+                allocated = GC.GetAllocatedBytesForCurrentThread();
+            }
+            if (stage == "after-rollback-serialize")
+            {
+                elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            }
+        };
+        for (int i = 0; i < 9; i++)
+        {
+            if (i > 0 && i % 2 == 0) InsertAudit(store, 512 + i, "new");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.15 + 0.01 * i));
+            clock.Stop();
+            output.WriteLine(FormattableString.Invariant($"AUDIT_SAMPLE i={i} total={clock.Elapsed.TotalMilliseconds:F3} rollbackAndIndex={elapsed:F3} allocated={allocated}"));
+        }
+        store.StorageFailureInjector = null;
+        Assert.True(store.LastSavePatchedCore);
+        Assert.Equal(original + 516, Rows(store, "AdminAudit").Count);
+        CheckRollbackContent(store);
+        VerifyCore(f.Path);
+    }
+
+    private static object[] AuditIdentities(L12PlatformStore store)
+    {
+        var table = typeof(L12PlatformStore).GetField("RollbackHistory",
+            BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        object?[] args = [CurrentRollback(store), null];
+        Assert.True((bool)table.GetType().GetMethod("TryGetValue")!.Invoke(table, args)!);
+        var blocks = (Array)args[1]!.GetType().GetProperty("AuditBlocks")!.GetValue(args[1])!;
+        return blocks.Cast<object>().Select(b => b.GetType().GetProperty("Rows")!.GetValue(b)!).ToArray();
+    }
+
+    [Fact]
+    public void AuditBlocksRespectIdentityRollbackBoundariesAndCorruption()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("auditguard");
+        Assert.NotNull(user);
+        int original = Rows(store, "AdminAudit").Count;
+        for (var i = 0; i < 400; i++) InsertAudit(store, i, "before");
+        SeedHistory(store);
+        var first = AuditIdentities(store);
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.31));
+        Assert.True(first.SequenceEqual(AuditIdentities(store), ReferenceEqualityComparer.Instance));
+        for (int i = 400; i < 531; i++) InsertAudit(store, i, "after");
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.32));
+        var shifted = AuditIdentities(store);
+        Assert.Contains(shifted, rows => ReferenceEquals(rows, first[1]));
+        CheckRollbackContent(store);
+
+        // Replace a staged row in place. The ledger must still reject conflicts
+        // before a block can be reused, and restore the exact committed window.
+        var row = Rows(store, "AdminAudit")[290]!;
+        var target = row.GetType().GetProperty("Target")!;
+        target.SetValue(row, "forged");
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.33)));
+        Assert.Equal("before", target.GetValue(Rows(store, "AdminAudit")[290]));
+        CheckRollbackContent(store);
+
+        InsertAudit(store, 532, "discard");
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("uncommitted audit block");
+        };
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.34)));
+        store.StorageFailureInjector = null;
+        Assert.Equal(original + 531, Rows(store, "AdminAudit").Count);
+        Assert.Equal(0.32, store.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        CheckRollbackContent(store);
+
+        // Corrupt the trailer of the last hot block. None of this generation's
+        // ranges may be copied into the next valid image.
+        var damaged = AuditIdentities(store);
+        CurrentRollback(store)[^4] ^= 1;
+        store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.35));
+        Assert.Empty(damaged.Intersect(AuditIdentities(store), ReferenceEqualityComparer.Instance));
+        CheckRollbackContent(store);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(original + 531, Rows(fresh, "AdminAudit").Count);
+        Assert.Equal(0.35, fresh.Account(user.Id)!.AudioPreferences!.SfxVolume);
+        CheckRollbackContent(fresh);
+    }
+
     private static void SeedHistory(L12PlatformStore store)
     {
         var commands = Rows(store, "AdminCommands");

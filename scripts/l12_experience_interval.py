@@ -55,7 +55,43 @@ def bucket(bins, percent):
                     BOUNDS[index] if index < len(BOUNDS) else None]
 
 
-def summarize(current, prior=None):
+CLIENT_STEPS = ("inputToSend", "inputToFeedbackFrame", "sendToAck", "ackHandler",
+                "handlerToFrame", "frameToFree", "inputToFree")
+
+
+def breakdown(rows):
+    # Step samples are independent histograms. Missing observations do not
+    # indicate zero delay. Never subtract percentiles or combine denominators.
+    client = {}
+    for step in CLIENT_STEPS:
+        row = rows.get("client." + step)
+        client[step] = None if row is None else {
+            name: row[name] for name in ("samples", "atMost50", "over3000", "over5000",
+                                        "failures", "timeouts", "p95Ms")
+        }
+    saves = {}
+    for key, row in rows.items():
+        if not key.startswith("save."):
+            continue
+        counters = row["saveCounters"]
+        if not isinstance(counters, dict):
+            saves[key] = counters
+            continue
+        n, slow = row["samples"], row["over5000"]
+        if (counters["equalLengthHistoryCommits"] > counters["historyCorrectionCommits"]
+                or max(counters["suffixCommits"], counters["historyCorrectionCommits"]) > n):
+            saves[key] = "incomplete"
+            continue
+        # Each counter is a subset of attempts, not a disjoint partition.
+        # Given only marginals we can bound, but cannot identify, slow commits.
+        saves[key] = {}
+        for name in ("historyCorrectionCommits", "equalLengthHistoryCommits", "suffixCommits"):
+            k = counters[name]
+            saves[key][name] = dict(commits=k, over5000Range=[max(0, k + slow - n), min(k, slow)])
+    return {"client": client, "slowSaveBounds": saves}
+
+
+def summarize(current, prior=None, *, include_breakdown=False):
     check(current)
     old = {}
     if prior is not None:
@@ -79,6 +115,8 @@ def summarize(current, prior=None):
         row = dict(samples=total, over3000=sum(bins[-2:]), over5000=bins[-1],
                    failures=delta[-2], timeouts=delta[-1], p50Ms=bucket(bins, 50),
                    p95Ms=bucket(bins, 95), p99Ms=bucket(bins, 99))
+        if include_breakdown and key.startswith("client."):
+            row["atMost50"] = sum(bins[:2])
         rows[key] = row
         if not key.startswith("save."):
             continue
@@ -96,15 +134,21 @@ def summarize(current, prior=None):
             continue
         row["saveCounters"] = diff
         row["meanAllocatedMiB"] = round(diff["allocatedBytes"] / total / 2**20, 2)
-    return {"from": prior["at"] if prior else current["since"], "to": current["at"],
-            "commit": current["commit"], "rows": rows}
+    result = {"from": prior["at"] if prior else current["since"], "to": current["at"],
+              "commit": current["commit"], "rows": rows}
+    if include_breakdown:
+        result["breakdown"] = breakdown(rows)
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("current", type=Path)
     parser.add_argument("--prior", type=Path)
+    parser.add_argument("--breakdown", action="store_true",
+                        help="keep client stages separate and bound slow saves by write path")
     args = parser.parse_args()
     print(json.dumps(summarize(json.loads(args.current.read_text(encoding="utf-8-sig")),
-                               json.loads(args.prior.read_text(encoding="utf-8-sig")) if args.prior else None),
+                               json.loads(args.prior.read_text(encoding="utf-8-sig")) if args.prior else None,
+                               include_breakdown=args.breakdown),
                      indent=2))

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "rollback-audit-20261228-internal",
+  "date": "2026-12-28",
+  "audience": "internal",
+  "reason": "减少平台保存时对未变审计记录的重复压缩。数据格式、审计校验与玩家操作保持原样。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AuditRollback.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
+  ]
+}

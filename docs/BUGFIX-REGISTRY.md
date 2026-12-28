@@ -1,5 +1,10 @@
 # Legion12 Bug 修复记录
 
+## 2026-12-28 STORE-03C、03D　测试回执漏关联和备份证明类型
+
+- 旧巡检只接受一个发布证据根，漏掉批次目录中的两种嵌套布局。6 份实际回执可用运行号与临时路径双重关联，其中 1 份退出码为 0，执行数仍少于总数。scripts/l12_test_residue.py 增加有界发现、同路径去重和计数核对，不同路径冲突、路径异常和现场一律保留。覆盖直接回执、批次、显式发布根和自动发现。
+- Python 中布尔真值可与整数 1 相等。scripts/l12_recovery_inventory.py 对服务器与 NAS 共同使用的证明匹配增加整数类型检查。历史只读巡检同步复用该条件。未据此变更任何退役或复制授权。scripts/test-l12-storage-review.py 覆盖多根、计数不全、伪版本、历史超时、重复线索和错误绑定。
+
 ## UI-01–112　全量交互与身份隔离复查
 
 - 01、18、99、100、102、103。弹窗可见时，底层仍能响应 Tab、Enter 或 Esc。排位与派系、称号、构筑快照、编辑器和选卡沿用弹窗焦点管理。大厅规则内再次打开卡牌时沿用选卡器详情层级，逐层退出、回焦到原卡。检查冷加载、点击空白、反向 Tab、长内容滚动和关闭后第一键。回归见 test-picker-detail-overlay.mjs、test-article-content-embeds.mjs、test-a3-deck-snapshot-template-contract.mjs 和 expert-interaction-1228/0104/hub-final.json。

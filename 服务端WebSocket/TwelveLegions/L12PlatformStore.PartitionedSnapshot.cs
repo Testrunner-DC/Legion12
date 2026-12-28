@@ -18,7 +18,8 @@ public sealed partial class L12PlatformStore
     // The byte[] is still the generation token used by the committed read indexes.
     // Each token owns its own hot bytes and a strong reference to an immutable
     // history member. There is no chain of previous snapshots or dependency on SQL.
-    private sealed record HistoryMember(string CoreHash, int CoreBytes, byte[] Compressed, CoreProof? Proof);
+    private sealed record HistoryMember(string CoreHash, int CoreBytes, byte[] Compressed, CoreProof? Proof,
+        AuditBlock[]? AuditBlocks);
     private static readonly ConditionalWeakTable<byte[], HistoryMember> RollbackHistory = new();
     // The durable representation is still one JSON object. Stable fields first,
     // then the mutable fields, then JSON whitespace for bounded growth. The
@@ -554,6 +555,7 @@ public sealed partial class L12PlatformStore
     {
         using var metric = L12PlatformOperationMetrics.Measure(L12PlatformOperationPhase.RollbackGzip);
         CompactRuntimeDeckDomain(data);
+        var splitAudit = PartitionAudit(data.AdminAudit);
         void WriteMember(L12SegmentedWriteBuffer bytes, bool history)
         {
             // The rollback JSON is {hot,history}; the SQL core is {history,tail}.
@@ -568,6 +570,8 @@ public sealed partial class L12PlatformStore
             foreach (var property in PlatformMigrationJsonOptions.GetTypeInfo(typeof(DataFile)).Properties)
             {
                 if (property.Get is null || HistoricalProperty(property.Name) != history) continue;
+                // Append the window as consecutive gzip members at the end of the hot object.
+                if (splitAudit && property.Name == nameof(DataFile.AdminAudit)) continue;
                 if (!first) fields.WriteByte((byte)',');
                 first = false;
                 JsonSerializer.Serialize(fields, property.Name, PlatformMigrationJsonOptions);
@@ -583,7 +587,10 @@ public sealed partial class L12PlatformStore
         using var hot = new L12SegmentedWriteBuffer();
         WriteMember(hot, false);
         var prior = HistoryBase(_lastCommittedSnapshot);
-        reused = RollbackHistory.TryGetValue(prior, out var anchor) && ValidMember(prior)
+        var priorValid = RollbackHistory.TryGetValue(prior, out var anchor) && ValidMember(prior);
+        var auditBlocks = splitAudit
+            ? WriteRollbackAudit(hot, data.AdminAudit, prior, priorValid ? anchor!.AuditBlocks : null) : null;
+        reused = priorValid && anchor is not null
             && historyCheck.Matches(anchor)
             && CryptographicOperations.FixedTimeEquals(prior.AsSpan(32, 32), anchor.Compressed.AsSpan(0, 32));
         byte[] cold;
@@ -603,7 +610,7 @@ public sealed partial class L12PlatformStore
         cold.AsSpan(0, 32).CopyTo(snapshot.AsSpan(32));
         SHA256.HashData(snapshot.AsSpan(32), snapshot.AsSpan(0, 32));
         RollbackHistory.Add(snapshot, new HistoryMember(checksum, coreBytes, cold,
-            reused ? anchor!.Proof : CaptureCoreProof(data, capacity.GetValueOrDefault())));
+            reused ? anchor!.Proof : CaptureCoreProof(data, capacity.GetValueOrDefault()), auditBlocks));
         return snapshot;
     }
 

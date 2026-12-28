@@ -69,7 +69,7 @@ def server_inventory(volumes):
 
 
 def proof_matches(proof, digest):
-    return (proof.get("schema") == 1 and proof.get("verified") is True
+    return (type(proof.get("schema")) is int and proof["schema"] == 1 and proof.get("verified") is True
             and proof.get("backupSha256") == digest and proof.get("sqliteQuickCheck") == "ok"
             and proof.get("latestDatabaseAndWalEqualBackup") is True
             and proof.get("schemaAnchorsVerified") is True)
