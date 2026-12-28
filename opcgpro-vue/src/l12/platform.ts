@@ -5,6 +5,7 @@ import type { RecordedCommand } from './replayModel'
 import type { AlternateArt, AlternateArtSearchPage, AlternateArtGrantNotification, AlternateArtProduct, AlternateArtProductMergeResult, AlternateArtRarity, GalleryPresentationCatalog, AlternateArtRankedParticipantDispatchPreview, AlternateArtGrant, AlternateArtGrantSearchPage, AlternateArtAwardRule } from './platformAlternateArtContracts'
 export type { AlternateArt, AlternateArtSearchPage, AlternateArtGrantNotification, AlternateArtProduct, AlternateArtProductMergeResult, AlternateArtRarity, GalleryPresentationCatalog, AlternateArtRankedParticipantDispatchPreview, AlternateArtGrant, AlternateArtGrantSearchPage, AlternateArtAwardRule } from './platformAlternateArtContracts'
 import type { SiteContentKind, SiteMediaKind, SiteMediaPolicy, SiteMedia, SiteMediaSearch, SiteCategory, Article, ArticleRevision, ArticleDraft, ModianImportPreview, ModianImportBatchResult } from './platformSiteContentContracts'
+import { createPublicTournamentReads } from './platformPublicTournamentReads'
 import { createSiteContentReads } from './platformSiteContentReads'
 export type { SiteContentKind, SiteMediaKind, SiteMediaPolicy, SiteMedia, SiteMediaSearch, SiteMediaEmbed, SiteCategory, ArticleStatus, Article, ArticleSummary, ArticleRevision, ArticleDraft, ModianImportState, ModianImportPreviewItem, ModianImportPreview, ModianImportItemResult, ModianImportBatchResult, SiteHomePayload, SiteHomeSummaryPayload } from './platformSiteContentContracts'
 import { deploymentStorageKey, endpointHttpBase, usesSharedGallery } from './deploymentBase'
@@ -2217,14 +2218,7 @@ export const seasonSummaryApi = {
 
 export const { articleApi, siteContentApi } = createSiteContentReads(platformRequest)
 
-export const publicTournamentApi = {
-  summaries: (query: { section?: 'discover' | 'history'; format?: string; search?: string; page?: number; pageSize?: number; startFrom?: string; startTo?: string } = {}) => {
-    const params = new URLSearchParams()
-    Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
-    return platformRequest<PublicTournamentPage>(`/api/public/tournaments/summaries${params.size ? `?${params}` : ''}`)
-  },
-  getByCode: (code: string) => platformRequest<PublicTournamentDetail>(`/api/public/tournaments/code/${encodeURIComponent(code)}`, {cache:'no-store'}),
-}
+export const publicTournamentApi = createPublicTournamentReads(platformRequest)
 
 // 赛事资质（用户 2026-11-26）：普通账号申请→管理员审核；管理员也可在账号页直接授予。
 export interface TournamentEligibility {

@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = process.env.L12_QA_OUT || path.resolve(root, '../artifacts/c3-public-browser')
 const { chromium } = createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT || 'C:/Users/neptu/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 fs.mkdirSync(out, { recursive: true })
-const sources = ['src/router/index.ts','src/l12/platform.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/TournamentDetailPage.vue','src/l12/site/TournamentAccountDetail.vue','src/l12/site/TournamentPublicDetail.vue','src/l12/site/TournamentSummaryList.vue','src/l12/site/TournamentManagementPanel.vue','src/l12/site/RankingsPage.vue']
+const sources = ['src/router/index.ts','src/l12/platform.ts','src/l12/platformPublicTournamentReads.ts','src/l12/platformReadQuery.ts','src/l12/site/TournamentHubPage.vue','src/l12/site/TournamentDetailPage.vue','src/l12/site/TournamentAccountDetail.vue','src/l12/site/TournamentPublicDetail.vue','src/l12/site/TournamentSummaryList.vue','src/l12/site/TournamentManagementPanel.vue','src/l12/site/RankingsPage.vue']
 const hashes = () => Object.fromEntries(sources.map(file => [file,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]))
 const before = hashes()
 const entry = String.raw`

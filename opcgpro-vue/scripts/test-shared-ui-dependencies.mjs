@@ -10,7 +10,9 @@ const modules = new Map([
   ['game/authoritativeCardVisibility', []],
   ['dialogFocus', ['vue']],
   ['site/deckImagePreview', []],
-  ['platformSiteContentReads', []],
+  ['platformReadQuery', []],
+  ['platformSiteContentReads', ['./platformReadQuery.ts']],
+  ['platformPublicTournamentReads', ['./platformReadQuery.ts']],
 ])
 
 function runtimeImports(source) {

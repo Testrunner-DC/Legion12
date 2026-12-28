@@ -192,7 +192,8 @@ async function loadPlatformModule(base = '/') {
     .replace("from './browserStorage'", `from '${browserStorageModuleUrl()}'`)
     .replace("from './chatResource'", `from '${chatResourceModuleUrl()}'`)
     .replace("from './deckCover'", `from '${leafModuleUrl('deckCover')}'`)
-    .replace("from './platformSiteContentReads'", `from '${leafModuleUrl('platformSiteContentReads')}'`)
+    .replace("from './platformSiteContentReads'", `from '${new URL('../src/l12/platformSiteContentReads.ts', import.meta.url).href}'`)
+    .replace("from './platformPublicTournamentReads'", `from '${new URL('../src/l12/platformPublicTournamentReads.ts', import.meta.url).href}'`)
     .replace("import { computed, reactive } from 'vue'", `
       const reactive = value => value
       const computed = getter => ({ get value() { return getter() } })
