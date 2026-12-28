@@ -64,6 +64,30 @@ try {
   tick(20)
   assert.deepEqual(await success(800, 0), [0, 0, 6, 0, 0, 0, 6])
   assert.deepEqual(await success(40, 800), [0, 0, 1, 0, 0, 6, 6])
+  // When the acknowledgement beats the first animation frame, account
+  // for the feedback and the state opportunity exactly once on that frame.
+  const immediateAck = () => {
+    click()
+    clock += 4
+    const start = clock
+    api.notePendingLockEnd('accepted', start)
+    clock += 1
+    api.noteClientMessageHandled(start, 256)
+  }
+  const totals = body => body.stages.map(row => row.reduce((sum, n) => sum + n, 0))
+  immediateAck()
+  tick(76)
+  tick(16)
+  const combined = await flush()
+  assert.deepEqual(totals(combined), [1, 1, 1, 1, 1, 1, 1])
+  assert.equal(combined.stages[5][0], 1)
+  assert.equal(combined.lost, 0)
+  immediateAck()
+  immediateAck()
+  tick(16)
+  const replaced = await flush()
+  assert.equal(replaced.lost, 1)
+  assert.deepEqual(totals(replaced), [2, 1, 2, 2, 1, 1, 1])
   for (const reason of ['rejected', 'cancelled', 'reconnect']) {
     click()
     api.notePendingLockEnd(reason)

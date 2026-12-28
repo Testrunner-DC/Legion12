@@ -100,6 +100,24 @@ function movementTail(c, role) {
   return { totalMs, reasonsMs: bins }
 }
 
+// Existing captures contain callback delays but no frame identity.
+// Do not infer coalescing from rounded performance.now() readings.
+function firstOpportunity(c) {
+  if (c.sameFeedbackRaf == null) return null
+  const flag = value => {
+    assert.ok(value === 0 || value === 1)
+    return value === 1
+  }
+  return {
+    sameFrameAsState: flag(c.sameFeedbackRaf),
+    pending: flag(c.pendingAtFeedback), acknowledged: flag(c.ackAtFeedback),
+    revisionAdvanced: flag(c.advancedAtFeedback),
+    availableSlot: c.slotAvailableAtFeedback == null ? null : flag(c.slotAvailableAtFeedback),
+    sendToFeedbackLongTaskMs: number(c.sendToFeedbackBlocked),
+    publishToFeedbackLongTaskMs: number(c.publishToFeedbackBlocked),
+  }
+}
+
 export function pairedRecovery({ client: c, engineMs, persistenceMs }) {
   assert.ok(c && typeof c === 'object' && !Array.isArray(c) && ['send', 'ack', 'bothFree', 'choiceReadyMs'].some(key => Object.hasOwn(c, key)))
   const action = c.decision === 1 ? 'reply' : c.play === 1 ? (c.plainPlay === 1 ? 'plainPlay' : 'play')
@@ -141,6 +159,7 @@ export function pairedRecovery({ client: c, engineMs, persistenceMs }) {
   return {
     action, motion: [0, 1, 2].includes(c.motionIndex) ? ['standard', 'fast', 'off'][c.motionIndex] : null,
     cpuRate: number(c.cpuRate), feedbackMs: number(c.inputToFeedbackFrame),
+    firstOpportunity: firstOpportunity(c),
     inputToSendMs: sent, sendToAckMs: elapsed(sent, ack),
     sendToActorRxMs: elapsed(sent, number(c.actorRx)),
     // The ack includes transport and server processing. It is actor-only.

@@ -283,6 +283,118 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         CheckRollbackContent(fresh);
     }
 
+    [Fact]
+    public void ProfileLargeCommandSettlements()
+    {
+        if (Environment.GetEnvironmentVariable("L12_COMMAND_PROFILE") != "1") return;
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var first = f.CreateAccount("cmdfirst");
+        var second = f.CreateAccount("cmdsecond");
+        store.SelectRankedFaction(first.Id, "order");
+        store.SelectRankedFaction(second.Id, "chaos");
+        var list = Rows(store, "AdminCommands");
+        var type = list.GetType().GetGenericArguments()[0];
+        var random = new Random(421);
+        var bytes = new byte[65536];
+        for (var i = 0; i < 64; ++i)
+        {
+            random.NextBytes(bytes);
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            type.GetProperty("PayloadJson")!.SetValue(row, JsonSerializer.Serialize(Convert.ToBase64String(bytes)));
+            type.GetProperty("ResultJson")!.SetValue(row, JsonSerializer.Serialize(new string('甲', 8192)));
+            list.Add(row);
+        }
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(store, [true]);
+        for (var i = 0; i < 8; ++i)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            store.SettleRankedMatch($"cmd-settle-{i}", first.Id, second.Id, i % 2);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            output.WriteLine($"LARGE {i} {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F3} {allocated} {store.LastSuffixOutcome}");
+            Assert.Equal("history-changed", store.LastSuffixOutcome);
+        }
+        VerifyCore(f.Path, 64);
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(16, Rows(fresh, "RankedSettlements").Count);
+    }
+
+    [Fact]
+    public void RankedCommandMemberTracksGenerationAndRejectsChangedOrDamagedInputs()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var first = f.CreateAccount("borrowfirst");
+        var second = f.CreateAccount("borrowtwo");
+        store.SelectRankedFaction(first.Id, "order");
+        store.SelectRankedFaction(second.Id, "chaos");
+        SeedHistory(store);
+        var options = (JsonSerializerOptions)typeof(L12PlatformStore)
+            .GetField("TailOptions", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var members = typeof(L12PlatformStore).GetNestedType("CommandMember", BindingFlags.NonPublic)!
+            .GetField("Members", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        ArraySegment<byte> Segment()
+        {
+            var history = CurrentHistory(store, out _);
+            object?[] args = [history, null];
+            Assert.True((bool)members.GetType().GetMethod("TryGetValue")!.Invoke(members, args)!);
+            var bytes = (ArraySegment<byte>)args[1]!.GetType().GetProperty("Bytes")!.GetValue(args[1])!;
+            Assert.Same(history, bytes.Array);
+            return bytes;
+        }
+        string Verify()
+        {
+            var canonical = JsonSerializer.Serialize(State(store), options);
+            using var db = new SqliteConnection($"Data Source={store.TransactionalStoragePath};Pooling=False");
+            db.Open();
+            using var query = db.CreateCommand();
+            query.CommandText = "SELECT snapshot_json FROM platform_state WHERE singleton_id=1";
+            Assert.True(canonical == ((string)query.ExecuteScalar()!).TrimEnd(' '));
+            return canonical;
+        }
+        var initial = Segment();
+        store.SettleRankedMatch("borrow-first", first.Id, second.Id, 0);
+        Verify();
+        var reused = Segment();
+        Assert.NotSame(initial.Array, reused.Array);
+        Assert.True(reused.AsSpan().SequenceEqual(initial.AsSpan()));
+
+        var rows = Rows(store, "AdminCommands");
+        var type = rows[0]!.GetType();
+        type.GetProperty("ResultJson")!.SetValue(rows[0], "{\"里\":\"界\"}");
+        store.SettleRankedMatch("borrow-result", first.Id, second.Id, 1);
+        Verify();
+        Assert.False(reused.AsSpan().SequenceEqual(Segment().AsSpan()));
+        type.GetProperty("Status")!.SetValue(rows[0], "changed");
+        (rows[0], rows[1]) = (rows[1], rows[0]);
+        store.SettleRankedMatch("borrow-order", first.Id, second.Id, 0);
+        Verify();
+        type.GetProperty("Status")!.SetValue(rows[1], "another");
+        store.SettleRankedMatch("borrow-meta", first.Id, second.Id, 1);
+        Verify();
+
+        var corrupt = Segment();
+        corrupt.Array![corrupt.Offset + corrupt.Count / 2] ^= 1;
+        store.SettleRankedMatch("borrow-repair", first.Id, second.Id, 1);
+        Assert.False(corrupt.AsSpan().SequenceEqual(Segment().AsSpan()));
+        var expected = Verify();
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("abort");
+        };
+        try
+        {
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                store.SettleRankedMatch("borrow-failed", first.Id, second.Id, 0));
+        }
+        finally { store.StorageFailureInjector = null; }
+        Assert.True(expected == Verify());
+        var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(10, Rows(fresh, "RankedSettlements").Count);
+        Assert.Equal(145, Rows(fresh, "AdminCommands").Count);
+    }
+
     private static void SeedHistory(L12PlatformStore store)
     {
         var commands = Rows(store, "AdminCommands");

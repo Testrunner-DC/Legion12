@@ -1985,7 +1985,7 @@ public sealed partial class L12PlatformStore
         => MeasureCoreSnapshotForWrite(data, connection, transaction, reserveSuffix, 0);
 
     private static CoreSnapshot MeasureCoreSnapshotForWrite(DataFile data, SqliteConnection connection,
-        SqliteTransaction transaction, bool reserveSuffix, int rankedExtent)
+        SqliteTransaction transaction, bool reserveSuffix, int rankedExtent, CommandMember? commands = null)
     {
         using var encodingQuery = connection.CreateCommand();
         encodingQuery.Transaction = transaction;
@@ -2005,7 +2005,9 @@ public sealed partial class L12PlatformStore
             using var measured = new CoreSnapshotHashStream { StopAtLargeCore = probe };
             try
             {
-                JsonSerializer.Serialize(measured, data, options);
+                if (!canReserve || !ReferenceEquals(options, TailOptions)) commands = null;
+                if (commands is not null) SerializeRankedCore(measured, data, commands);
+                else JsonSerializer.Serialize(measured, data, options);
             }
             catch (LargeCoreDetectedException) when (probe)
             {
@@ -2032,7 +2034,7 @@ public sealed partial class L12PlatformStore
                 body.Write(SuffixReserve.AsSpan(0, padding));
             }
             return new(new StreamedCoreSnapshot(data, checked((int)body.Length), reserve)
-                { PaddingBytes = padding }, body.Checksum());
+                { PaddingBytes = padding, Commands = commands }, body.Checksum());
         }
     }
 

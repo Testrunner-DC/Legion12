@@ -196,6 +196,8 @@ window.pair = {
       t.longTaskInput = overlap(t.click, t.captured)
       t.longTaskHandler = overlap(t.captured, t.sent)
       t.longTaskAfter = overlap(t.sent, t.stop)
+      t.longTaskBeforeFeedback = overlap(t.sent, t.feedbackFrame)
+      t.longTaskPublishedBeforeFeedback = overlap(t.published, t.feedbackFrame)
     }
     if (actor) window.addEventListener('click', e => {
       if (!e.isTrusted) return fail()
@@ -203,7 +205,16 @@ window.pair = {
       // Keep the original clock for all end-to-end stamps.
       t.click = performance.timeOrigin + e.timeStamp
       t.captured = now()
-      requestAnimationFrame(() => { t.feedbackFrame = now() })
+      // Callback time is not a paint receipt. Compare native rAF timestamps
+      // only within this document, never between the two players' clocks.
+      requestAnimationFrame(stamp => {
+        t.feedbackFrame = now()
+        t.feedbackRaf = stamp
+        t.pendingAtFeedback = Number(!!state.pendingAction)
+        t.advancedAtFeedback = Number(state.game?.revision === revision + 1)
+        t.ackAtFeedback = Number(t.ack != null)
+        if (play) t.slotAvailableAtFeedback = Number(!!document.querySelector('.formation-slot.available'))
+      })
     }, { once: true, capture: true })
     window.sent = command => {
       if (actor && t.click && !t.sent && command === expected) t.sent = now()
@@ -218,12 +229,13 @@ window.pair = {
         window.pairedMark('Publish')
         nextTick(() => window.pairedMark('Tick'))
       }
-      const tick = () => {
+      const tick = stamp => {
         if (trace !== t || t.failed) return
         if (document.hidden || state.status !== 'online' || state.spectating ||
             state.game?.matchId !== matchId || state.game.revision !== revision + 1) return fail()
         if (${measureThreads} && t.paint == null) window.pairedMark('Frame')
         t.paint ??= now()
+        t.actorRaf ??= stamp
         t.frames?.push(now())
         if (!this.idle() || (actor && !t.ack)) return requestAnimationFrame(tick)
         // An unblocked presentation alone does not grant permission to play.
@@ -567,6 +579,7 @@ try {
     }
     assert.ok(own.click && own.captured >= own.click && own.sent >= own.captured)
     assert.ok(own.feedbackFrame >= own.captured && own.feedbackFrame <= own.stop)
+    assert.ok(Number.isFinite(own.feedbackRaf) && Number.isFinite(own.actorRaf))
     assert.ok(own.ack >= own.received && own.stop >= own.ack)
     for (const t of traces) {
       assert.ok(!t.failed && t.received >= own.click && t.published >= t.received && t.paint >= t.published && t.stop >= t.paint)
@@ -596,7 +609,12 @@ try {
       inputBlocked: own.longTaskInput ?? 0, handlerBlocked: own.longTaskHandler ?? 0,
       afterSendBlocked: own.longTaskAfter ?? 0,
       clickToCapture: ms(own.captured), captureToSend: Math.round((own.sent - own.captured) * 100) / 100,
-      // First frame opportunity after the click, distinct from a server-backed frame.
+      // These callbacks can share the same frame opportunity.
+      sameFeedbackRaf: Number(own.feedbackRaf === own.actorRaf),
+      pendingAtFeedback: own.pendingAtFeedback, advancedAtFeedback: own.advancedAtFeedback,
+      ackAtFeedback: own.ackAtFeedback, slotAvailableAtFeedback: own.slotAvailableAtFeedback,
+      sendToFeedbackBlocked: own.longTaskBeforeFeedback,
+      publishToFeedbackBlocked: own.longTaskPublishedBeforeFeedback,
       inputToFeedbackFrame: ms(own.feedbackFrame), send: ms(own.sent), actorRx: ms(own.received),
       actorPublish: ms(own.published), ack: ms(own.ack), actorFrame: ms(own.paint),
       peerRx: ms(peer.received), peerPublish: ms(peer.published), peerFrame: ms(peer.paint),

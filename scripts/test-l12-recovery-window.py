@@ -1,103 +1,23 @@
-"""STORE-03A experiment. Synthetic SQLite files only, no live paths or schedule.
-
-Two independently successful backup() calls can straddle a settlement. Pin the
-platform first and keep it unchanged until the match snapshot is pinned. This
-establishes one common observation instant, not business-level recoverability.
-"""
-from contextlib import contextmanager, closing, ExitStack
+"""STORE-03A. No real database inputs, remote destinations or schedules."""
+from contextlib import closing, ExitStack
+import hashlib
+import json
 import sqlite3
-import tempfile
-import time
-import unittest
 from pathlib import Path
+import unittest
+from unittest.mock import patch
 
-
-class RetryLater(Exception):
-    pass
-
-
-def scalar(con, query):
-    return con.execute(query).fetchone()[0]
-
-
-@contextmanager
-def same_window(platform, matches, observer, between):
-    # PRAGMA data_version is local to a connection. Use one autocommit
-    # observer of the same file before and after acquiring both snapshots.
-    sources = (platform, matches, observer)
-    paths = [Path(c.execute("PRAGMA database_list").fetchone()[2]) for c in sources]
-    if (not paths[0].samefile(paths[2]) or paths[0].samefile(paths[1])
-            or any(c.in_transaction or scalar(c, "PRAGMA journal_mode") != "wal"
-                   or not scalar(c, "PRAGMA query_only") for c in sources)):
-        raise RetryLater("invalid readers")
-    version = scalar(observer, "PRAGMA data_version")
-    try:
-        platform.execute("BEGIN")
-        rev = scalar(platform, "SELECT storage_revision FROM platform_state WHERE singleton_id=1")
-        between()
-        matches.execute("BEGIN")
-        pending = scalar(matches, """
-            SELECT EXISTS(SELECT 1 FROM ranked_settlement_outbox WHERE status='pending')
-                OR EXISTS(SELECT 1 FROM tournament_result_outbox WHERE status='pending')""")
-        if version != scalar(observer, "PRAGMA data_version"):
-            raise RetryLater("platform changed during acquisition")
-        if pending:
-            raise RetryLater("pending settlement")
-        yield rev
-    finally:
-        for conn in (matches, platform):
-            conn.rollback()
-
-
-def copy_pair(readers, targets, between=lambda: None, after_first=lambda: None, yield_now=lambda: False):
-    # Destinations are private disposable memory databases in this experiment.
-    # No partial result is a recovery point. A publisher would need verified,
-    # fsynced, independently restored files and archive/retention integration.
-    deadline = time.monotonic() + 5
-
-    def budget(status=0, remaining=0, total=0):
-        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or time.monotonic() >= deadline or yield_now():
-            raise RetryLater("reader budget")
-
-    budget()
-    with same_window(*readers, between) as rev:
-        for i, (source, target) in enumerate(zip(readers[:2], targets, strict=True)):
-            source.backup(target, pages=8, progress=budget, sleep=0)
-            if i == 0:
-                after_first()
-        budget()
-    return rev
+from l12_recovery_window import RetryLater, scalar, synthetic_pair
 
 
 class Window(unittest.TestCase):
     def setUp(self):
-        stack = ExitStack()
-        self.addCleanup(stack.close)
-        folder = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
-        paths = [folder/name for name in ("platform.db", "matches.db")]
-
-        def open_db(location):
-            return stack.enter_context(closing(sqlite3.connect(location, uri=True, isolation_level=None, timeout=0)))
-
-        self.p, self.m = map(open_db, paths)
-        for w in (self.p, self.m):
-            self.assertEqual("wal", scalar(w, "PRAGMA journal_mode=wal"))
-            w.execute("CREATE TABLE padding(body)")
-            w.execute("INSERT INTO padding VALUES (zeroblob(131072))")
-        self.p.executescript("""
-            CREATE TABLE platform_state(singleton_id INTEGER PRIMARY KEY,storage_revision INTEGER NOT NULL);
-            INSERT INTO platform_state VALUES(1,1);
-        """)
-        self.m.executescript("""
-            CREATE TABLE matches(id INTEGER PRIMARY KEY);
-            INSERT INTO matches VALUES(1);
-            CREATE TABLE ranked_settlement_outbox(status TEXT);
-            CREATE TABLE tournament_result_outbox(status TEXT);
-        """)
-        self.readers = tuple(open_db(path.as_uri()+"?mode=ro") for path in (*paths, paths[0]))
-        for c in self.readers:
-            c.execute("PRAGMA query_only=ON")
-        self.targets = (open_db(":memory:"), open_db(":memory:"))
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.drill = self.stack.enter_context(synthetic_pair())
+        self.p, self.m = self.drill.writers
+        self.readers = self.drill.readers
+        self.output = self.drill.verified
 
     def advance(self):
         self.m.execute("INSERT INTO ranked_settlement_outbox VALUES('pending')")
@@ -105,56 +25,74 @@ class Window(unittest.TestCase):
         self.p.execute("UPDATE platform_state SET storage_revision=2")
         self.m.execute("UPDATE ranked_settlement_outbox SET status='applied'")
 
-    def versions(self):
-        return (scalar(self.targets[0], "SELECT storage_revision FROM platform_state"),
-                scalar(self.targets[1], "SELECT MAX(id) FROM matches"))
+    def versions(self, targets):
+        return (scalar(targets[0], "SELECT storage_revision FROM platform_state"),
+                scalar(targets[1], "SELECT MAX(id) FROM matches"))
+
+    def check_files(self, report):
+        self.assertEqual(report, json.loads((self.output / "drill.json").read_text(encoding="utf-8")))
+        self.assertEqual({"platform.db", "matches.db", "drill.json"}, {p.name for p in self.output.iterdir()})
+        with ExitStack() as stack:
+            restored = []
+            for name in ("platform.db", "matches.db"):
+                path = self.output / name
+                info = report["files"][name]
+                self.assertEqual(info["bytes"], path.stat().st_size)
+                self.assertEqual(info["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+                restored.append(stack.enter_context(closing(sqlite3.connect(
+                    path.as_uri() + "?mode=ro&immutable=1", uri=True))))
+            self.assertEqual((report["revision"], report["revision"]), self.versions(restored))
 
     def tearDown(self):
         self.assertFalse(any(c.in_transaction for c in self.readers))
 
     def test_independent_copies_can_both_be_valid_but_disagree(self):
-        self.readers[0].backup(self.targets[0])
+        targets = [self.stack.enter_context(closing(sqlite3.connect(":memory:"))) for _ in range(2)]
+        self.readers[0].backup(targets[0])
         self.advance()
-        self.readers[1].backup(self.targets[1])
-        for c in self.targets:
+        self.readers[1].backup(targets[1])
+        for c in targets:
             self.assertEqual("ok", scalar(c, "PRAGMA integrity_check"))
-        self.assertEqual((1, 2), self.versions())
+        self.assertEqual((1, 2), self.versions(targets))
 
     def test_interleaved_commit_rejected_then_retry_sees_both(self):
         with self.assertRaisesRegex(RetryLater, "platform changed"):
-            copy_pair(self.readers, self.targets, between=self.advance)
-        self.assertEqual(2, copy_pair(self.readers, self.targets))
-        self.assertEqual((2, 2), self.versions())
+            self.drill.copy(between=self.advance)
+        self.assertFalse(self.output.exists())
+        result = self.drill.copy()
+        self.assertEqual(2, result["revision"])
+        self.check_files(result)
 
     def test_write_between_transfers_does_not_mix_generations(self):
-        self.assertEqual(1, copy_pair(self.readers, self.targets, after_first=self.advance))
-        self.assertEqual((1, 1), self.versions())
+        result = self.drill.copy(after_first=self.advance)
+        self.assertEqual(1, result["revision"])
+        self.check_files(result)
         self.assertEqual(2, scalar(self.p, "SELECT storage_revision FROM platform_state"))
+        self.assertTrue(all(size > 0 for size in result["walGrowthBytes"]))
 
     def test_pending_outboxes_must_wait(self):
         for table in ("ranked_settlement_outbox", "tournament_result_outbox"):
             self.m.execute(f"INSERT INTO {table} VALUES ('pending')")
             with self.subTest(table=table), self.assertRaisesRegex(RetryLater, "pending"):
-                copy_pair(self.readers, self.targets)
+                self.drill.copy()
+            self.assertFalse(self.output.exists())
             self.m.execute(f"DELETE FROM {table}")
 
     def test_budget_yields_and_pins_release(self):
         checks = iter([False, False, True])
         with self.assertRaisesRegex(RetryLater, "budget"):
-            copy_pair(self.readers, self.targets, yield_now=lambda: next(checks))
+            self.drill.copy(yield_now=lambda: next(checks))
+        self.assertFalse(self.output.exists())
         for c in (self.p, self.m):
             self.assertEqual(0, scalar(c, "PRAGMA wal_checkpoint(TRUNCATE)"))
 
     def test_writer_progress_can_pin_wal_until_readers_yield(self):
-        # A successful passive checkpoint can still leave every new frame
-        # pinned. Stop at an illustrative byte budget, never wait for a writer.
         writers = (self.p, self.m)
-        logs = []
+        logs = self.drill.logs
         for db in writers:
             db.execute("PRAGMA wal_autocheckpoint=4")
             self.assertEqual(0, scalar(db, "PRAGMA wal_checkpoint(TRUNCATE)"))
-            logs.append(Path(db.execute("PRAGMA database_list").fetchone()[2] + "-wal"))
-        with same_window(*self.readers, lambda: None):
+        with self.drill.same_window():
             for _ in range(64):
                 for db in writers:
                     db.execute("UPDATE padding SET body=randomblob(16384)")
@@ -171,8 +109,104 @@ class Window(unittest.TestCase):
 
     def test_wrong_observer_rejected(self):
         p, m, _ = self.readers
-        with self.assertRaisesRegex(RetryLater, "invalid"):
-            copy_pair((p, m, m), self.targets)
+        with patch.object(self.drill, "readers", (p, m, m)), self.assertRaisesRegex(RetryLater, "invalid"):
+            self.drill.copy()
+        self.assertFalse(self.output.exists())
+
+    def test_wal_exhaustion_after_first_file_yields_and_allows_checkpoint(self):
+        with self.assertRaisesRegex(RetryLater, "WAL growth"):
+            self.drill.copy(wal_limit=1, after_first=self.advance)
+        self.assertFalse(self.output.exists())
+        for writer in (self.p, self.m):
+            self.assertEqual(0, scalar(writer, "PRAGMA wal_checkpoint(TRUNCATE)"))
+        self.check_files(self.drill.copy())
+
+    def test_writes_rejected_even_if_query_only_is_temporarily_off(self):
+        for reader in self.readers:
+            reader.execute("PRAGMA query_only=OFF")
+            with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+                reader.execute("UPDATE padding SET body=NULL")
+            with self.assertRaisesRegex(RetryLater, "invalid readers"):
+                self.drill.copy()
+            reader.execute("PRAGMA query_only=ON")
+        self.assertFalse(self.output.exists())
+
+    def test_time_and_disk_budgets_before_and_during_copy(self):
+        with patch("l12_recovery_window.time.perf_counter", return_value=0) as clock:
+            with self.assertRaisesRegex(RetryLater, "reader budget"):
+                self.drill.copy(seconds=2, after_first=lambda: setattr(clock, "return_value", 2))
+        with self.assertRaisesRegex(RetryLater, "disk reserve"):
+            self.drill.copy(reserve=1 << 62)
+        with patch("l12_recovery_window.shutil.disk_usage") as usage:
+            usage.return_value.free = (16 << 20) + 4096
+            with self.assertRaisesRegex(RetryLater, "disk reserve"):
+                self.drill.copy(wal_limit=0)
+            usage.return_value.free = 1 << 30
+            with self.assertRaisesRegex(RetryLater, "disk reserve"):
+                self.drill.copy(after_first=lambda: setattr(usage.return_value, "free", 0))
+        self.assertFalse(self.output.exists())
+
+    def test_inconsistent_application_revisions_block_publication(self):
+        self.m.execute("INSERT INTO matches VALUES(2)")
+        with self.assertRaisesRegex(RetryLater, "invalid synthetic pair"):
+            self.drill.copy()
+        self.assertFalse(self.output.exists())
+
+    def test_corrupt_destination_rejected_and_staging_not_reused(self):
+        def truncate():
+            path, = self.drill.folder.glob("partial-*/platform.db")
+            path.write_bytes(b"corrupt")
+
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.drill.copy(after_first=truncate)
+        self.assertFalse(self.output.exists())
+        self.check_files(self.drill.copy())
+        with self.assertRaisesRegex(RetryLater, "already completed"):
+            self.drill.copy()
+
+    def test_foreign_key_failure_blocks_pair(self):
+        self.m.executescript("""
+            PRAGMA foreign_keys=OFF;
+            CREATE TABLE children(match_id INTEGER REFERENCES matches(id));
+            INSERT INTO children VALUES (99);
+        """)
+        with self.assertRaisesRegex(RetryLater, "invalid synthetic pair"):
+            self.drill.copy()
+        self.assertFalse(self.output.exists())
+
+    def test_unexpected_staging_sidecar_not_published(self):
+        def add_sidecar():
+            stage, = self.drill.folder.glob("partial-*")
+            (stage / "platform.db-wal").touch(exist_ok=False)
+
+        with self.assertRaisesRegex(RetryLater, "staging contents"):
+            self.drill.copy(after_first=add_sidecar)
+        self.assertFalse(self.output.exists())
+
+    def test_wal_growth_budget_does_not_offset_peer_truncation(self):
+        def grow_and_shrink():
+            # Exercise the accounting without mutating a live SQLite sidecar.
+            self.drill.logs = self.shrunk, self.grown
+
+        self.shrunk = self.drill.folder / "empty"
+        self.shrunk.touch()
+        self.grown = self.drill.folder / "larger"
+        self.grown.write_bytes(bytes(self.drill.logs[1].stat().st_size + 4096))
+        with self.assertRaisesRegex(RetryLater, "WAL growth"):
+            self.drill.copy(wal_limit=4095, after_first=grow_and_shrink)
+        self.assertFalse(self.output.exists())
+
+    def test_invalid_limits_fail_closed(self):
+        for options in (dict(seconds=float("nan")), dict(seconds=0), dict(wal_limit=-1),
+                        dict(wal_limit=True), dict(reserve=0.5)):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.drill.copy(**options)
+        self.assertFalse(self.output.exists())
+
+    def test_external_input_not_supported(self):
+        with self.assertRaises(TypeError):
+            self.drill.copy(source=Path("external.db"))
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == "__main__":

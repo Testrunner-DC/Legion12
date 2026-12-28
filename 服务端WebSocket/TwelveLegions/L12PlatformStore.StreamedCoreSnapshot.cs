@@ -15,6 +15,7 @@ public sealed partial class L12PlatformStore
     {
         // Transient, scoped to one full write. Never published before verification.
         internal int PaddingBytes { get; init; }
+        internal CommandMember? Commands { get; init; }
         internal int SuffixCapacity { get; set; }
         internal byte[]? CompressedHistory { get; set; }
     }
@@ -48,19 +49,23 @@ public sealed partial class L12PlatformStore
         // A verified suffix is required before using the captured member.
         var capacity = streamed.ReservedSuffix ? MeasureSuffixCapacity(streamed) : 0;
         using var history = capacity > 0 ? new L12SegmentedWriteBuffer() : null;
-        using var gzip = history is null ? null : new GZipStream(history, CompressionLevel.Fastest, leaveOpen: true);
-        gzip?.WriteByte((byte)',');
+        using var gzip = history is null ? null : new HistoryCapture(history);
+        gzip?.Write(","u8);
         using var writer = new CoreSnapshotHashStream(blob, gzip, streamed.ByteLength - capacity, compareExisting);
-        JsonSerializer.Serialize(writer, streamed.Data,
+        if (streamed.Commands is not null || (capacity > 0 && HasLargeCommandHistory(streamed.Data)))
+        {
+            if (streamed.Commands is { } commands && !commands.Matches(streamed.Data.AdminCommands))
+                throw new InvalidDataException("平台命令记录在准备后发生变化");
+            SerializeRankedCore(writer, streamed.Data, streamed.Commands);
+        }
+        else JsonSerializer.Serialize(writer, streamed.Data,
             streamed.ReservedSuffix ? TailOptions : CoreWriteOptions(streamed.Data));
         if (streamed.ReservedSuffix) writer.Write(SuffixReserve.AsSpan(0, streamed.PaddingBytes));
         if (writer.Length != streamed.ByteLength || !FixedEquals(writer.Checksum(), snapshot.Checksum))
             throw new InvalidDataException("平台流式快照内容在准备后发生变化");
         if (gzip is not null)
         {
-            gzip.WriteByte((byte)'}');
-            gzip.Dispose();
-            streamed.CompressedHistory = history!.ToArray(prefixLength: 32);
+            streamed.CompressedHistory = gzip.Finish(streamed.Data);
             streamed.SuffixCapacity = capacity;
         }
         // A verified comparison covered the complete body. Count only changed
@@ -70,7 +75,7 @@ public sealed partial class L12PlatformStore
 
     private sealed class LargeCoreDetectedException : Exception { }
 
-    private sealed class CoreSnapshotHashStream(Stream? target = null, Stream? history = null,
+    private sealed class CoreSnapshotHashStream(Stream? target = null, HistoryCapture? history = null,
         int historyEnd = 0, bool compareExisting = false) : Stream
     {
         private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -89,14 +94,42 @@ public sealed partial class L12PlatformStore
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        private bool _opening, _inline;
+        internal void AppendSuffix(DataFile data)
+        {
+            _opening = true;
+            JsonSerializer.Serialize(this, data, SuffixOptions);
+            if (_opening) throw new InvalidDataException("平台快照尾部为空");
+        }
+
+        internal void WriteCommands(List<AdminCommandRow> rows, CommandMember? commands)
+        {
+            history?.BeginCommands(commands is not null);
+            if (commands is null) JsonSerializer.Serialize(this, rows, TailOptions);
+            else
+            {
+                _inline = true;
+                try { commands.Replay(this); }
+                finally { _inline = false; }
+            }
+            history?.EndCommands(commands);
+        }
+
         public override void Write(ReadOnlySpan<byte> buffer)
         {
+            if (_opening && !buffer.IsEmpty)
+            {
+                if (buffer[0] != (byte)'{') throw new InvalidDataException("平台快照尾部格式错误");
+                _opening = false;
+                Write(","u8);
+                buffer = buffer[1..];
+            }
             if (_checksum is not null) throw new InvalidOperationException("流式快照哈希已结束");
             if (StopAtLargeCore && _length + buffer.Length >= LargeCoreBytes)
                 throw new LargeCoreDetectedException();
             if (_prior is not null && target is not null) WriteChanges(target, buffer, _prior);
             else target?.Write(buffer);
-            if (history is not null && _length < historyEnd && !buffer.IsEmpty)
+            if (!_inline && history is not null && _length < historyEnd && !buffer.IsEmpty)
             {
                 // Skip the outer opening brace. The comma before the mutable
                 // suffix is outside this half-open range, even across chunks.

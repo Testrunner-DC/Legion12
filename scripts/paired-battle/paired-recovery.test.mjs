@@ -40,6 +40,22 @@ test('ack after both frames is an overlapping wait, missing stamps stay unknown'
   assert.equal(absent.motion, null)
 })
 
+test('native frame evidence remains distinct from rounded callback times and displayed pixels', () => {
+  assert.equal(inspect({ inputToFeedbackFrame: 100 }).firstOpportunity, null)
+  const flags = { sameFeedbackRaf: 1, pendingAtFeedback: 0, ackAtFeedback: 1,
+    advancedAtFeedback: 1, slotAvailableAtFeedback: 0, sendToFeedbackBlocked: 0 }
+  assert.deepEqual(inspect({ ...flags, inputToFeedbackFrame: 99.9 }).firstOpportunity, {
+    sameFrameAsState: true, pending: false, acknowledged: true, revisionAdvanced: true,
+    availableSlot: false, sendToFeedbackLongTaskMs: 0, publishToFeedbackLongTaskMs: null,
+  })
+  const early = inspect({ ...flags, sameFeedbackRaf: 0, pendingAtFeedback: 1,
+    advancedAtFeedback: 0, ackAtFeedback: 0, slotAvailableAtFeedback: undefined })
+  assert.equal(early.firstOpportunity.sameFrameAsState, false)
+  assert.equal(early.firstOpportunity.availableSlot, null)
+  assert.throws(() => inspect({ ...flags, pendingAtFeedback: '0' }))
+  assert.throws(() => inspect({ ...flags, sendToFeedbackBlocked: -1 }))
+})
+
 test('decision and response stay separate and never include thinking time', () => {
   const prompt = inspect({ plainPlay: 0, choiceByActor: 0, choiceReadyMs: 180, waitReadyMs: 190,
     actorFree: undefined, peerFree: undefined, bothFree: undefined })

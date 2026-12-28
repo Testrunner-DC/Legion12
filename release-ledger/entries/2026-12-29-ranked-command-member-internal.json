@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-ranked-command-member-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "排位历史变化时复用已核验的后台命令压缩片段，保持存储格式和结算规则。线上耗时尚待验证。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommandMember.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

@@ -297,6 +297,7 @@ public sealed partial class L12PlatformStore
         historyCheck = default;
         capacity = 0;
         var rankedExtent = 0;
+        CommandMember? commands = null;
         phases.Start();
         if (!eligible) phases.SuffixOutcome = "ineligible";
         else if (!RollbackHistory.TryGetValue(HistoryBase(_lastCommittedSnapshot), out var anchor))
@@ -305,7 +306,11 @@ public sealed partial class L12PlatformStore
         else if (!MatchesCoreProof(_data, proof))
         {
             phases.SuffixOutcome = "history-changed";
-            if (entry == SaveEntry.Ranked && !SeparateSnapshotBody) rankedExtent = anchor.CoreBytes;
+            if (entry == SaveEntry.Ranked && !SeparateSnapshotBody)
+            {
+                rankedExtent = anchor.CoreBytes;
+                commands = CommandMember.Find(anchor.Compressed, _data.AdminCommands);
+            }
         }
         else
         {
@@ -353,7 +358,7 @@ public sealed partial class L12PlatformStore
             }
             finally { if (suffix is not null) ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
-        var snapshot = MeasureCoreSnapshotForWrite(_data, connection, transaction, reserveSuffix: true, rankedExtent);
+        var snapshot = MeasureCoreSnapshotForWrite(_data, connection, transaction, reserveSuffix: true, rankedExtent, commands);
         phases.Prepare += phases.ElapsedMs();
         return snapshot;
     }
