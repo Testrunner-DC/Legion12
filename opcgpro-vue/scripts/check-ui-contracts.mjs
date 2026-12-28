@@ -1,5 +1,6 @@
 import './check-single-card-fields.mjs'
 import './test-shared-ui-dependencies.mjs'
+import './test-seat-prompt-transitions.mjs'
 import './test-visible-read-lifetime.mjs'
 import './test-public-tournament-reads.mjs'
 import './test-resource-labels.mjs'
@@ -760,7 +761,10 @@ const contracts = [
     && playerMat.includes("Boolean(card && instanceId && card.instanceId === instanceId)")
     && playerMat.includes("'combat-target': isCombatCard(player.field[row][slot], combatTargetId)")
     && playerMat.includes("available: promptSlotIds?.includes(`${row}:${slot}`) || (placementMode && isPlacementDestination")
-    && (boardComponent.match(/\(!freeActionBusy && !combat && isMyMain && isControlledPlayer/g) ?? []).length === 2
+    && boardComponent.includes('combat: Boolean(combat.value)')
+    && boardComponent.includes('main: isMyMain.value, busy: freeActionBusy.value')
+    && boardComponent.includes('controlled: isControlledPlayer(playerIndex)')
+    && (boardComponent.match(/v-bind="(?:upper|lower)Interaction"/g) ?? []).length === 2
     && boardComponent.includes('if (props.game.pendingDefense) playArmed.value = false'), '进攻结算中的发光动画只能落在真实被攻击对象；进攻来源、空格、支援候选及其他可交互对象不得复用目标发光；战斗期间必须关闭普通布阵高亮'],
   [playerMat.includes('temporaryMoraleCount') && playerMat.includes('data-ui-contract="temporary-morale-selectable-site-logo"')
     && (playerMat.match(/data-ui-contract="temporary-morale-selectable-site-logo"/g) ?? []).length === 1
@@ -1558,7 +1562,10 @@ const contracts = [
     && board.includes('if (!props.game.prompts?.some(candidate => candidate.promptId === prompt.promptId)) return')
     && board.includes("if (defenseDecisionContinuation.value) {\n    if (hasBlockingPrompt.value) return")
     // Both command paths and every binding field are exercised in test-prompt-command-behavior.
-    && board.includes(':placement-mode="!hasBlockingPrompt &&'),
+    && board.includes('blocked: hasBlockingPrompt.value')
+    && board.includes('v-bind="upperInteraction"') && board.includes('v-bind="lowerInteraction"')
+    && board.includes('seatInteraction(viewEnemy.value.playerIndex, true)')
+    && board.includes('seatInteraction(viewMe.value.playerIndex, false)'),
   '任意 Prompt（包括最小化状态）出现时必须清空并封锁普通手牌/战场操作；resolvePrompt 必须回传服务端下发的不可变事务绑定'],
   [graveyardOverlay.includes('function selectCard(card: Card)') && graveyardOverlay.includes("enabledAbilities.length === 1") && !graveyardOverlay.includes('graveyard-abilities'), '墓地主动效果必须点击卡牌本身进入是否发动流程，卡面不得重新覆盖效果文字按钮'],
   [sandboxPicker.includes('loadDeckCatalog') && !sandboxPicker.includes("fetch('/data/l12/cards.s1.json')") && sandboxPicker.includes('搜索卡名、编号或效果文字') && sandboxPicker.includes('全部阵营'), '共享单卡选择器必须复用卡牌图鉴的完整卡池搜索与筛选逻辑'],

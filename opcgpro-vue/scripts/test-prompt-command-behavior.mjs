@@ -1,3 +1,4 @@
+import * as selection from '../src/l12/game/board/promptSelection.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse } from '@vue/compiler-sfc'
@@ -19,10 +20,13 @@ function handlers(component, entryPoints) {
   const tree = ts.createSourceFile(component + '.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const body = tree.statements.filter(ts.isFunctionDeclaration).map(node => node.getText(tree)).join('\n')
   const deps = {}
+  const imports = new Map([['./board/inlineDecision', decisions], ['./board/promptSelection', selection]])
   for (const node of tree.statements) {
-    if (!ts.isImportDeclaration(node) || node.moduleSpecifier.text !== './board/inlineDecision') continue
+    if (!ts.isImportDeclaration(node)) continue
+    const module = imports.get(node.moduleSpecifier.text)
+    if (!module) continue
     for (const entry of node.importClause.namedBindings.elements)
-      deps[entry.name.text] = decisions[entry.propertyName?.text ?? entry.name.text]
+      deps[entry.name.text] = module[entry.propertyName?.text ?? entry.name.text]
   }
   const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   return state => {

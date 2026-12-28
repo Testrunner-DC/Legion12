@@ -63,6 +63,7 @@ import MasterOverlay from './MasterOverlay.vue'
 import { paymentDockInstruction, promptDockPrototypeEnabled } from './promptDockAdmission'
 import PhaseTrack from './PhaseTrack.vue'
 import { battlePlayerConnection } from './battlePlayerConnection'
+import { matInteraction, type BoardMode } from './board/matInteraction'
 import PlayerMat from './PlayerMat.vue'
 import PlayerTurnClock from './PlayerTurnClock.vue'
 import { providePassiveWaitClock } from './board/passiveWaitClock'
@@ -265,7 +266,6 @@ const inspectorFloatStyle = ref<Record<string, string>>({})
 watch(() => props.replayFocusCard, card => {
   if (props.readOnly) focusCard.value = card ?? null
 }, { immediate: true })
-type BoardMode = 'play' | 'attack' | 'move' | 'freeMove' | 'cavalryMove'
 const mode = ref<BoardMode>('play')
 const mulliganIds = ref<string[]>([])
 function keepAllMulligan() {
@@ -704,6 +704,19 @@ function isLegionPlacementRowAllowed(row: number) { return allowedLegionPlacemen
 const handPlacementRow = computed(() => isCounter(selectedHandCard.value) ? 1
   : selectedHandCard.value?.cardType === 'legion' && allowedLegionPlacementRows.value.length === 1
     ? allowedLegionPlacementRows.value[0] : null)
+function seatInteraction(playerIndex: number, opponent: boolean) {
+  const card = selectedHandCard.value
+  return matInteraction({
+    controlled: isControlledPlayer(playerIndex), blocked: hasBlockingPrompt.value,
+    readOnly: props.readOnly, main: isMyMain.value, busy: freeActionBusy.value,
+    combat: Boolean(combat.value), mode: mode.value, selected: Boolean(selectedId.value),
+    armed: playArmed.value, gmTarget: props.gmPlacement?.targetPlayer === playerIndex,
+    legion: card?.cardType === 'legion', hasRow: allowedLegionPlacementRows.value.length > 0,
+    counter: isCounter(card), opposingInfiltrator: opponent && isInfiltrator(card),
+  })
+}
+const upperInteraction = computed(() => seatInteraction(viewEnemy.value.playerIndex, true))
+const lowerInteraction = computed(() => seatInteraction(viewMe.value.playerIndex, false))
 const promotionFoundationTargetIds = computed(() => {
   const card = selectedHandCard.value
   return card ? promotionFoundationIdsFor(card) : []
@@ -2642,12 +2655,9 @@ function statusTexts(card: Card) {
               :master-open="viewingMaster"
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
-              :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewEnemy.playerIndex) && isMyMain && !freeActionBusy"
-              :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewEnemy.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewEnemy.playerIndex) && mode === 'play' && playArmed && (isInfiltrator(selectedHandCard) || selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
+              :selected-id="selectedId" v-bind="upperInteraction"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
-              :attack-mode="!combat && mode === 'attack' && Boolean(selectedId)"
-              :move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewEnemy.playerIndex) && mode === 'cavalryMove'"
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
               :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewEnemy.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
@@ -2765,11 +2775,8 @@ function statusTexts(card: Card) {
               :morale-decision="Boolean(moraleDecision)" :morale-source="simpleMorale?.source"
               :opposing-infiltrator-id="opposingInfiltratorId" :legion-placement-rows="allowedLegionPlacementRows"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
-              :selected-id="selectedId" :actions-enabled="!hasBlockingPrompt && !readOnly && isControlledPlayer(viewMe.playerIndex) && isMyMain && !freeActionBusy"
-              :move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'move'" :free-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'freeMove'" :cavalry-move-mode="isControlledPlayer(viewMe.playerIndex) && mode === 'cavalryMove'"
-              :placement-mode="!hasBlockingPrompt && (Boolean(gmPlacement && gmPlacement.targetPlayer === viewMe.playerIndex) || (!freeActionBusy && !combat && isMyMain && isControlledPlayer(viewMe.playerIndex) && mode === 'play' && playArmed && (selectedHandCard?.cardType === 'legion' || isCounter(selectedHandCard)) && (selectedHandCard?.cardType !== 'legion' || allowedLegionPlacementRows.length > 0)))"
+              :selected-id="selectedId" v-bind="lowerInteraction"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
-              :attack-mode="!combat && mode === 'attack' && Boolean(selectedId)"
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
               :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewMe.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
               :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"

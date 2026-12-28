@@ -5,6 +5,8 @@ import ts from 'typescript'
 // Shared helpers receive decisions, network access and page state from their callers.
 // Inspect emitted imports so type-only contracts do not become runtime dependencies.
 const modules = new Map([
+  ['game/board/matInteraction', []],
+  ['game/board/promptSelection', []],
   ['game/board/inlineDecision', []],
   ['game/board/trialAbility', ['vue']],
   ['game/board/combatSelection', ['./inlineDecision']],

@@ -24,6 +24,7 @@ import GraveyardSelectionPanel from './GraveyardSelectionPanel.vue'
 import { graveyardSelection } from './graveyardSelection'
 import { librarySelection } from './librarySearch'
 import TopCardReveal from './TopCardReveal.vue'
+import { validChoicesInOrder, toggleDraft } from './board/promptSelection'
 import { usePlacementDraft } from './board/placementDraft'
 import { decisionKey, promptBindingFields } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
@@ -139,8 +140,7 @@ watch(visible, async open => {
 })
 const selected = ref<string[]>([])
 function currentValidSelection(values = selected.value) {
-  const valid = new Set(prompt.value?.validChoices ?? [])
-  return values.filter((choice, index) => valid.has(choice) && values.indexOf(choice) === index)
+  return validChoicesInOrder(values, prompt.value?.validChoices ?? [])
 }
 const activeSelected = computed(() => currentValidSelection())
 const counterHost = computed(() => props.mobileLayout ? mobileDock?.context : props.dockHost)
@@ -1304,15 +1304,7 @@ function toggle(id: string) {
   if (id === 'cancel' && p.data?.allowCancel === 'true') { resolveChoice(id); return }
   if (p.kind === 'discard-or-decline' && id === 'decline') { resolveChoice(id); return }
   if (p.data?.choiceMode === 'instant' || isPureEffectDecision.value) { resolveChoice(id); return }
-  selected.value = currentValidSelection()
-  const index = selected.value.indexOf(id)
-  if (index >= 0) { selected.value.splice(index, 1); return }
-  if (isDeclineChoice(id) || p.maxChoose === 1) {
-    selected.value = [id]
-    return
-  }
-  selected.value = selected.value.filter(choice => !isDeclineChoice(choice))
-  if (selected.value.length < p.maxChoose) selected.value.push(id)
+  selected.value = toggleDraft(selected.value, p.validChoices, p.maxChoose, id, isDeclineChoice)
 }
 function resolveChoice(choice: string) {
   const p = prompt.value
