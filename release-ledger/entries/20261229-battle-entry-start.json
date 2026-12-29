@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-battle-entry-start",
+  "date": "2026-12-29",
+  "audience": "players",
+  "title": "改善快速档军团登场的流畅度",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "快速动画下，单张军团从手牌登场时，减少卡牌停在起点等待的情况。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue"
+      ]
+    }
+  ]
+}

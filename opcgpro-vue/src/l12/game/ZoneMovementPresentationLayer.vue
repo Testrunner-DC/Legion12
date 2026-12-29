@@ -863,6 +863,21 @@ function formatMovementAnimationClockValue(value: unknown): string {
     : String(value)
 }
 
+// A single live fast play has no reading or response interval. Give a
+// pending flight a start on the first visible frame. If the timeline was
+// unavailable, retain the normal second-frame recovery and the safety timer.
+function scheduleMovementStartRecovery(movement: Movement, animation: Animation,
+  speed: typeof audioPreferences.animation, recover: () => void, frame = requestAnimationFrame) {
+  frame(() => {
+    if (speed === 'fast' && movement.ordinaryPlayStartedAt !== undefined
+      && movement.compactFlightMs === 190 && animation.startTime === null) {
+      recover()
+      if (animation.startTime !== null) return
+    }
+    frame(recover)
+  })
+}
+
 function restorePendingMovementAnimationStart(animation: Animation, timelineTime: number | null): boolean {
   if (animation.startTime !== null || timelineTime === null || !Number.isFinite(timelineTime)) return false
   try {
@@ -1310,7 +1325,7 @@ function showNext() {
         } catch (error) {
           dbgStep('WIREERR ' + (error instanceof Error ? error.message : String(error)))
         }
-        requestAnimationFrame(() => requestAnimationFrame(() => {
+        scheduleMovementStartRecovery(movement, animation, audioPreferences.animation, () => {
           if (active.value?.key !== presentationKey || activeGhostAnimation !== animation || !wrapper.isConnected) return
           const timelineTime = animation.timeline?.currentTime
           if (document.hidden || typeof timelineTime !== 'number' || animation.startTime !== null) return
@@ -1320,7 +1335,7 @@ function showNext() {
           if (timer) clearTimeout(timer)
           timer = setTimeout(finish, duration + replayDuration(80, 20))
           dbgStep(`ANIM_START_RECOVER delay=${Math.round(performance.now() - animationCreatedAt)}ms current=${formatMovementAnimationClockValue(animation.currentTime)} timeline=${formatMovementAnimationClockValue(timelineTime)}`)
-        }))
+        })
         try { startEntryImpact(movement, duration, measured) }
         catch (error) { dbgStep('IMPACTERR ' + (error instanceof Error ? error.message : String(error))) }
         if (debugOn.value) {

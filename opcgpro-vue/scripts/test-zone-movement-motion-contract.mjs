@@ -195,7 +195,28 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     assert.equal(restoreAnimationStart({ startTime: 10 }, 300), false)
     assert.equal(restoreAnimationStart({ startTime: null }, null), false)
     assert.equal(restoreAnimationStart({ startTime: null }, Infinity), false)
-    assert(source.includes('requestAnimationFrame(() => requestAnimationFrame(() => {'))
+    const scheduleRecovery = actualFunction('scheduleMovementStartRecovery')
+    assert(source.includes('scheduleMovementStartRecovery(movement, animation, audioPreferences.animation, () => {'))
+    const probe = (speed, started, duration, startTime = null, timelineReady = true) => {
+      const frames = [], attempts = [], animation = { startTime }
+      let now = 0
+      scheduleRecovery({ ordinaryPlayStartedAt: started, compactFlightMs: duration }, animation, speed, () => {
+        attempts.push(now)
+        restoreAnimationStart(animation, timelineReady || now === 2 ? now : null)
+      }, callback => frames.push(callback))
+      assert.deepEqual(attempts, [])
+      for (now = 1; now <= 2; now++) frames.shift()?.()
+      assert.equal(frames.length, 0)
+      assert.equal(animation.startTime, startTime ?? attempts.at(-1))
+      return attempts
+    }
+    assert.deepEqual(probe('fast', 0, 190), [1])
+    assert.deepEqual(probe('fast', 1, 190, null, false), [1, 2])
+    assert.deepEqual(probe('fast', 1, 190, 12), [2])
+    assert.deepEqual(probe('fast', undefined, 190), [2])
+    assert.deepEqual(probe('fast', 1, 451), [2])
+    assert.deepEqual(probe('standard', 1, 190), [2])
+    assert.deepEqual(probe('off', 1, 80), [2])
     assert(source.includes('restorePendingMovementAnimationStart(animation, timelineTime)'))
     assert(source.includes('current=${formatMovementAnimationClockValue(anim?.currentTime)}'))
     assert(source.includes('ANIMCOORD expected=${Math.round(source.x)},${Math.round(source.y)} host=${hostRect'))
