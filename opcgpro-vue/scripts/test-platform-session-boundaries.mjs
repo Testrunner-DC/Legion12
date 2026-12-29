@@ -118,6 +118,7 @@ function actualRuntime(initialFetch = async () => json(200, {}), { sharedGallery
     scheduleAuthRefreshRetry,
     platformState: exports.platformState,
     authState: exports.authState,
+    observe: platformRequestCoordinator.observePending,
     requestCounts: () => platformRequestCoordinator.snapshot(),
     sessionVersion: () => platformSessionVersion,
     authRefreshPromise: () => authRefreshPromise,
@@ -206,6 +207,55 @@ await check('a delayed read retry rechecks the session generation before its nex
   assert.equal(result.status, 'rejected')
   assert.equal(result.reason?.code, 'stale_session')
   assert.equal(runtime.fetchCalls.length, 1)
+})
+
+await check('slow reads keep one pending signal through two retries and preserve diagnostics off screen', async () => {
+  const runtime = actualRuntime((_url, init) => new Promise((_, reject) => {
+    init.signal.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError')), { once: true })
+  }))
+  const lifetimes = new Set()
+  const stop = runtime.observe(done => { lifetimes.add(done); void done.then(() => lifetimes.delete(done)) })
+  const read = () => settle(runtime.platformRequest('/api/private/slow', {
+    reliability: { timeoutMs: 25, retryBaseDelayMs: 0, maxAttempts: 99 },
+  }))
+  const requests = [read(), read()]
+  await until(() => runtime.fetchCalls.length === 2, 'second attempt missing')
+  assert.equal(lifetimes.size, 1)
+  const errors = await Promise.all(requests)
+  for (const { reason } of errors) {
+    assert.equal(reason.message, '加载失败，请刷新页面')
+    assert.equal(reason.code, 'request_timeout')
+    assert.ok(reason.correlationId)
+    assert.ok(runtime.fetchCalls.every(call => call.init.headers.get('X-Correlation-ID') === reason.correlationId))
+  }
+  assert.equal(runtime.fetchCalls.length, 3)
+  assert.equal(lifetimes.size, 0)
+  stop()
+})
+
+await check('third safe read succeeds, HTTP failures are short, background and unsafe writes do not replay', async () => {
+  const runtime = actualRuntime(() => runtime.fetchCalls.length <= 2
+    ? json(503, { message: 'busy' }) : json(200, { ok: true }))
+  const opts = { reliability: { retryBaseDelayMs: 0 } }
+  assert.equal((await runtime.platformRequest('/api/private/test', opts)).ok, true)
+  assert.equal(runtime.fetchCalls.length, 3)
+  const pending = []
+  runtime.observe(done => pending.push(done))
+  runtime.setFetch(() => json(503, { message: 'busy', correlationId: 'diagnostic' }))
+  const failure = await settle(runtime.platformRequest('/api/private/fail', opts))
+  assert.equal(failure.reason.message, '加载失败，请刷新页面')
+  assert.equal(failure.reason.correlationId, 'diagnostic')
+  assert.equal(failure.reason.status, 503)
+  assert.equal(runtime.fetchCalls.length, 6)
+  await settle(runtime.platformRequest('/api/telemetry/page-view', { method: 'POST' }))
+  assert.equal(pending.length, 1)
+  runtime.setFetch(() => { throw new TypeError('offline') })
+  const write = await settle(runtime.platformRequest('/api/private/save', { method: 'POST' }))
+  assert.match(write.reason.message, /刷新页面查看，勿重复提交/)
+  assert.equal(runtime.fetchCalls.length, 8)
+  const read = await settle(runtime.platformRequest('/api/private/network', opts))
+  assert.equal(read.reason.message, '加载失败，请刷新页面')
+  assert.equal(runtime.fetchCalls.length, 11)
 })
 
 await check('same-session GET keeps the bounded retry behavior', async () => {

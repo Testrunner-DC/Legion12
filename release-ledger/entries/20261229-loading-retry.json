@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-loading-retry",
+  "date": "2026-12-29",
+  "audience": "players",
+  "title": "页面加载提示",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/site/PlatformLoading.vue",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/platformRequestReliability.ts"
+      ],
+      "text": "页面加载较慢时会显示加载图标。网络短暂中断时会自动重试，仍无法加载时会提示刷新页面。"
+    }
+  ]
+}

@@ -251,6 +251,26 @@ let checks = 0
   assert.deepEqual(coordinator.snapshot(), { active: 0, queued: 0, reads: 0, mutations: 0 }); checks += 1
 }
 
+{
+  const coordinator = createRequestCoordinator(1)
+  const abort = new AbortController()
+  let attempts = 0
+  const config = {
+    key: 'slow', method: 'GET', signal: abort.signal, timeoutMs: 500, maxAttempts: 3, retryOnDeadline: true,
+    shouldRetry: () => true, retryDelayMs: () => 500,
+    run: async () => { attempts++; throw new TypeError('offline') },
+  }
+  const first = coordinator.execute(config)
+  await tick()
+  assert.equal(coordinator.snapshot().active, 0)
+  assert.equal(coordinator.execute(config), first)
+  assert.equal(await coordinator.execute({ ...config, key: 'next', run: async () => 'ready' }), 'ready')
+  abort.abort()
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(attempts, 1)
+  checks += 5
+}
+
 const platform = fs.readFileSync(new URL('../src/l12/platform.ts', import.meta.url), 'utf8')
 const siteContentPanel = fs.readFileSync(new URL('../src/l12/site/AdminSiteContentPanel.vue', import.meta.url), 'utf8')
 const draftVersionHelpers = platform.replace(/\r\n/g, '\n').match(/function contentDraftUsesEntryVersion\(key: string\) \{[\s\S]*?\n\}\n+function contentDraftExpectedVersion\(key: string, expectedVersion\?: number\) \{[\s\S]*?\n\}/)
@@ -284,10 +304,10 @@ assert(!platform.includes('请求超时，请稍后重试')); checks += 1
 assert(!serverConflictText.includes('资源版本已变化，请刷新后重试')); checks += 1
 assert(!serverConflictText.includes('请刷新后重试')); checks += 1
 assert(platform.includes('retryBaseDelayMs')); checks += 1
-assert(platform.includes('写入执行超时，请先核对操作状态后再提交')); checks += 1
-assert(platform.includes('读取执行超时，系统已自动重试')); checks += 1
+assert(platform.includes('操作结果尚未确认，请刷新页面查看，勿重复提交')); checks += 1
+assert(platform.includes('加载失败，请刷新页面') && !platform.includes('读取执行超时')); checks += 1
 assert(platform.includes('const logicalCorrelationId = newLogicalCorrelationId()')); checks += 1
-assert(platform.includes("error.correlationId)")); checks += 1
+assert(platform.includes("timeout ? error.correlationId : logicalCorrelationId")); checks += 1
 assert(platform.includes('async function saveContentDraftWithRecovery')); checks += 1
 assert(platform.includes('async function saveContentDraftBatchWithRecovery')); checks += 1
 assert(platform.includes("const idempotencyKey = commandKey('draft-rebase')")
@@ -296,7 +316,7 @@ assert(platform.includes('contentDraftExpectedVersion(key, expectedVersion)')); 
 assert(platform.includes('if (!usesEntryVersion || !isContentVersionConflict(error)) throw error')); checks += 1
 assert(siteContentPanel.includes('adminApi.saveContentDraft(homeCompositionKey, serializeHomeComposition(composition))')); checks += 1
 assert(!siteContentPanel.includes('saveContentDraft(homeCompositionKey, serializeHomeComposition(composition), contentEntries')); checks += 1
-assert(platform.includes('Math.min(reliability.maxAttempts ?? PLATFORM_READ_MAX_ATTEMPTS, PLATFORM_READ_MAX_ATTEMPTS)')); checks += 1
+assert(platform.includes('PLATFORM_READ_MAX_ATTEMPTS = 3') && platform.includes('Math.min(reliability.maxAttempts ?? readLimit, readLimit)')); checks += 1
 assert(platform.includes('Math.min(reliability.timeoutMs ?? maximumTimeoutMs, maximumTimeoutMs)')); checks += 1
 assert(!platform.includes('dedupe?: boolean')); checks += 1
 assert(platform.includes("'stale_session'")); checks += 1

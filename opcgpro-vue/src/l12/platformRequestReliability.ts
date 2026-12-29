@@ -9,6 +9,7 @@ export class RequestDeadlineError extends Error {
 
 interface CoordinatedRequest<T> {
   pageView?: boolean
+  foreground?: boolean
   key?: string
   /** Stable identity for one logical request across retries and deadline errors. */
   correlationId?: string
@@ -118,12 +119,14 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
       for (let attempt = 1; ; attempt += 1) {
         let release: (() => void) | null = null
         let timeout: ReturnType<typeof setTimeout> | undefined
+        let backoff = 0
         let attemptTimedOut = false
         let relayAbort: (() => void) | undefined
         try {
           const queuedAt = Date.now()
           release = await acquireSlot(requestController.signal, request.pageView)
           queueWaitMs += Math.max(0, Date.now() - queuedAt)
+          if (requestController.signal.aborted) throw abortError()
           attemptController = new AbortController()
           relayAbort = () => attemptController?.abort()
           requestController.signal.addEventListener('abort', relayAbort, { once: true })
@@ -134,18 +137,14 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
           try {
             return await request.run(attemptController.signal, attempt)
           } catch (error) {
-            if (attemptTimedOut) {
-              if (attempt >= attempts)
-                throw new RequestDeadlineError(request.correlationId, attempt, queueWaitMs,
-                  attempt >= attempts ? 'retry_budget' : 'network')
-              await delay(Math.max(0, request.retryDelayMs(
-                new RequestDeadlineError(request.correlationId, attempt, queueWaitMs,
-                  attempt >= attempts ? 'retry_budget' : 'network'), attempt)), requestController.signal)
-              continue
-            }
-            if (requestController.signal.aborted || attempt >= attempts || !request.shouldRetry(error, attempt))
-              throw error
-            await delay(Math.max(0, request.retryDelayMs(error, attempt)), requestController.signal)
+            if (requestController.signal.aborted) throw abortError()
+            const failure = attemptTimedOut
+              ? new RequestDeadlineError(request.correlationId, attempt, queueWaitMs,
+                attempt >= attempts ? 'retry_budget' : 'network')
+              : error
+            if (attempt >= attempts || (!attemptTimedOut && !request.shouldRetry(failure, attempt)))
+              throw failure
+            backoff = Math.max(0, request.retryDelayMs(failure, attempt))
           }
         } finally {
           if (timeout) clearTimeout(timeout)
@@ -153,6 +152,8 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
           attemptController = null
           release?.()
         }
+        // A pending retry keeps its deduplication key, never a network slot.
+        await delay(backoff, requestController.signal)
       }
     } finally {
       request.signal?.removeEventListener('abort', onAbort)
@@ -209,7 +210,7 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
     }
   }
 
-  function execute<T>(request: CoordinatedRequest<T>): Promise<T> {
+  function getOrStart<T>(request: CoordinatedRequest<T>): Promise<T> {
     const method = request.method.toUpperCase()
     const safeRead = method === 'GET' || method === 'HEAD'
     if (safeRead && request.key) {
@@ -226,8 +227,26 @@ export function createRequestCoordinator(maximumConcurrentRequests: number) {
     return pending
   }
 
+  // Expose only the pending lifetime, never the request path, headers or response.
+  let observer: ((done: Promise<void>) => void) | undefined
+  const lifetimes = new WeakMap<Promise<unknown>, Promise<void>>()
   return {
-    execute,
+    observePending(listener: (done: Promise<void>) => void) {
+      observer = listener
+      return () => { if (observer === listener) observer = undefined }
+    },
+    execute<T>(request: CoordinatedRequest<T>): Promise<T> {
+      const pending = getOrStart(request)
+      if (observer && request.foreground) {
+        let done = lifetimes.get(pending)
+        if (!done) {
+          done = pending.then(() => undefined, () => undefined)
+          lifetimes.set(pending, done)
+        }
+        observer(done)
+      }
+      return pending
+    },
     snapshot: () => ({ active, queued: queue.length, reads: reads.size, mutations: 0 }),
   }
 }

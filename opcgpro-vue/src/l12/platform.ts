@@ -1086,7 +1086,7 @@ export const PLATFORM_MUTATION_TIMEOUT_MS = 20_000
 // authenticated upload route enough time for a 64 MiB multipart body without
 // changing ordinary mutation/read deadlines.
 export const PLATFORM_UPLOAD_TIMEOUT_MS = 120_000
-export const PLATFORM_READ_MAX_ATTEMPTS = 2
+export const PLATFORM_READ_MAX_ATTEMPTS = 3
 export const PLATFORM_REPLAYABLE_MUTATION_MAX_ATTEMPTS = 3
 
 interface PlatformRequestReliabilityOptions {
@@ -1099,6 +1099,7 @@ interface PlatformRequestReliabilityOptions {
 
 type PlatformRequestInit = RequestInit & { reliability?: PlatformRequestReliabilityOptions; responseType?: 'json' | 'blob' }
 const platformRequestCoordinator = createRequestCoordinator(PLATFORM_MAX_CONCURRENT_REQUESTS)
+export const observePlatformRequests = platformRequestCoordinator.observePending
 let platformSessionVersion = 0
 
 type PublicReadCacheEntry = {
@@ -1230,7 +1231,7 @@ function retryableReadFailure(error: unknown) {
     // 429 is a deliberate admission decision. Retrying it here would amplify traffic precisely
     // while the server is asking this client to stop; surface it to the caller immediately.
     // A report becomes ready on the server clock, not on an HTTP retry.
-    && error.code !== 'balance_preparing' && error.code !== 'study_unavailable'
+    && error.code !== 'balance_preparing' && error.code !== 'study_unavailable' && error.code !== 'feature_disabled'
     && [408, 425, 500, 502, 503, 504].includes(error.status)
 }
 
@@ -1316,8 +1317,11 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
   const timeoutMs = Math.max(1, Math.min(reliability.timeoutMs ?? maximumTimeoutMs, maximumTimeoutMs))
   // 无幂等键的写入即使调用方误配 maxAttempts 也只执行一次；只有 GET/HEAD
   // 与显式幂等键的写入允许有限重试。
+  const adminRequest = path.startsWith('/api/admin/')
+  const foreground = !adminRequest && !/^\/api\/(?:telemetry\/|ranked\/broadcasts\b|presence\b|auth\/(?:me|audio-preferences)\b|me\/(?:alternate-art-grant|season-summary)-notifications\b)/.test(path)
+  const readLimit = foreground ? PLATFORM_READ_MAX_ATTEMPTS : 2
   const maxAttempts = safeRead
-    ? Math.max(1, Math.min(reliability.maxAttempts ?? PLATFORM_READ_MAX_ATTEMPTS, PLATFORM_READ_MAX_ATTEMPTS))
+    ? Math.max(1, Math.min(reliability.maxAttempts ?? readLimit, readLimit))
     : replayableMutation
       ? Math.max(1, Math.min(reliability.maxAttempts ?? PLATFORM_REPLAYABLE_MUTATION_MAX_ATTEMPTS, PLATFORM_REPLAYABLE_MUTATION_MAX_ATTEMPTS))
       : 1
@@ -1332,6 +1336,7 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
   try {
     return await platformRequestCoordinator.execute<T>({
       key: requestKey,
+      foreground,
       pageView: method === 'POST' && path === '/api/telemetry/page-view',
       correlationId: logicalCorrelationId,
       method,
@@ -1343,7 +1348,8 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
       retryOnDeadline: safeRead || replayableMutation,
       shouldRetry: error => (safeRead || replayableMutation) && retryableReadFailure(error),
       retryDelayMs: (error, attempt) => error instanceof PlatformRequestError && error.retryAfterMs > 0
-        ? error.retryAfterMs : Math.min(retryBaseDelayMs * (2 ** (attempt - 1)), retryMaxDelayMs),
+        ? error.retryAfterMs : Math.min(retryBaseDelayMs * (2 ** (attempt - 1))
+          * (safeRead && foreground ? 1 + Math.random() * 0.4 : 1), retryMaxDelayMs),
       run: async signal => {
         if (requestToken && (platformState.token !== requestToken || platformSessionVersion !== requestSessionVersion))
           throw new PlatformRequestError('账号已切换，已忽略旧请求', 0, 'stale_session', '')
@@ -1358,7 +1364,11 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
           ...(browserCacheablePublicRead ? { cache: 'default' as const }
             : anonymousPublicRead ? { cache: 'no-store' as const } : {}) })
         const payload = responseType === 'blob' && response.ok
-          ? await response.blob() : await response.json().catch(() => ({}))
+          ? await response.blob() : await response.json().catch(error => {
+            // A lost response body must not turn into a successful empty read.
+            if (signal.aborted || (safeRead && response.ok && error instanceof TypeError)) throw error
+            return {}
+          })
         if (requestToken && (platformState.token !== requestToken || platformSessionVersion !== requestSessionVersion))
           throw new PlatformRequestError('账号已切换，已忽略旧响应', 0, 'stale_session', '')
         if (!response.ok) {
@@ -1367,7 +1377,7 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
           const fallbackMessage = response.status === 413 && path === '/api/admin/site/media'
             ? '图片上传总量超过 64MB，请压缩原图后重试'
             : `请求失败（${response.status}）`
-          const message = `${payload.message || fallbackMessage}${correlationId ? `（关联 ID：${correlationId}）` : ''}`
+          const message = `${payload.message || fallbackMessage}${adminRequest && correlationId ? `（关联 ID：${correlationId}）` : ''}`
           const code = typeof payload.code === 'string' ? payload.code : 'request_failed'
           const currentRevision = response.status === 409 && code === 'deck_revision_conflict'
             && ['GET', 'PUT', 'DELETE'].includes(method)
@@ -1394,23 +1404,17 @@ export async function platformRequest<T>(path: string, init: PlatformRequestInit
       },
     })
   } catch (error) {
-    if (error instanceof RequestDeadlineError) {
-      const correlation = error.correlationId ? `（关联 ID：${error.correlationId}）` : ''
-      const message = replayableMutation
-        ? `写入执行超时，已保留幂等标识，请稍后查询结果${correlation}`
-        : safeRead
-          ? `读取执行超时，系统已自动重试；稍后可再次查看${correlation}`
-          : `写入执行超时，请先核对操作状态后再提交${correlation}`
-      throw new PlatformRequestError(message,
-        0, 'request_timeout', error.correlationId)
+    const readFailure = '加载失败，请刷新页面'
+    if (error instanceof RequestDeadlineError || error instanceof TypeError) {
+      const timeout = error instanceof RequestDeadlineError
+      const id = timeout ? error.correlationId : logicalCorrelationId
+      const message = safeRead ? readFailure : '操作结果尚未确认，请刷新页面查看，勿重复提交'
+      throw new PlatformRequestError(adminRequest && id ? `${message}（关联 ID：${id}）` : message,
+        0, timeout ? 'request_timeout' : 'network_error', id)
     }
-    if (error instanceof TypeError) {
-      const message = replayableMutation
-        ? '写入连接暂时不稳定，已保留幂等标识并自动重试'
-        : safeRead
-          ? '读取连接暂时不稳定，系统已自动重试'
-          : '写入连接暂时不稳定，结果状态待核对；请勿重复提交'
-      throw new PlatformRequestError(message, 0, 'network_error', logicalCorrelationId)
+    if (!adminRequest && safeRead && error instanceof PlatformRequestError && retryableReadFailure(error)) {
+      throw new PlatformRequestError(readFailure, error.status, error.code, error.correlationId,
+        error.retryAfterMs, error.currentRevision)
     }
     throw error
   }

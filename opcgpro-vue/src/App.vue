@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { l12State, startAutomaticConnection, stopAutomaticConnection } from '@/l12/net'
 import { authState, platformState, updateAudioPreferences } from '@/l12/platform'
 import SiteShell from '@/l12/site/SiteShell.vue'
+import PlatformLoading from '@/l12/site/PlatformLoading.vue'
 import GlobalBugFeedback from '@/l12/site/GlobalBugFeedback.vue'
 import FriendRequestNotifications from '@/l12/site/FriendRequestNotifications.vue'
 import FriendChallengeNotifications from '@/l12/site/FriendChallengeNotifications.vue'
@@ -130,6 +131,7 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 </script>
 
 <template>
+  <PlatformLoading v-if="route.path !== '/game' && !route.meta.replay && !l12State.director && !broadcasting && !route.path.startsWith('/admin')" />
   <!-- One route host: an editor resize never destroys its state or draft. -->
   <div :class="landscapeExperience ? 'l12-landscape-surface' : 'l12-route-surface'" :data-l12-landscape-canvas="landscapeExperience ? '' : undefined">
     <DirectorRun v-if="broadcasting" />
@@ -153,6 +155,8 @@ watch(() => [platformState.token, authState.verified] as const, ([token, verifie
 <style src="./l12/site/sharedSurfaces.css"></style>
 <style src="./l12/site/sharedSurfaces.mobile.css"></style>
 <style>
+/* Keep the existing full-page indicator when a page already owns its loading state. */
+.platform-loading:has(~ .l12-route-surface .site-loading) { display:none }
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .archive-grid,
 :root[data-l12-card-size]:not([data-l12-card-size="auto"]) .detail-grid{font-size:calc(1em * var(--l12-card-scale))}
 :root[data-l12-card-size="small"] .archive-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
