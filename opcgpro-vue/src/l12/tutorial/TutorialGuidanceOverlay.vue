@@ -32,7 +32,7 @@ async function toggleGuide(hidden: boolean) {
   if (!preparing.value && !coaching.value) return
   await nextTick()
   const focusTarget = hidden ? restoreButton.value : panelElement.value?.querySelector<HTMLButtonElement>(
-    coaching.value ? '.coach-detail' : '[aria-label="最小化教学说明"]')
+    coaching.value ? '.coach-detail' : '[data-guide-collapse]')
   focusTarget?.focus({ preventScroll: true })
 }
 const guidanceVisible = computed(() => !minimized.value && (!props.presentationBusy || !instructionBlocked.value)
@@ -140,7 +140,7 @@ function scanDomState(): DomState {
   const responsePrefix = responsePrompt ? `[data-tutorial-prompt-id="${cssAttributeValue(responsePrompt.promptId)}"]` : '[data-tutorial-never]'
   const handControl = document.querySelector<HTMLElement>(responsePrefix + '.hand-decision')
   const paymentPickerClosed = queryExists(`${tutorialPlayerSelector(facts.value.self.playerIndex)} .mobile-morale-stack-trigger`)
-    && !queryExists('.mobile-morale-overlay[aria-label="选择士气"], .morale-strip[data-tutorial-anchor="payment-panel"]')
+    && !queryExists('.mobile-morale-overlay[data-tutorial-anchor="payment-panel"], .morale-strip[data-tutorial-anchor="payment-panel"]')
   return {
     selectedPractice: practiceSelected,
     playButton: queryExists(exactAction('play-card')),
@@ -643,7 +643,7 @@ onBeforeUnmount(() => {
           <div v-if="detail" id="response-explanation">
             <header>
               <div><small>第四幕 · 伏兵从哪来</small><h2>{{ explanation?.title ?? '教学说明' }}</h2></div>
-              <button type="button" aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
+              <button type="button" data-guide-collapse aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
             </header>
             <p v-if="explanation">{{ explanation.body }}</p>
             <label class="coach-orientation">对战方向
@@ -659,7 +659,7 @@ onBeforeUnmount(() => {
         <header v-else>
           <div><small>{{ visibleGuide?.eyebrow || '新手教学' }}</small><h2>{{ visibleGuide?.title || lessonTitle }}</h2></div>
           <button v-if="preparing" class="preparation-detail" type="button" :aria-expanded="detail" @click="detail = !detail">{{ detail ? '目标' : '说明' }}</button>
-          <button type="button" aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
+          <button type="button" data-guide-collapse aria-label="最小化教学说明" @click="toggleGuide(true)">−</button>
         </header>
 
         <p v-if="!coaching" :key="dialogueDone ? 'action' : dialoguePage?.id" class="tutorial-step-copy">{{ visibleGuide?.body }}</p>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>十二军团 · 三语卡典</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#dfc181;--muted:#94aab1;--edge:#29434d;--ink:#edf2ed;--teal:#7be1d6}
+body{margin:0;background:radial-gradient(80% 420px at 8% 0%,#153940,transparent),#09131d;color:var(--ink);font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1472px;margin:auto;padding:0 clamp(16px,4vw,64px) 60px}
+header,nav,.line,.tabs,.filters,.meta,.pages,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:26px 0 22px;justify-content:space-between;border-bottom:1px solid #b2975a66}
+.mark{display:grid;place-items:center;color:var(--gold);font:21px Georgia;width:46px;height:46px;position:relative;margin:4px 16px 4px 6px;border:1px solid #cfb77c}
+.mark:before{content:'';position:absolute;inset:1px;border:1px solid #cfb77c;transform:rotate(45deg)}
+h1,h2,p{margin:0}h1{font:600 26px/1.4 Georgia,"Songti SC",serif;letter-spacing:.07em}
+small,.meta,.lang,.id,footer{color:var(--muted);font-size:12px;letter-spacing:.06em}
+small,.lang{font-weight:600;letter-spacing:.14em}.lang{color:var(--gold)}
+button,select,input{font:inherit;color:inherit;border:1px solid #3e5660;border-radius:5px;padding:7px 14px;background:#101f2a;max-width:100%;min-height:40px}
+button,select{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:hover:enabled,select:hover,input:hover{border-color:var(--gold)}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+button[aria-pressed=true]{color:#14202c;background:linear-gradient(110deg,#c4a267,#ffe9ac);border-color:var(--gold);font-weight:600}
+nav,.pages{justify-content:space-between}
+nav{padding:22px 0 12px}
+.tabs{gap:5px}.tabs button{font-size:14px}
+.filters{gap:8px}
+input{flex:1 1 330px;padding-left:14px}
+.filters select{flex:1 0 128px}
+[hidden]{display:none!important}
+.pages{padding:15px 0;color:var(--muted);font-size:14px}
+.pages b{font:22px Georgia;color:var(--gold);font-variant-numeric:tabular-nums}
+.pages button{min-width:40px;padding:5px 10px}
+article{border:1px solid #334750;border-radius:8px;background:linear-gradient(120deg,#142631,#101c28);margin-bottom:16px;overflow:hidden;box-shadow:0 6px 22px #0002}
+.meta{padding:10px 19px;background:#08151d70;border-bottom:1px solid var(--edge);border-left:5px solid var(--accent);gap:8px}
+.id{font:600 14px Consolas,monospace;color:#f3d99d;letter-spacing:.04em;margin-right:4px}
+.tag{color:#c6d8d9;padding:1px 7px;background:#203440;border-radius:3px}
+.metrics{margin-left:auto;font-variant-numeric:tabular-nums;color:#ccdcda}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))}
+section{padding:17px 22px 21px;overflow-wrap:anywhere}
+section+section{border-left:1px solid var(--edge)}
+h2{font:600 23px/1.35 Georgia,"Yu Mincho","Songti SC",serif;color:#fff3d5;margin:4px 0 12px}
+p{white-space:pre-line;color:#d6e1e2;line-height:1.86}
+[lang=en] p{font-size:16px;line-height:1.7}
+[lang=ja] {font-family:"Yu Gothic UI","Meiryo",sans-serif}
+em{color:var(--teal);font-style:normal}
+.jump{background:transparent;border:none;border-radius:0;color:#f2cf86;min-height:0;display:inline;padding:0;white-space:normal;text-align:inherit;text-decoration:underline;text-underline-offset:3px}
+aside{padding:9px 21px;border-top:1px solid var(--edge);font-size:13px;color:#bdc9cb}
+aside .jump{margin-right:12px}
+details{padding:8px 21px;border-top:1px solid var(--edge);color:#aabfc6;font-size:13px;overflow-wrap:anywhere}
+summary{cursor:pointer;color:#c1d0d2}
+details p{padding:4px 0}
+.term section{padding:12px 20px}.term h2{font-size:19px;margin:2px 0}
+.term{margin-bottom:8px}.term .meta{padding:5px 16px}
+footer{border-top:1px solid var(--edge);padding-top:20px;justify-content:space-between}
+#empty{text-align:center;margin:60px 0}
+@media(max-width:890px){.grid{grid-template-columns:1fr}section+section{border-left:0;border-top:1px solid var(--edge)}.metrics{margin:0}nav{gap:12px}header{padding:17px 0}.meta{padding:10px 12px}section,details,aside{padding:13px 16px}h2{font-size:21px}.tabs button{padding:6px 11px}small{font-size:10px;letter-spacing:.08em}h1{font-size:22px}.filters{display:grid;grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}.filters>*{min-width:0;padding:7px 10px}}
+</style>
+<main>
+<header><div class="line"><span class="mark" aria-hidden="true">XII</span><div><h1>十二军团 · 三语卡典</h1><small>LEGION 12　 /　 CARD INDEX</small></div></div><small id="edition"></small></header>
+<nav><div class="tabs" id="views"></div><div class="tabs" id="langs"></div></nav>
+<div class="filters"><input id="search" type="search" placeholder="搜索卡号、三语卡名或效果…" aria-label="检索">
+<select id="faction" aria-label="阵营"></select><select id="kind" aria-label="卡牌种类"></select><select id="origin" aria-label="译名记录"></select>
+<button id="reset">重置</button></div>
+<div id="top" class="pages" aria-live="polite"></div><div id="list"></div>
+<div id="bottom" class="pages"></div>
+<footer><span>卡效按中文卡面与正式勘误校对　·　金色下划线可跳转指名卡</span><span>中文　 /　 English　 /　 日本語</span></footer>
+</main>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id)
+const {rows,terms,labels}=JSON.parse($('payload').textContent)
+const db=new Map(rows.map(r=>[r.id,r]))
+const languages={zh:'中文',en:'English',ja:'日本語'}
+const colors={'天廷':'#dbbc00','太阳城':'#ac62ba','高天原':'#e05050','阿斯加德':'#877978','彼界':'#50aa5b','奥林匹斯':'#16afd8','通用':'#b4b2af'}
+const label=(k,l)=>l==='zh'?k:labels[k]?.[l==='en'?0:1]||k
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s·・,，\-]/g,'')
+const expand=(s,l)=>s.replace(/{#([A-Z0-9-]+)}/g,(_,id)=>db.get(id)[l])
+const hit=r=>norm([r.id,r.zh,r.en,r.ja,r.sourceEn,...(r.aliases||[]),...(r.tags||[]).flatMap(k=>[k,...labels[k]]),...Object.entries(r.text||{}).map(([l,v])=>expand(v,l))].join('|'))
+for(const r of rows.concat(terms)) r.search=hit(r)+(r.live?.zh?norm(r.live.zh):'')
+let view='cards',lang='all',page=0,back=null
+const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n}
+function button(title,fn){const b=el('button',title);b.type='button';b.onclick=fn;return b}
+function options(id,title,items){$(id).add(new Option(title,''));for(const k of items)$(id).add(new Option(k,k))}
+options('faction','全部阵营',Object.keys(colors))
+options('kind','全部类别',new Set(rows.map(r=>r.kind)))
+options('origin','全部记录',['原表直用','专家改译','同名复用','补译','版本差异','勘误与释义'])
+$('edition').textContent=rows.length+' 张卡牌　·　'+terms.length+' 条术语'
+function mode(id,opts,active,change){
+  $(id).replaceChildren(...Object.entries(opts).map(([k,v])=>{
+    const b=button(v,()=>change(k));b.setAttribute('aria-pressed',String(k===active));return b
+  }))
+}
+function reset(){for(const id of ['search','faction','kind','origin'])$(id).value='';page=0;back=null}
+function jump(id,text){
+ const b=button(text,()=>{
+   const prev={search:$('search').value,faction:$('faction').value,kind:$('kind').value,origin:$('origin').value,page,y:scrollY,back}
+   reset();back=prev;$('search').value=id;render();scrollTo(0,0)
+ });b.className='jump';return b
+}
+function goBack(){
+ const p=back
+ for(const id of ['search','faction','kind','origin'])$(id).value=p[id]
+ page=p.page;back=p.back;render();scrollTo(0,p.y)
+}
+function textBlock(a,l,s){
+ const p=el('p')
+ for(const part of s.split(/({#[A-Z0-9-]+}|【[^【】{}]+】|\[[^\[\]]+\])/g)){
+   if(part.startsWith('{#')){
+     const id=part.slice(2,-1),q=l==='en'?['“','”']:['「','」']
+     p.append(jump(id,q[0]+db.get(id)[l]+q[1]))
+   }else if(/^[【\[]/.test(part))p.append(el('em',part))
+   else p.append(part)
+ }
+ a.append(p)
+}
+function source(r){return r.inherit?'同名复用':r.origin?'补译':r.changed?'专家改译':'原表直用'}
+function draw(r){
+ const card=!!r.id
+ const a=el('article','',card?'':'term')
+ a.style.setProperty('--accent',colors[r.faction]||'#bb915e')
+ const m=el('div','','meta')
+ const l=lang==='all'?'zh':lang
+ if(card){
+   m.append(el('span',r.id,'id'))
+   for(const t of r.tags)m.append(el('span',label(t,l),'tag'))
+   m.append(el('span',Object.entries(r.metrics).map(([k,v])=>label(k,l)+' '+v).join('　'),'metrics'))
+ }else m.append(el('span',r.row?'TERM　/　'+String(r.row).padStart(3,'0'):'L12　/　补充术语'))
+ a.append(m)
+ const grid=el('div','','grid')
+ if(lang!=='all')grid.style.setProperty('--cols','1')
+ for(const [k,name] of Object.entries(languages)){
+   if(lang!=='all'&&lang!==k)continue
+   const s=el('section');s.lang=k
+   s.append(el('div',name,'lang'),el('h2',r[k]))
+   if(card)textBlock(s,k,r.live?.[k]||r.text[k])
+   grid.append(s)
+ }
+ a.append(grid)
+ if(card){
+   if(r.base||r.groups.length){
+     const aux=el('aside','关联卡　')
+     const ids=new Set(r.base?[r.base]:[])
+     for(const g of r.groups)for(const item of rows)if(item.zh.includes(g))ids.add(item.id)
+     for(const id of ids)aux.append(jump(id,db.get(id)[l]))
+     a.append(aux)
+   }
+   const d=el('details')
+   d.append(el('summary',source(r)+(r.row?' · 261127 C'+r.row:'')+(r.faq?' · FAQ '+r.faq:'')+(r.review?' · 释义':'')+(r.previous?' · 版本差异':'')))
+   if(r.previous)d.append(el('p','261024 C'+r.previous.row+'　'+r.previous.en))
+   if(r.sourceEn&&r.id!=='S01-00C1')d.append(el('p','261127 原译　'+r.sourceEn))
+   if(r.inherit)d.append('沿用 ',jump(r.inherit,r.inherit))
+   if(r.origin)d.append(el('p','英文汇总未列此卡，依中文卡面补译。'))
+   if(r.note||r.review)d.append(el('p',[r.note,r.review].filter(Boolean).join(' ')))
+   if(r.live)d.append(el('p','勘误前　'+r.text.zh))
+   if(!r.note&&!r.review&&!r.inherit&&!r.origin)d.append(el('p','英文名沿用汇总表，日文名依据中文原名校译。'))
+   a.append(d)
+ }
+ return a
+}
+function render(){
+ const isCard=view==='cards'
+ mode('views',{cards:'卡牌',terms:'术语'},view,k=>{view=k;reset();render()})
+ mode('langs',{all:'三语对照',...languages},lang,k=>{lang=k;render()})
+ for(const id of ['faction','kind','origin'])$(id).hidden=!isCard
+ const q=norm($('search').value),o=$('origin').value
+ const exact=isCard&&rows.find(r=>norm(r.id)===q)
+ const matched=(isCard?rows:terms).filter(r=>{
+  if(exact?r!==exact:!r.search.includes(q))return false
+  if(!isCard)return true
+  if(['faction','kind'].some(k=>$(k).value&&$(k).value!==r[k]))return false
+  return !o||source(r)===o||o==='版本差异'&&r.previous||o==='勘误与释义'&&(r.review||r.faq)
+ })
+ const size=isCard?12:24,total=Math.max(1,Math.ceil(matched.length/size))
+ page=Math.min(page,total-1)
+ function bar(id){
+   const n=$(id);n.replaceChildren()
+   const left=el('div','','line')
+   if(back)left.append(button('← 返回',goBack))
+   left.append(el('b',matched.length),isCard?'张卡牌':'条术语')
+   n.append(left)
+   if(total>1){
+     const move=step=>()=>{page+=step;render();$('top').scrollIntoView()}
+     const prev=button('上一页',move(-1)),next=button('下一页',move(1))
+     prev.disabled=page===0;next.disabled=page===total-1
+     const right=el('div','','line');right.append(prev,(page+1)+' / '+total,next);n.append(right)
+   }
+ }
+ bar('top');bar('bottom')
+ const list=$('list')
+ list.replaceChildren(...matched.slice(page*size,page*size+size).map(draw))
+ if(!matched.length){const m=el('div','没有匹配项，请更换关键词或重置筛选。');m.id='empty';list.append(m)}
+}
+for(const id of ['search','faction','kind','origin'])$(id).oninput=()=>{page=0;back=null;render()}
+$('reset').onclick=()=>{reset();render()}
+render()
+</script>
+</html>

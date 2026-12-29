@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui, preferred } from "../i18n/language"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { connect, createTutorial, l12State } from '@/l12/net'
@@ -126,7 +127,7 @@ onMounted(() => {
 
 <template>
   <component :is="props.embedded ? 'section' : 'main'" class="tutorial-page" :class="{ embedded: props.embedded }" aria-label="十二军团新手教学">
-    <header ref="pageHeader"><strong>{{ formal ? '正式挑战 · ' + formal.id : practice ? practice.source + ' · 单项练习' : '新手教学' }}</strong><span v-if="!practice">{{ complete ? '五幕已完成' : act(frontier) + ' · 共五幕' }}</span>
+    <header ref="pageHeader"><strong>{{ formal ? ui('正式挑战 · ') + formal.id : practice ? ui(practice.source) + ' · ' + ui('单项练习') : ui('新手教学') }}</strong><span v-if="!practice">{{ complete ? ui('五幕已完成') : ui(act(frontier)) + ' · ' + ui('共五幕') }}</span>
       <button v-if="!practice && accountId && !complete" class="quit-course" type="button" :disabled="!!starting || roomBusy"
         title="保留进度，停止大厅提醒" @click="quitCourse">退出教学</button>
       <router-link v-if="!props.embedded" to="/battle">返回对战大厅</router-link>
@@ -144,7 +145,7 @@ onMounted(() => {
           <router-link v-if="!accountId" :to="{ path: '/tutorial/preview', query: $route.query }">返回教学预览</router-link>
           <router-link v-else-if="locked && accountAligned" to="/battle/tutorial">继续教学主线　→</router-link>
           <button v-else-if="!locked" class="start" :disabled="actionBusy || connecting || recovering" :data-scene="scene" @click="startPracticeScene(scene)">
-            {{ starting ? '正在进入…' : formal ? '开始挑战' : practice ? '开始练习' : (resume ? progress.done ? '继续' : '开始' : '重温') + act(index) }}　→
+            {{ starting ? ui('正在进入…') : formal ? ui('开始挑战') : practice ? ui('开始练习') : ui(resume ? progress.done ? '继续' : '开始' : '重温') + (preferred === 'en' ? ' ' : '') + ui(act(index)) }}　→
           </button>
           <router-link v-if="practice" class="practice-back" :to="practice.destination">{{ practice.label }}</router-link>
           <router-link v-else-if="complete" to="/battle">前往对战大厅</router-link>

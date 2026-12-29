@@ -13,6 +13,7 @@ import FriendRequestNotifications from '@/l12/site/FriendRequestNotifications.vu
 import FriendChallengeNotifications from '@/l12/site/FriendChallengeNotifications.vue'
 import RankedIntegrityNotice from '@/l12/site/RankedIntegrityNotice.vue'
 import { applyAudioPreferences, audioPreferences, l12MusicOutputVolume, syncAudioStore } from '@/l12/audioPreferences'
+import { accountLanguage, applyPlayerLanguage, languageSync } from '@/l12/i18n/language'
 import { BackgroundMusicController } from '@/l12/backgroundMusic'
 import { useRealtimeNotifications } from '@/l12/notifications/useRealtimeNotifications'
 import { useLandscapeViewport } from '@/l12/mobileViewport'
@@ -41,6 +42,8 @@ let battleTrack = 0
 let primed = false
 let applyingAccountPreferences = false
 let audioSaveTimer = 0
+let dirtyAudio = false
+let dirtyLanguage = false
 let pendingAudioGeneration: number | undefined
 const accountSaves = new Map<string, Promise<void>>()
 let audioSaveGeneration = 0
@@ -68,6 +71,8 @@ function primeMusic() { primed = true; refreshBackgroundMusic() }
 watch([broadcasting, () => l12State.director], refreshBackgroundMusic)
 watch(() => route.path, () => refreshBackgroundMusic())
 function cancelAudioSave() {
+  dirtyAudio = dirtyLanguage = false
+  languageSync.value = 'idle'
   audioSaveGeneration++
   pendingAudioGeneration = undefined
   window.clearTimeout(audioSaveTimer)
@@ -81,12 +86,26 @@ watch(audioPreferences, value => {
   if (applyingAccountPreferences) return
   syncAudioStore()
   refreshBackgroundMusic()
+  if (!platformState.account || !platformState.token) return
+  dirtyAudio = true
+  queuePreferences(value)
+}, { deep: true, flush: 'sync' })
+watch(accountLanguage, language => {
+  if (applyingAccountPreferences || !language || !platformState.account || !platformState.token) return
+  dirtyLanguage = true
+  queuePreferences(audioPreferences)
+}, { flush: 'sync' })
+
+function queuePreferences(value: typeof audioPreferences) {
   const owner = platformState.account?.id
   const token = platformState.token
   if (!owner || !token) return
   const generation = ++audioSaveGeneration
   pendingAudioGeneration = generation
-  const snapshot = { ...value }
+  // Send just the dirty groups. A volume edit from a second device must not
+  // write its stale language back, and changing language must preserve audio.
+  const snapshot = { ...(dirtyAudio ? value : {}), ...(dirtyLanguage ? { language: accountLanguage.value } : {}) }
+  if (dirtyLanguage) languageSync.value = 'saving'
   window.clearTimeout(audioSaveTimer)
   audioSaveTimer = window.setTimeout(() => {
     const stale = () => generation !== audioSaveGeneration || platformState.account?.id !== owner
@@ -97,10 +116,21 @@ watch(audioPreferences, value => {
         const saved = await updateAudioPreferences(snapshot)
         if (stale() || !platformState.account) return
         pendingAudioGeneration = undefined
+        dirtyAudio = false
+        if (dirtyLanguage && saved.language !== snapshot.language) {
+          // A client connected to an older server can keep its local selection.
+          languageSync.value = 'failed'
+        } else {
+          dirtyLanguage = false
+          languageSync.value = 'idle'
+        }
         platformState.account.audioPreferences = saved
       } catch {
         // Preserve the local preference. A failed mutation must not block later edits.
-        if (!stale()) pendingAudioGeneration = undefined
+        if (!stale()) {
+          pendingAudioGeneration = undefined
+          if (dirtyLanguage) languageSync.value = 'failed'
+        }
       }
     }
     const task = (accountSaves.get(owner) ?? Promise.resolve()).then(save)
@@ -109,11 +139,14 @@ watch(audioPreferences, value => {
       if (accountSaves.get(owner) === task) accountSaves.delete(owner)
     })
   }, 500)
-}, { deep: true, flush: 'sync' })
-watch([() => platformState.account?.id, () => platformState.account?.audioPreferences], ([, value]) => {
-  if (!value || pendingAudioGeneration !== undefined) return
+}
+watch([() => platformState.account?.id, () => platformState.account?.audioPreferences], ([id, value]) => {
+  if (pendingAudioGeneration !== undefined) return
   applyingAccountPreferences = true
-  try { applyAudioPreferences(value) } finally { applyingAccountPreferences = false }
+  try {
+    if (!dirtyLanguage) applyPlayerLanguage(id, value?.language)
+    if (value) applyAudioPreferences(value)
+  } finally { applyingAccountPreferences = false }
   refreshBackgroundMusic()
 }, { immediate: true, deep: true, flush: 'sync' })
 onMounted(() => {

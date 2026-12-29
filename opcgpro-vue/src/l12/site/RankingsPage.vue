@@ -275,7 +275,7 @@ onBeforeUnmount(() => {
       <input v-model="search" class="ranking-search" type="search" aria-label="搜索当前榜单" :placeholder="tab === 'players' ? '搜索玩家、段位或称号' : tab === 'history' ? '搜索赛季、玩家或称号' : '搜索主宰或最强玩家'">
       <button v-if="tab !== 'history'" type="button" class="rank-filter-open" aria-haspopup="dialog" @click="openFilters">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9m4 0h5M3 17h4m4 0h10"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="17" r="2"/></svg>
-        {{ headingScope }}{{ filterSummary ? ' · ' + filterSummary : '' }} <span aria-hidden="true">⌄</span>
+        {{ headingScope }}<template v-if="filterSummary"> · {{ filterSummary }}</template> <span aria-hidden="true">⌄</span>
       </button>
       <div v-else class="rank-short-history" role="group" aria-label="查看历史荣誉">
         <button type="button" :aria-pressed="historyView === 'season'" @click="historyView = 'season'">按赛季</button>

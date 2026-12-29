@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "20261230-player-languages",
+  "date": "2026-12-30",
+  "audience": "players",
+  "title": "界面语言与卡牌详情",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/CardDetailContent.vue",
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/SingleCardPicker.vue",
+        "opcgpro-vue/src/l12/i18n/cards.json",
+        "opcgpro-vue/src/l12/i18n/editionResources.ts",
+        "opcgpro-vue/src/l12/i18n/handbook.json",
+        "opcgpro-vue/src/l12/i18n/interface.json",
+        "opcgpro-vue/src/l12/i18n/labels.json",
+        "opcgpro-vue/src/l12/i18n/rulings.json",
+        "opcgpro-vue/src/l12/i18n/useCardText.ts",
+        "opcgpro-vue/src/l12/site/L12SettingsModal.vue",
+        "opcgpro-vue/src/l12/site/PublicDeckContentEditor.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/RuleCenterPage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPage.vue",
+        "opcgpro-vue/src/l12/site/TutorialPreviewPage.vue",
+        "opcgpro-vue/src/l12/tutorial/TutorialGuidanceOverlay.vue"
+      ],
+      "text": "在设置中可切换简体中文、英语和日语。玩家界面与卡牌详情共用语言选择，未收录译文的卡牌仍显示中文。"
+    },
+    {
+      "category": "accounts",
+      "paths": [
+        "opcgpro-vue/src/l12/i18n/language.ts",
+        "opcgpro-vue/src/l12/platform.ts",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.AudioRows.cs",
+        "服务端WebSocket/TwelveLegions/L12PlatformStore.cs"
+      ],
+      "text": "登录后，界面语言随账号保存。访客的语言选择只保存在当前浏览器，退出账号后会恢复访客的选择。"
+    }
+  ]
+}

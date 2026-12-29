@@ -8,12 +8,12 @@ namespace TwelveLegions.Server;
 
 public sealed record L12AudioPreferencesView(bool MusicEnabled = true, double MusicVolume = 0.35,
     bool SfxEnabled = true, double SfxVolume = 0.7, string CardSize = "auto", string Animation = "standard",
-    string MobileLayout = "auto", string? FontSize = null);
+    string MobileLayout = "auto", string? FontSize = null, string? Language = null);
 // A legacy PUT can omit newer fields. Resolve omissions against the locked row,
 // never against DTO constructor defaults or a projection read before taking the lock.
 internal sealed record L12AudioPreferencesUpdate(bool? MusicEnabled = null, double? MusicVolume = null,
     bool? SfxEnabled = null, double? SfxVolume = null, string? CardSize = null, string? Animation = null,
-    string? MobileLayout = null, string? FontSize = null);
+    string? MobileLayout = null, string? FontSize = null, string? Language = null);
 public sealed record L12AccountView(string Id, string Username, string Role, DateTimeOffset CreatedAt,
     bool PublicHistory, int PermissionVersion = 1, bool Disabled = false,
     DateTimeOffset? DisabledAt = null, string? DisabledReason = null, bool MustChangePassword = false,
@@ -160,6 +160,7 @@ public sealed partial class L12PlatformStore
         public string Animation { get; set; } = "standard";
         public string MobileLayout { get; set; } = "auto";
         public string FontSize { get; set; } = "standard";
+        public string Language { get; set; } = "zh";
         public string ResponseMode { get; set; } = L12GameEngine.DefaultResponseMode;
         public string? ResponseModeOperationId { get; set; }
         public DateTimeOffset? DeletedAt { get; set; }
@@ -969,11 +970,11 @@ public sealed partial class L12PlatformStore
 
     public L12AudioPreferencesView UpdateAudioPreferences(string accountId, L12AudioPreferencesView value)
         => ApplyAudioPreferences(accountId, new(value.MusicEnabled, value.MusicVolume, value.SfxEnabled,
-            value.SfxVolume, value.CardSize, value.Animation, value.MobileLayout, value.FontSize));
+            value.SfxVolume, value.CardSize, value.Animation, value.MobileLayout, value.FontSize, value.Language));
 
     private static L12AudioPreferencesView AudioView(AccountRow row) =>
         new(row.MusicEnabled, row.MusicVolume, row.SfxEnabled, row.SfxVolume,
-            row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize));
+            row.CardSize, row.Animation, row.MobileLayout, NormalizeFontSize(row.FontSize), NormalizeLanguage(row.Language));
 
     internal L12AudioPreferencesView ApplyAudioPreferences(string accountId, L12AudioPreferencesUpdate value)
     {
@@ -990,7 +991,8 @@ public sealed partial class L12PlatformStore
                 size is "small" or "medium" or "large" ? size : "auto",
                 animation is "off" or "fast" ? animation : "standard",
                 layout is "on" or "off" ? layout : "auto",
-                NormalizeFontSize(value.FontSize ?? current.FontSize));
+                NormalizeFontSize(value.FontSize ?? current.FontSize),
+                value.Language is "zh" or "en" or "ja" ? value.Language : current.Language);
             if (next == current)
             {
                 // A second store may have committed since this instance was loaded.
@@ -2233,6 +2235,8 @@ public sealed partial class L12PlatformStore
         => string.Equals(row.Username, "Admin", StringComparison.Ordinal) && row.Role == "admin"
             ? row.Username
             : MaskedAccountNames.GetValue(row.Username, static name => L12UsernamePolicy.PublicName(name));
+
+    private static string NormalizeLanguage(string? value) => value is "en" or "ja" ? value : "zh";
 
     private static string NormalizeFontSize(string? value)
         => value is "large" or "extra-large" ? value : "standard";

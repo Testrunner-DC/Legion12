@@ -20,7 +20,7 @@ export interface PlatformAccount {
   id: string; username: string; role: string; createdAt: string; publicHistory: boolean; permissions?: string[]
   permissionVersion?: number; disabled?: boolean; disabledAt?: string; disabledReason?: string
   mustChangePassword?: boolean; mustChangeUsername?: boolean; deleted?: boolean; deletedAt?: string; emailMasked?: string; emailVerified?: boolean
-  audioPreferences?: { musicEnabled: boolean; musicVolume: number; sfxEnabled: boolean; sfxVolume: number; cardSize: 'auto'|'small'|'medium'|'large'; animation: 'off'|'fast'|'standard'; mobileLayout: 'auto'|'on'|'off'; fontSize?: 'standard'|'large'|'extra-large' }
+  audioPreferences?: { musicEnabled: boolean; musicVolume: number; sfxEnabled: boolean; sfxVolume: number; cardSize: 'auto'|'small'|'medium'|'large'; animation: 'off'|'fast'|'standard'; mobileLayout: 'auto'|'on'|'off'; fontSize?: 'standard'|'large'|'extra-large'; language?: 'zh'|'en'|'ja' }
   // 赛事资质状态：none / pending / approved / rejected；管理员角色自带，不看该字段。
   tournamentEligibilityStatus?: string
   directorGranted?: boolean // 独立授予，管理员身份和本人主办赛事另行判断
@@ -1605,7 +1605,7 @@ export const playerApi = {
   ...createPlayerReads(platformRequest),
 }
 
-export const updateAudioPreferences = (value: NonNullable<PlatformAccount['audioPreferences']>) =>
+export const updateAudioPreferences = (value: Partial<NonNullable<PlatformAccount['audioPreferences']>>) =>
   platformRequest<NonNullable<PlatformAccount['audioPreferences']>>('/api/auth/audio-preferences', {
     method: 'PUT', body: JSON.stringify(value),
   })

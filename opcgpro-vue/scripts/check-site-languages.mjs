@@ -1,0 +1,170 @@
+import {createServer} from 'vite'
+import {parse} from 'vue/compiler-sfc'
+import {createRequire} from 'node:module'
+import {fileURLToPath} from 'node:url'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+const {chromium}=createRequire(import.meta.url)(process.env.L12_PLAYWRIGHT||'playwright')
+const root=fileURLToPath(new URL('../',import.meta.url))
+const out=process.env.L12_QA_OUT
+assert(out)
+const source=fs.readFileSync(path.join(root,'src/l12/data/officialRules.ts'),'utf8')
+const coreBlocks=source.split('\n').filter(l=>l.trim().startsWith('{"page"')).map((line,i)=>({id:'core-rule-'+String(i+1).padStart(3,'0'),...JSON.parse(line.trim().replace(/,$/,''))}))
+const dict=JSON.parse(fs.readFileSync(path.join(root,'src/l12/i18n/handbook.json'),'utf8'))
+assert.equal(coreBlocks.length,123)
+for(const block of coreBlocks)for(const key of ['topic','chapter','text'])if(block[key])assert.equal(dict[block[key]]?.length,2)
+const entries=JSON.parse(fs.readFileSync(path.join(root,'../docs/l12/RULE-RULINGS-20261221.json'),'utf8')).entries.filter(r=>r.status==='published')
+const faq=fs.readFileSync(path.join(root,'src/l12/data/officialFaq.ts'),'utf8').split('\n').filter(l=>l.trim().startsWith('{"id"')).map(l=>JSON.parse(l.trim().replace(/,$/,'')))
+assert.equal(faq.length,56)
+for(const name of ['rulings','interface','handbook']){
+ const rows=JSON.parse(fs.readFileSync(path.join(root,'src/l12/i18n/'+name+'.json'),'utf8'))
+ if(name==='rulings')for(const item of [...faq,...entries])for(const field of ['question','answer'])assert.equal(rows[item[field]]?.length,2)
+ for(const [key,row] of Object.entries(rows)){
+   assert.equal(row.length,2,key)
+   assert(row.every(v=>v.trim()&&!/中立|\b(?:Neutral|Universal)\b/i.test(v)),key)
+ }
+}
+const values={'rules.center':JSON.stringify({schemaVersion:2,coreBlocks,quickStart:[],tournament:[],versions:[],terms:[]}),
+  'rules.rulings':JSON.stringify({entries}),'rules.notice':'好友'}
+const server=await createServer({root,configLoader:'runner',server:{host:'127.0.0.1',port:0}})
+let browser
+try{
+ // Check all fixed Chinese phrases bound by the actual production plugin.
+ const src=path.join(root,'src/l12')
+ const read=name=>JSON.parse(fs.readFileSync(path.join(src,'i18n',name+'.json'),'utf8'))
+ const keys=new Set([...Object.keys(read('labels')),...Object.keys(read('interface')),
+  ...Object.values(read('cards')).map(card=>card.zh[0])])
+ const compiler=server.config.plugins.find(p=>p.name==='l12-player-language')
+ let components=0,phrases=0
+ for(const name of fs.readdirSync(src,{recursive:true}).filter(file=>file.endsWith('.vue'))){
+   const id=path.join(src,name)
+   const result=compiler.transform(fs.readFileSync(id,'utf8'),id)
+   if(!result)continue
+   components++
+   const template=parse(result.code).descriptor.template.content
+   for(const match of template.matchAll(/l12UiText\(("(?:[^"\\]|\\.)*")\)/g)){
+     const phrase=JSON.parse(match[1])
+     assert(keys.has(phrase),name+' · '+phrase)
+     phrases++
+   }
+ }
+ assert(components>0&&phrases>0)
+ console.log('PASS',components,'components,',phrases,'fixed bindings')
+ await server.listen()
+ const base='http://127.0.0.1:'+server.httpServer.address().port
+ browser=await chromium.launch({headless:true,channel:'msedge'})
+ for(const width of [1366,390,844]){
+  const page=await browser.newPage({viewport:{width,height:width===844?390:840}})
+  const errors=[]
+  page.on('pageerror',err=>errors.push(err.message))
+  page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load resource'))console.log(m.text().slice(0,160))})
+  page.setDefaultTimeout(9000)
+  await page.addInitScript(values=>{const fetch0=window.fetch;window.fetch=(input,init)=>String(input?.url||input).includes('/api/content?')?Promise.resolve(new Response(JSON.stringify({values}),{headers:{'Content-Type':'application/json'}})):fetch0(input,init)},values)
+  await page.route('**/*',route=>{
+   const u=new URL(route.request().url())
+   if(u.pathname.startsWith('/api/content'))return route.fulfill({json:{values}})
+   if(u.pathname.startsWith('/api/'))return route.fulfill({status:401,json:{}})
+   if(u.origin!==base)return route.abort()
+   return route.continue()
+  })
+  try{
+   await page.goto(base+'/rules',{waitUntil:'domcontentloaded'})
+   await page.locator('.material-grid button').first().waitFor()
+   async function open(){
+    const menu=page.locator('.site-mobile-head button')
+    if(await menu.isVisible())await menu.click()
+    await page.locator('.site-utilities button').first().click()
+    await page.locator('.language-row select').waitFor()
+   }
+   await open()
+   for(const [lang,title,nav] of [['en','Settings','Home'],['ja','設定','ホーム'],['zh','设置','主页'],['en','Settings','Home']]){
+    await page.locator('.language-row select').selectOption(lang)
+    await page.waitForFunction(t=>document.querySelector('#l12-settings-title')?.textContent===t,title)
+    assert.equal(await page.locator('.site-nav a span').first().textContent(),nav)
+    const note=page.locator('.language-row + #translation-note')
+    if(lang==='zh'){
+     assert.equal(await note.count(),0)
+     assert.equal(await page.locator('.language-row select').getAttribute('aria-describedby'),null)
+    }else{
+     assert.equal(await page.locator('.language-row select').getAttribute('aria-describedby'),'translation-note')
+     assert.match(await note.innerText(),lang==='en'?/generated by AI.*Feedback/:/AIが生成.*不具合報告/)
+     assert.equal(await note.locator('strong').innerText(),await page.locator('.feedback-setting b').innerText())
+     assert.equal(await note.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.getBoundingClientRect().top>=n.previousElementSibling.getBoundingClientRect().bottom-1&&n.getBoundingClientRect().bottom<=n.nextElementSibling.getBoundingClientRect().top+1),true)
+    }
+    const bad=await page.locator('.l12-settings-modal').evaluate(n=>[n,...n.querySelectorAll('.setting-row,select,button')].filter(e=>e.scrollWidth>e.clientWidth+3).map(e=>e.textContent.trim().slice(0,32)))
+    assert.deepEqual(bad,[])
+    await page.screenshot({path:path.join(out,(lang==='en'?'settings-':'settings-'+lang+'-')+width+'.png')})
+   }
+   await page.keyboard.press('Escape')
+   await page.locator('.l12-settings-modal').waitFor({state:'hidden'})
+   await page.reload({waitUntil:'domcontentloaded'})
+   await page.waitForFunction(()=>document.documentElement.lang==='en' && document.querySelector('.material-grid button')?.textContent.includes('Core rules'))
+   assert.equal(await page.locator('.site-nav a span').first().textContent(),'Home')
+   assert.equal(await page.locator('.admin-rule-notice span').textContent(),'好友','published notice must not be translated')
+   await page.waitForTimeout(450)
+   const collisions=await page.locator('.material-grid button,.qa-entry-grid button').evaluateAll(list=>list.filter(b=>{
+     const a=b.querySelector('b').getBoundingClientRect(),s=b.querySelector('span').getBoundingClientRect()
+     return a.right>s.left+1&&s.right>a.left+1&&a.bottom>s.top+1&&s.bottom>a.top+1
+   }).map(b=>b.textContent))
+   assert.deepEqual(collisions,[])
+   await page.screenshot({path:path.join(out,'rules-'+width+'.png')})
+   await page.locator('.material-grid button').first().click()
+   await page.locator('.rule-layout article').first().waitFor()
+   assert.ok((await page.locator('.rule-layout').innerText()).includes('Handbook'))
+   const search=page.locator('.rule-tools input').first()
+   await search.fill('Legion')
+   const count=await page.locator('.rule-layout article').count()
+   assert(count>1 && count<123,'translated search '+count)
+   await search.fill('')
+   const results=await page.evaluate(async()=>{
+    const {setLanguage,battleText,ui}=await import('/src/l12/i18n/language.ts')
+    const en=[battleText('摸2张'),ui('通用'),ui('万物统御之戒')]
+    await setLanguage('ja')
+    return [en,[battleText('摸2张'),ui('通用'),ui('万物统御之戒')]]
+   })
+   assert.deepEqual(results,[['Draw 2','General','Ring of Dominion'],['2枚引く','共通','万物を統べる指輪']])
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+   assert.deepEqual(errors,[])
+   const session = await page.evaluate(async()=>{
+     const lang=await import('/src/l12/i18n/language.ts')
+     const original=Storage.prototype.setItem
+     try{
+       Storage.prototype.setItem=()=>{throw Error('storage blocked')}
+       await lang.setLanguage('en')
+       return [lang.preferred.value,lang.sessionOnly.value,document.documentElement.lang]
+     }finally{Storage.prototype.setItem=original}
+   })
+   assert.deepEqual(session,['en',true,'en'])
+   await page.evaluate(async()=>{
+    const vue=performance.getEntriesByType('resource').map(e=>e.name).find(s=>/\/vue\.js(?:\?|$)/.test(s))
+    const {createApp,h}=await import(vue || '/@id/vue')
+    const Picker=(await import('/src/l12/SingleCardPicker.vue')).default
+    const mount=document.body.appendChild(document.createElement('div'))
+    const app=createApp({render:()=>h(Picker,{title:'选择对方主宰',items:[],onClose:()=>{app.unmount();mount.remove()}})})
+    app.mount(mount)
+   })
+   const close=page.locator('.single-card-picker[data-picker-title="选择对方主宰"] button[data-picker-close]')
+   await close.waitFor()
+   assert.equal(await close.getAttribute('aria-label'),'Close')
+   await close.focus()
+   await page.keyboard.press('Enter')
+   await close.waitFor({state:'detached'})
+   await page.evaluate(()=>localStorage.setItem('l12-language-v1','en'))
+   for(const url of ['/','/battle','/decks','/cards','/me','/news','/battle/tournaments','/battle/rankings','/tutorial/preview']){
+     await page.goto(base+url,{waitUntil:'domcontentloaded'})
+     await page.waitForFunction(()=>document.documentElement.lang==='en' && document.querySelector('.site-nav a span')?.textContent==='Home')
+     await page.waitForTimeout(400)
+     const s=await page.locator('body').innerText()
+     assert.deepEqual(s.split('\n').filter(l=>/[一-龥]/.test(l)),[],url+' · '+s.slice(0,220))
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,url)
+   }
+   assert.deepEqual(errors,[])
+   console.log('PASS',width,count,'rules matched · language retention, blocked storage, 10 routes')
+  }catch(e){
+   console.log(errors, (await page.locator('body').innerText()).slice(0,480))
+   await page.screenshot({path:path.join(out,'site-failure.png')})
+   throw e
+  }finally{await page.close()}
+ }
+}finally{await browser?.close();await server.close()}

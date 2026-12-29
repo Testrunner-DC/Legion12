@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "../i18n/language"
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CardImage from '@/l12/CardImage.vue'
@@ -66,7 +67,7 @@ const destination = computed(() => {
         <CardImage v-else :key="chapter.card" :card-id="chapter.card" intent="detail" alt="" eager native-orientation />
       </div>
       <div class="copy">
-        <small>第{{ '一二三四五'[practice?.chapter ?? 0] }}幕　/　{{ chapter.title }}</small>
+        <small>{{ ui('第' + '一二三四五'[practice?.chapter ?? 0] + '幕') }}　/　{{ chapter.title }}</small>
         <h1>{{ practice?.title ?? '进攻主宰' }}</h1>
         <div aria-live="polite" aria-atomic="true">
           <h2><span>0{{ step + 1 }}　</span>{{ current[0] }}</h2>

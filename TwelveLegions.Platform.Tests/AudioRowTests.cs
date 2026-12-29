@@ -39,13 +39,15 @@ public sealed class AudioRowTests(ITestOutputHelper output)
         for (int i = 1; i <= 20; i++)
         {
             var start = Stopwatch.GetTimestamp();
-            current = f.Store.ApplyAudioPreferences(a.Id, new(MusicVolume: i / 100d));
+            current = f.Store.ApplyAudioPreferences(a.Id, new(MusicVolume: i / 100d, Language: "ja"));
             elapsed.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             Assert.Equal(current, f.Store.AuthenticateToken(auth)!.AudioPreferences);
         }
         elapsed.Sort();
         output.WriteLine("20 changes p50={0:F3} p95={1:F3} max={2:F3} ms", elapsed[9], elapsed[18], elapsed[19]);
-        var other = f.Store.ApplyAudioPreferences(b.Id, new(Animation: "off"));
+        var other = f.Store.ApplyAudioPreferences(b.Id, new(Animation: "off", Language: "en"));
+        Assert.Equal("ja", current.Language);
+        Assert.Equal("en", other.Language);
         Assert.Equal(version + 21, f.Store.Version);
         Assert.Equal(previous, Read(f, core));
         Assert.Equal("2", Read(f, count));

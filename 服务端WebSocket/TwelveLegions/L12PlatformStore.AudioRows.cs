@@ -27,6 +27,7 @@ public sealed partial class L12PlatformStore
         row.Animation = value.Animation;
         row.MobileLayout = value.MobileLayout;
         row.FontSize = value.FontSize!;
+        row.Language = NormalizeLanguage(value.Language ?? row.Language);
     }
 
     // One bounded overlay for the current in-memory generation. The SQLite rows and

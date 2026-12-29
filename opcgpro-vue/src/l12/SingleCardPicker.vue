@@ -122,7 +122,7 @@ const filtered = computed(() => {
 <template>
   <Teleport :to="landscapeTeleportTarget()">
     <div class="single-card-picker-mask" :inert="!!detailCard" @click.self="emit('close')">
-      <section ref="dialogRoot" class="single-card-picker" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1"
+      <section ref="dialogRoot" class="single-card-picker" :data-picker-title="title" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1"
         @keydown="onDialogKeydown">
         <!-- User decision 2026-12-03: no title row; the heading stays for screen readers
              and the close control joins the action row at the bottom. -->
@@ -151,7 +151,7 @@ const filtered = computed(() => {
         <footer class="single-card-footer">
           <button v-if="allowArchiveId && query.trim() && !available.some(c => c.cardId === query.trim()) && !filtered.length" type="button"
             @click="emit('archiveId', query.trim())">使用历史编号</button>
-          <button type="button" aria-label="关闭" @click="emit('close')">关闭</button>
+          <button type="button" data-picker-close aria-label="关闭" @click="emit('close')">关闭</button>
         </footer>
       </section>
     </div>

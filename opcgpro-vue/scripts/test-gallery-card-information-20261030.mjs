@@ -93,7 +93,9 @@ check('create product calls gallery metadata only',()=>{assert.equal(calls.artic
 await state.saveGalleryProduct();await flush()
 check('retry selection does not create another product',()=>{assert.equal(calls.product.length,1);assert(state.artForm.productIds.includes('legacy:new-gallery'));assert.equal(state.pendingProductId,'')})
 app.unmount();check('admin listener released',()=>assert.equal(listeners.size,0))
-const detail=compile('CardDetailContent.vue',{vue:Vue,'./decks':{displayCardNumber:card=>card.number},'./cardPresentation':{cardTypeLabel:type=>type,isHorizontalCardType:()=>false},'./factionPresentation':{factionLabel:value=>value === 'tianting' ? '天廷' : '',isOfficialFaction:value=>value === 'tianting'},'./CardImage.vue':stubs})
+const language=evaluate(fs.readFileSync(path.join(project,'src/l12/i18n/language.ts'),'utf8'),{vue:Vue})
+const cardText=evaluate(fs.readFileSync(path.join(project,'src/l12/i18n/useCardText.ts'),'utf8'),{vue:Vue,'./language':language})
+const detail=compile('CardDetailContent.vue',{vue:Vue,'./i18n/useCardText':cardText,'./decks':{displayCardNumber:card=>card.number},'./cardPresentation':{cardTypeLabel:type=>type,isHorizontalCardType:()=>false},'./factionPresentation':{factionLabel:value=>value === 'tianting' ? '天廷' : '',isOfficialFaction:value=>value === 'tianting'},'./CardImage.vue':stubs})
 for(const filled of [true,false]) {
   const card={id:'GALLERY-card',number:'PR-026',nameZh:'联动卡',cardType:'gallery-card',product:'',faction:'',galleryStandalone:true,...(filled?information:{})}
   const host=makeNode('root'),detailApp=renderer.createApp({render:()=>Vue.h(detail,{card})});detailApp.mount(host);await flush()

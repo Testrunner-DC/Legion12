@@ -28,7 +28,8 @@ public sealed class AudioPreferenceSaveTests(ITestOutputHelper output)
             x => x with { MusicEnabled = false }, x => x with { MusicVolume = 1 },
             x => x with { SfxEnabled = false }, x => x with { SfxVolume = 0 },
             x => x with { CardSize = "small" }, x => x with { Animation = "off" },
-            x => x with { MobileLayout = "on" }, x => x with { FontSize = "large" } })
+            x => x with { MobileLayout = "on" }, x => x with { FontSize = "large" },
+            x => x with { Language = "ja" } })
         {
             current = change(current);
             Assert.Equal(current, f.Store.UpdateAudioPreferences(user.Id, current));
@@ -37,7 +38,7 @@ public sealed class AudioPreferenceSaveTests(ITestOutputHelper output)
         }
         var version = f.Store.Version;
         Assert.Equal(current, f.Store.UpdateAudioPreferences(user.Id,
-            current with { MusicVolume = 4, SfxVolume = -2, FontSize = null }));
+            current with { MusicVolume = 4, SfxVolume = -2, FontSize = null, Language = null }));
         Assert.Equal(version, f.Store.Version);
         Assert.Equal(before, Saves());
         Assert.Throws<InvalidOperationException>(() => f.Store.UpdateAudioPreferences("unknown", current));
@@ -84,16 +85,26 @@ public sealed class AudioPreferenceSaveTests(ITestOutputHelper output)
                 result.EnsureSuccessStatusCode();
                 return (await result.Content.ReadFromJsonAsync<L12AudioPreferencesView>())!;
             }
-            var expected = new L12AudioPreferencesView(false,.8,false,.4,"large","fast","on","extra-large");
+            var expected = new L12AudioPreferencesView(false,.8,false,.4,"large","fast","on","extra-large","zh");
+            Assert.Equal("zh", user.AudioPreferences!.Language);
             Assert.Equal(expected, await Put(expected));
+            expected = expected with { Language = "ja" };
+            Assert.Equal(expected, await Put(new { language = "ja" }));
+            Assert.Equal(expected, f.Store.AuthenticateToken(login.Token!)!.AudioPreferences);
             var count = Saves();
             Assert.Equal(expected, await Put(new { musicVolume = .8 }));
             Assert.Equal(expected, await Put(new { }));
+            Assert.Equal(expected, await Put(new { language = "unsupported" }));
+            Assert.Equal(expected, await Put(new { language = (string?)null }));
             Assert.Equal(count, Saves());
             expected = expected with { SfxVolume = .14 };
             Assert.Equal(expected, await Put(new { sfxVolume = .14 }));
             Assert.Equal(count+1, Saves());
             Assert.Equal(expected, f.Store.Login(user.Username, "Password123!").Account!.AudioPreferences);
+            expected = expected with { Language = "en" };
+            Assert.Equal(expected, await Put(new { language = "en" }));
+            Assert.Equal(expected, new L12PlatformStore(f.Path).Account(user.Id)!.AudioPreferences);
+            Assert.Equal(expected with { Language = "zh" }, await Put(new { language = "zh" }));
         }
         finally { await server.StopAsync(); }
     }
