@@ -437,8 +437,11 @@ public sealed partial class L12PlatformStore
                 // save. SQLite can cap/disable mapping and still uses its pager for WAL.
                 // Never skip checking the original bytes, even on a history hit.
                 using var mapping = connection.CreateCommand();
-                mapping.CommandText = "PRAGMA mmap_size=134217728;";
-                mapping.ExecuteNonQuery();
+                var memory = GC.GetGCMemoryInfo();
+                var limit = SnapshotMappingLimit(priorCore.CoreBytes, memory.TotalAvailableMemoryBytes,
+                    memory.HighMemoryLoadThresholdBytes, memory.MemoryLoadBytes);
+                mapping.CommandText = FormattableString.Invariant($"PRAGMA mmap_size={limit};");
+                phases.MappingLimit = mapping.ExecuteScalar() is long applied ? applied : null;
             }
             _data.BusinessVersion ??= _data.Version;
             _data.Version++;
@@ -567,6 +570,7 @@ public sealed partial class L12PlatformStore
             LastSavePatchedCore = patched;
             LastSuffixOutcome = phases.SuffixOutcome;
             LastSuffixAttemptMs = phases.SuffixAttempt;
+            LastSuffixTimings = phases.SuffixTimings;
             LastSaveReusedHistory = reusedHistory;
             LastSaveCapturedHistory = capturedHistory is not null;
             PublishCommittedSessionActivity(sessionActivity);
@@ -1087,7 +1091,10 @@ public sealed partial class L12PlatformStore
                     && JsonSerializer.Serialize(previous, PlatformSnapshotJsonOptions)
                         != JsonSerializer.Serialize(row, PlatformSnapshotJsonOptions))
                     throw new InvalidDataException("独立审计事件同一标识存在冲突正文");
-                if (prepareAppend) VerifiedAuditImage.Remember(reader, row);
+                // Startup already validated the retained window. Keep only small images then;
+                // a later save still compares every column and obtains its own append proof.
+                if (prepareAppend || (transaction is null && present.Count <= 5000))
+                    VerifiedAuditImage.Remember(reader, row, allowCompression: prepareAppend);
                 existing[row.Id] = row;
             }
         }

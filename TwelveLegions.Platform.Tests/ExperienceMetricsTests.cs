@@ -340,6 +340,7 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
                     ConnectionClose = n == 900 ? null : n / 20d,
                     ConnectionCloseFailed = n == 800, // committed, but disposing the connection failed
                     ReusedHistory = true, SuffixBytesWritten = n,
+                    SuffixTimings = new(134217728, 1, n / 10d, 2, 3, null),
                 });
         Parallel.For(1, 501, n => Record(n, true, true));
         Record(800, false, true);
@@ -362,6 +363,9 @@ public sealed class ExperienceMetricsTests(ITestOutputHelper output)
         Assert.Equal(1L, view.Timings["close.Login"][11]);
         Assert.True(peak.ReusedHistory);
         Assert.Equal(500, peak.SuffixBytesWritten);
+        var patch = Assert.IsType<L12SuffixTimings>(peak.SuffixTimings);
+        Assert.Equal(50, patch.BodyValidationMs);
+        Assert.Null(patch.HistoryJoinMs);
         // 800 committed before its operation failed. 900 did not commit.
         Assert.Equal(501, view.Saves["Login"].SuffixCommits);
         Assert.Equal(501, view.Saves["Login"].ReusedHistories);

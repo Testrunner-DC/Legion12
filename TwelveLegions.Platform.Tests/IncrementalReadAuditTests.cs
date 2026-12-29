@@ -153,6 +153,19 @@ public sealed class IncrementalReadAuditTests
         Assert.Equal(core, Scalar(f.Store, "SELECT snapshot_sha256 FROM platform_state;"));
     }
 
+    [Fact]
+    public void StartupAuditImageCannotAuthorizeAChangedRowOnFirstWrite()
+    {
+        using var f = new RankedIdentityFixture();
+        Append(f.Store, f.Admin);
+        var restarted = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        var core = Scalar(restarted, "SELECT snapshot_sha256 FROM platform_state;");
+        Execute(restarted, "UPDATE admin_audit_events SET category='altered' WHERE category='analytics';");
+        Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+            restarted.ApplyResponsePreference(f.Admin.Id, L12GameEngine.ValidOnlyResponseMode, "synthetic-first-reject"));
+        Assert.Equal(core, Scalar(restarted, "SELECT snapshot_sha256 FROM platform_state;"));
+    }
+
     private static void WarmAuditMerge(RankedIdentityFixture fixture)
     {
         var store = fixture.Store;
@@ -434,6 +447,9 @@ public sealed class IncrementalReadAuditTests
         var expected = ids.OrderByDescending(id => id, StringComparer.Ordinal).Take(5000).ToArray();
         Assert.Equal(expected, Retained(f.Store));
         var restarted = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Assert.Equal(expected, Retained(restarted));
+        restarted.ApplyResponsePreference(f.Admin.Id, L12GameEngine.DefaultResponseMode, "synthetic-first-write");
+        Assert.Equal(5000, restarted.LastAuditReusedRows);
         Assert.Equal(expected, Retained(restarted));
         Assert.Equal(before, AuditLedgerDigest(restarted));
     }

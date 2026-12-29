@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-STARTUP-AUDIT｜重启后首写重复解析已验证的热审计行
+
+- 状态：local_verified_not_deployed
+- 现象：重启后五千条已验证的小行在首笔保存时全部重新解析。
+- 根因：启动合并验证了独立审计，但只有准备追加时生成比对映像。
+- 同型扫描：核对启动、广播重载、冲突恢复、事务保存及迁移过滤。大行压缩仍限原追加路径。
+- 改动：L12PlatformStore.TransactionalStorage.cs 和 L12PlatformStore.VerifiedAuditImage.cs 仅在无事务的启动合并预留前五千条中的小行。变动行须完整复验，追加证明仍属当笔事务。
+- 回归：AuditValidationUnionPreservesLatestWindowTieOrderAndAllLedgerRows、StartupAuditImageCannotAuthorizeAChangedRowOnFirstWrite。
+- 验证：127 项专项通过。旧版零复用，候选五千条全部复用，保留排序与账本摘要。首写前改列须拒绝并保持原主体。
+- 回滚：取消启动映像复用，无持久化变化。
+
 ## OPS-20261229-COUNTERS｜发布目录误报与截断指标滞留
 
 - 状态：local_verified_not_deployed

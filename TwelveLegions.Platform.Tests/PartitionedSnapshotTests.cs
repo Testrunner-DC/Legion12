@@ -78,6 +78,7 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         store.ApplyAudioPreferences(user.Id, new(SfxVolume: 0.42));
         Assert.False(store.LastSavePatchedCore || store.LastSaveReusedHistory);
         Assert.Equal("history-changed", store.LastSuffixOutcome);
+        Assert.Null(store.LastSuffixTimings);
         var fresh = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
         Assert.Equal(count, Rows(fresh, history).Count);
         Assert.Equal(changedId, key.GetValue(Rows(fresh, history)[count - 1]));
@@ -459,6 +460,55 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         var restored = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
         Assert.Equal(12, Rows(restored, "RankedSettlements").Count);
         Assert.Equal(145, Rows(restored, "AdminCommands").Count);
+    }
+
+    [Theory]
+    [InlineData(128, 2048, 1536, 1024, 512)]
+    [InlineData(127, 2048, 1536, 1024, 128)]
+    [InlineData(169, 2047, 1536, 1024, 128)]
+    [InlineData(169, 2048, 1536, 1025, 128)]
+    [InlineData(169, 2048, 1536, 0, 128)]
+    public void LargeMappingRequiresCapacityAndKnownHeadroom(int core, int limit, int high, int used, int expected)
+    {
+        const int mib = 1024 * 1024;
+        Assert.Equal(expected * mib, L12PlatformStore.SnapshotMappingLimit(core * mib,
+            (long)limit * mib, (long)high * mib, (long)used * mib));
+    }
+
+    [Fact]
+    public void ProfileLargeSuffixMapping()
+    {
+        if (Environment.GetEnvironmentVariable("L12_PROFILE_SUFFIX_MAPPING") != "1") return;
+        // Leave the body beyond the old 128 MiB file-offset ceiling.
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var user = f.CreateAccount("sparseuser");
+        using (var conn = new SqliteConnection($"Data Source={Path.ChangeExtension(f.Path, ".db")};Pooling=False"))
+        {
+            conn.Open();
+            using var pad = conn.CreateCommand();
+            pad.CommandText = "CREATE TABLE lab_padding(p BLOB); INSERT INTO lab_padding VALUES(zeroblob(251658240));";
+            pad.ExecuteNonQuery();
+        }
+        var commands = Rows(store, "AdminCommands");
+        var type = commands.GetType().GetGenericArguments()[0];
+        var block = JsonSerializer.Serialize(new string('a', 512 * 1024));
+        for (int i = 0; i < 330; i++)
+        {
+            var row = Activator.CreateInstance(type, nonPublic: true)!;
+            type.GetProperty("PayloadJson")!.SetValue(row, block);
+            commands.Add(row);
+        }
+        typeof(L12PlatformStore).GetMethod("Save", Instance)!.Invoke(store, [true]);
+        for (int i = 0; i < 7; i++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            store.ApplyResponsePreference(user.Id, i%2==0 ? L12GameEngine.ValidOnlyResponseMode : L12GameEngine.DefaultResponseMode, "synthetic-settings-" + i);
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert.True(store.LastSavePatchedCore, store.LastSuffixOutcome);
+            var phases = Assert.IsType<L12SuffixTimings>(store.LastSuffixTimings);
+            output.WriteLine(JsonSerializer.Serialize(new { elapsed, phases }));
+        }
     }
 
     private static void SeedHistory(L12PlatformStore store)
@@ -1188,6 +1238,13 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
         var before = Written();
         store.ApplyAudioPreferences(user.Id, new(SfxVolume: volume));
         Assert.True(store.LastSavePatchedCore);
+        if (L12ExperienceMetrics.Enabled)
+        {
+            var timing = Assert.IsType<L12SuffixTimings>(store.LastSuffixTimings);
+            Assert.True(timing.HeaderReadMs >= 0 && timing.BodyValidationMs > 0);
+            Assert.True(timing.ChangedRangesMs >= 0 && timing.HeaderUpdateMs >= 0);
+            Assert.False(timing.HistoryJoinMs < 0);
+        }
         var bytes = Written() - before;
         output.WriteLine($"Settings suffix bytes written: {bytes}");
         if (largeMutableReview && volume == 0.345) Assert.True(bytes >= 1024 * 1024);

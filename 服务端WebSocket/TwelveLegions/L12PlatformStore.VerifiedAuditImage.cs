@@ -52,7 +52,7 @@ public sealed partial class L12PlatformStore
         private const int MaxCompressedBytes = 64 * 1024;
         private const int ProcessBudgetBytes = 8 * 1024 * 1024;
 
-        internal static void Remember(SqliteDataReader reader, AdminAuditRow row)
+        internal static void Remember(SqliteDataReader reader, AdminAuditRow row, bool allowCompression)
         {
             var statement = reader.Handle!;
             Span<short> lengths = stackalloc short[Columns];
@@ -64,7 +64,11 @@ public sealed partial class L12PlatformStore
                 if (type != raw.SQLITE_TEXT) return;
                 var length = raw.sqlite3_column_bytes(statement, i);
                 if (length < 0) return;
-                if (length > MaxBytes - size) { RememberCompressed(reader, row); return; }
+                if (length > MaxBytes - size)
+                {
+                    if (allowCompression) RememberCompressed(reader, row);
+                    return;
+                }
                 lengths[i] = (short)length;
                 size += length;
             }

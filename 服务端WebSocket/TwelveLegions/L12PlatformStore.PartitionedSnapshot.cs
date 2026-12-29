@@ -15,6 +15,15 @@ public sealed partial class L12PlatformStore
     // The SQL payload stays a single JSON object. New large UTF-8 saves order
     // its stable fields first and reserve bounded whitespace after the object.
     private const int LargeCoreBytes = 4 * 1024 * 1024;
+
+    // The blob may live well past page 32768. mmap_size caps the file offset,
+    // not the bytes allocated. Leave small saves and pressured hosts unchanged.
+    internal static int SnapshotMappingLimit(int coreBytes, long available, long threshold, long load)
+    {
+        const int mib = 1024 * 1024;
+        return coreBytes >= 128 * mib && available >= 2048L * mib && load > 0
+            && threshold - load >= 512L * mib ? 512 * mib : 128 * mib;
+    }
     // The byte[] is still the generation token used by the committed read indexes.
     // Each token owns its own hot bytes and a strong reference to an immutable
     // history member. There is no chain of previous snapshots or dependency on SQL.
@@ -325,21 +334,26 @@ public sealed partial class L12PlatformStore
                     var concurrent = StartHistoryVerification(anchor.Compressed);
                     bool applied;
                     bool? verified;
+                    double? joinMs = null;
                     string? next;
                     try
                     {
                         applied = TryPatchCoreSuffix(connection, transaction, _data, expected, physicalRevision, anchor,
                             suffix.AsSpan(0, proof.Capacity), out next, out phases.SuffixBytesWritten,
-                            out phases.SuffixOutcome);
+                            out phases.SuffixOutcome, ref phases);
                     }
                     finally
                     {
                         // Never let a worker outlive this attempt, including on SQL failure.
+                        var waitStart = phases.ElapsedMs();
                         verified = concurrent?.GetAwaiter().GetResult();
+                        if (concurrent is not null) joinMs = phases.ElapsedMs() - waitStart;
                     }
                     if (applied)
                     {
                         phases.SqlWrite = phases.ElapsedMs();
+                        if (phases.SuffixTimings is { } timings && joinMs.HasValue)
+                            phases.SuffixTimings = timings with { HistoryJoinMs = joinMs };
                         patched = skipped = true;
                         historyCheck = new HistoryCheck(anchor, verified);
                         capacity = proof.Capacity;
@@ -400,12 +414,14 @@ public sealed partial class L12PlatformStore
     internal bool LastSavePatchedCore { get; private set; }
     internal string? LastSuffixOutcome { get; private set; }
     internal double LastSuffixAttemptMs { get; private set; }
+    internal L12SuffixTimings? LastSuffixTimings { get; private set; }
 
     private static bool TryPatchCoreSuffix(SqliteConnection connection, SqliteTransaction transaction,
         DataFile data, long expected, long physicalRevision, HistoryMember anchor,
         ReadOnlySpan<byte> suffix, out string? checksum,
-        out int written, out string outcome)
+        out int written, out string outcome, ref L12SavePhases phases)
     {
+        var headerStart = phases.ElapsedMs();
         outcome = "header";
         written = 0;
         checksum = null;
@@ -422,6 +438,8 @@ public sealed partial class L12PlatformStore
             if (!reader.Read() || reader.GetInt32(0) != PlatformStorageSchemaVersion
                 || reader.GetInt64(1) != physicalRevision || !FixedEquals(reader.GetString(2), anchor.CoreHash)) return false;
         }
+        var read = phases.ElapsedMs();
+        double write, update;
         using (var body = new SqliteBlob(connection, CoreBodyTable, "snapshot_json", 1))
         {
             if (body.Length != anchor.CoreBytes || body.Length <= suffix.Length)
@@ -478,6 +496,7 @@ public sealed partial class L12PlatformStore
                 }
                 hash.AppendData(suffix);
                 checksum = Convert.ToHexStringLower(hash.GetHashAndReset());
+                write = phases.ElapsedMs();
                 // Write only after verifying the entire old blob, within the same transaction.
                 foreach (var (start, end) in changes.AsSpan(0, count))
                 {
@@ -497,6 +516,7 @@ public sealed partial class L12PlatformStore
                 ArrayPool<(int, int)>.Shared.Return(changes);
             }
         }
+        update = phases.ElapsedMs();
         // Only fold after proving the old body. The blob, overlay and header
         // commit together. The full-write fallback still owns its own fold.
         if (physicalRevision != expected && FoldAudioRows(connection, transaction, expected) != physicalRevision)
@@ -514,6 +534,9 @@ public sealed partial class L12PlatformStore
         header.Parameters.AddWithValue("$prior", anchor.CoreHash);
         if (header.ExecuteNonQuery() != 1)
             throw new L12PlatformStorageConflictException(expected, ReadStorageRevision(connection, transaction));
+        if (L12ExperienceMetrics.Enabled)
+            phases.SuffixTimings = new(phases.MappingLimit, read - headerStart, write - read,
+                update - write, phases.ElapsedMs() - update, null);
         outcome = "patched";
         return true;
     }

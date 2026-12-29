@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-platform-suffix-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "大主体局部保存的读取策略、同笔分段耗时和启动审计验证复用。未改变玩家功能或保留期限。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.VerifiedAuditImage.cs",
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs"
+  ]
+}

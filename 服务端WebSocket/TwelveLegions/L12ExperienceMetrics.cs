@@ -85,6 +85,11 @@ public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long
     public long EqualLengthHistoryBytesWritten { get; init; }
 }
 
+// Non-overlapping portions of SqlWriteMs for a successful suffix patch.
+// HistoryJoinMs measures only waiting after the SQL work, not parallel CPU time.
+public sealed record L12SuffixTimings(long? MappingLimitBytes, double HeaderReadMs,
+    double BodyValidationMs, double ChangedRangesMs, double HeaderUpdateMs, double? HistoryJoinMs);
+
 public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWriteMs,
     double StreamMs, double RollbackImageMs, double IndexAndAnchorMs, double CommitMs,
     long SnapshotBytes, long? WalBeforeBytes, long? WalAfterBytes)
@@ -104,6 +109,7 @@ public sealed record L12SavePeak(double TotalMs, double PrepareMs, double SqlWri
     public double DomainSyncMs { get; init; }
     public double VerifyAndAppendMs { get; init; }
     public int SuffixBytesWritten { get; init; }
+    public L12SuffixTimings? SuffixTimings { get; init; }
     public bool ReusedHistory { get; init; }
 }
 
@@ -116,6 +122,8 @@ internal struct L12SavePhases
     internal bool ConnectionCloseFailed;
     internal double OpenAndSchema, AdmissionAndAudit, DomainSync, VerifyAndAppend;
     internal int SuffixBytesWritten;
+    internal long? MappingLimit;
+    internal L12SuffixTimings? SuffixTimings;
     internal int HistoryBytesCompared, HistoryBytesWritten;
     internal double MergeAudit, SuffixAttempt;
     internal int AuditRows, ReusedAuditRows;
@@ -337,6 +345,7 @@ internal sealed class L12ExperienceMetrics
             MergeAuditMs = phases.MergeAudit, AuditRows = phases.AuditRows, ReusedAuditRows = phases.ReusedAuditRows,
             SuffixOutcome = phases.SuffixOutcome, SuffixAttemptMs = phases.SuffixAttempt,
             SuffixBytesWritten = phases.SuffixBytesWritten, ReusedHistory = phases.ReusedHistory,
+            SuffixTimings = phases.SuffixTimings,
         };
         while (peak is null || peak.TotalMs < candidate.TotalMs)
         {
