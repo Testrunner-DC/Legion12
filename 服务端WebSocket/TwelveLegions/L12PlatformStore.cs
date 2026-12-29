@@ -291,6 +291,8 @@ public sealed partial class L12PlatformStore
 
     private sealed class DeckRow
     {
+        internal DeckRow CopyForDeckExport() => (DeckRow)MemberwiseClone();
+
         public string PayloadHash { get; set; } = string.Empty;
         public List<string>? RepresentativeCardIds { get; set; }
         public string BenchJson { get; set; } = "[]";
@@ -312,6 +314,8 @@ public sealed partial class L12PlatformStore
 
     private sealed class PublishedDeckRow
     {
+        internal PublishedDeckRow CopyForDeckExport() => (PublishedDeckRow)MemberwiseClone();
+
         public string PayloadHash { get; set; } = string.Empty;
         public List<string>? RepresentativeCardIds { get; set; }
         public int Version { get; set; }
@@ -350,6 +354,18 @@ public sealed partial class L12PlatformStore
 
     private sealed class DataFile
     {
+        // Synchronous export only. Replace card lists on the detached rows.
+        // All other fields (including large command history) remain read-only.
+        internal DataFile CopyForDeckExport()
+        {
+            var copy = (DataFile)MemberwiseClone();
+            copy.Decks = Decks.ConvertAll(static row => row.CopyForDeckExport());
+            copy.PublishedDecks = PublishedDecks.ConvertAll(static row => row.CopyForDeckExport());
+            copy.Tournaments = Tournaments.ConvertAll(static row => row.CopyForDeckExport());
+            copy.DeckPayloads = new(StringComparer.Ordinal);
+            return copy;
+        }
+
         // Only the owned revocation queue uses this image. Sessions and audit
         // rows contain scalars/strings. Neither collection may alias staged edits.
         internal DataFile CopyForRevocation()

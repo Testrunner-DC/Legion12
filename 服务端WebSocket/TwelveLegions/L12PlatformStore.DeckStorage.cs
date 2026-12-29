@@ -356,7 +356,7 @@ public sealed partial class L12PlatformStore
         if (data.Decks.Count == 0) return;
         var path = _databasePath + ".pre-deck-identity-v1.full.json.gz";
         _migrationBackupPath ??= path;
-        WriteGzipAtomically(path, SerializeFullDeckDomainBackup(data));
+        WriteFullDeckBackup(path, data, overwrite: true);
     }
 
     private void WriteDeckIdentityMigrationMap(DataFile data)
@@ -385,7 +385,8 @@ public sealed partial class L12PlatformStore
         foreach (var deck in data.Decks)
             mappings[$"{deck.AccountId}\n{DeckNameKey(deck.Name)}"] = new DeckIdentityMigrationMapRow(
                 deck.AccountId, deck.Name, deck.Id, deck.Revision);
-        WriteGzipAtomically(path, JsonSerializer.Serialize(mappings.Values.ToArray(), PlatformMigrationJsonOptions));
+        WriteGzipAtomically(path, gzip => JsonSerializer.Serialize(gzip, mappings.Values.ToArray(),
+            PlatformMigrationJsonOptions), overwrite: true);
     }
 
     private static IReadOnlyList<DeckIdentityMigrationMapRow> ReadDeckIdentityMigrationMap(string path)
@@ -395,16 +396,21 @@ public sealed partial class L12PlatformStore
         return JsonSerializer.Deserialize<List<DeckIdentityMigrationMapRow>>(gzip, PlatformMigrationJsonOptions) ?? [];
     }
 
-    private static void WriteGzipAtomically(string path, string json)
+    private static void WriteFullDeckBackup(string path, DataFile data, bool overwrite)
+    {
+        var export = PrepareFullDeckExport(data);
+        WriteGzipAtomically(path, gzip => JsonSerializer.Serialize(gzip, export, PlatformMigrationJsonOptions), overwrite);
+    }
+
+    private static void WriteGzipAtomically(string path, Action<Stream> write, bool overwrite)
     {
         var temp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var gzip = new GZipStream(file, CompressionLevel.SmallestSize))
-            using (var writer = new StreamWriter(gzip, new UTF8Encoding(false)))
-                writer.Write(json);
-            File.Move(temp, path, true);
+                write(gzip);
+            File.Move(temp, path, overwrite);
         }
         finally
         {
@@ -441,11 +447,7 @@ public sealed partial class L12PlatformStore
         var path = _databasePath + ".pre-deck-domain-v1.json.gz";
         _migrationBackupPath = path;
         if (File.Exists(path)) return;
-        var json = SerializeFullDeckDomainBackup(data);
-        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        using var gzip = new GZipStream(file, CompressionLevel.SmallestSize);
-        using var writer = new StreamWriter(gzip, new UTF8Encoding(false));
-        writer.Write(json);
+        WriteFullDeckBackup(path, data, overwrite: false);
     }
 
     private static void SetStorageMeta(SqliteConnection connection, SqliteTransaction transaction,

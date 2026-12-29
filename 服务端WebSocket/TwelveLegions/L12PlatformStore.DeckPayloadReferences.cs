@@ -252,31 +252,32 @@ public sealed partial class L12PlatformStore
     // Existing migration/rollback tooling receives its complete legacy JSON only
     // at the explicit export boundary. Expanded copies never enter live state.
     private static string SerializeFullDeckDomainBackup(DataFile data)
+        => JsonSerializer.Serialize(PrepareFullDeckExport(data), PlatformMigrationJsonOptions);
+
+    private static DataFile PrepareFullDeckExport(DataFile data)
     {
         PreflightFullDeckDomainExport(data);
         CompactRuntimeDeckDomain(data);
-        var copy = JsonSerializer.Deserialize<DataFile>(JsonSerializer.Serialize(data, PlatformMigrationJsonOptions),
-            PlatformMigrationJsonOptions) ?? throw new InvalidDataException("完整牌库备份复制失败");
+        var copy = data.CopyForDeckExport();
         foreach (var row in copy.Decks)
         {
-            var payload = ReadReferencedDeckPayload(copy, row.PayloadHash);
+            var payload = ReadReferencedDeckPayload(data, row.PayloadHash);
             row.CardIds = ExpandCards(payload.MainJson).ToList(); row.MoraleIds = ExpandCards(payload.MoraleJson).ToList();
             row.SpecialIds = ExpandCards(payload.SpecialJson).ToList(); row.BenchIds = ExpandCards(row.BenchJson).ToList();
         }
         foreach (var row in copy.PublishedDecks)
         {
-            var payload = ReadReferencedDeckPayload(copy, row.PayloadHash);
+            var payload = ReadReferencedDeckPayload(data, row.PayloadHash);
             row.CardIds = ExpandCards(payload.MainJson).ToList(); row.MoraleIds = ExpandCards(payload.MoraleJson).ToList();
             row.SpecialIds = ExpandCards(payload.SpecialJson).ToList();
         }
         foreach (var row in copy.Tournaments.SelectMany(t => t.Participants).Select(p => p.Deck))
         {
             if (string.IsNullOrWhiteSpace(row.PayloadHash)) continue;
-            var payload = ReadReferencedDeckPayload(copy, row.PayloadHash);
+            var payload = ReadReferencedDeckPayload(data, row.PayloadHash);
             row.CardIds = ExpandCards(payload.MainJson).ToList(); row.MoraleIds = ExpandCards(payload.MoraleJson).ToList();
             row.SpecialIds = ExpandCards(payload.SpecialJson).ToList();
         }
-        copy.DeckPayloads.Clear();
-        return JsonSerializer.Serialize(copy, PlatformMigrationJsonOptions);
+        return copy;
     }
 }

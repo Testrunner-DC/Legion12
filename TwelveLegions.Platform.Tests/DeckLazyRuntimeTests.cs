@@ -805,6 +805,71 @@ public sealed class DeckLazyRuntimeTests
         });
     }
 
+    [Fact]
+    public void StreamingMigrationPreservesFullJsonAndLeavesTournamentDecksCompact()
+    {
+        InTournamentStore((store, owner, player, _) =>
+        {
+            LockedTournament(store, owner, player, "streamed export", "after");
+            var data = typeof(L12PlatformStore).GetProperty("_data", PrivateInstance)!.GetValue(store)!;
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var export = typeof(L12PlatformStore).GetMethod("SerializeFullDeckDomainBackup", flags)!;
+            var write = typeof(L12PlatformStore).GetMethod("WriteFullDeckBackup", flags)!;
+            var before = SqlFacts(store.TransactionalStoragePath);
+            var expected = Assert.IsType<string>(export.Invoke(null, [data]));
+            var path = store.TransactionalStoragePath + ".export.gz";
+            write.Invoke(null, [path, data, false]);
+            using (var compressed = File.OpenRead(path))
+            using (var gzip = new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionMode.Decompress))
+            using (var decoded = new MemoryStream())
+            {
+                gzip.CopyTo(decoded);
+                Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), decoded.ToArray());
+            }
+            using var doc = System.Text.Json.JsonDocument.Parse(expected);
+            var participants = Assert.Single(doc.RootElement.GetProperty("Tournaments").EnumerateArray())
+                .GetProperty("Participants").EnumerateArray().ToArray();
+            Assert.Equal(2, participants.Length);
+            Assert.All(participants, p => Assert.NotEmpty(p.GetProperty("Deck").GetProperty("CardIds").EnumerateArray()));
+            foreach (var participant in Rows(Assert.Single(Rows(data, "Tournaments")), "Participants"))
+            {
+                var deck = participant.GetType().GetProperty("Deck")!.GetValue(participant)!;
+                Assert.Empty(Rows(deck, "CardIds"));
+            }
+            Assert.Equal(before, SqlFacts(store.TransactionalStoragePath));
+            var original = File.ReadAllBytes(path);
+            Assert.IsAssignableFrom<IOException>(Assert.Throws<TargetInvocationException>(
+                () => write.Invoke(null, [path, data, false])).InnerException);
+            Assert.Equal(original, File.ReadAllBytes(path));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp"));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedGzipDoesNotPublishPartialOrReplacePriorBackup(bool existing)
+    {
+        InStore((path, store, owner) =>
+        {
+            var target = path + ".export.gz";
+            var original = new byte[] { 1, 2, 3 };
+            if (existing) File.WriteAllBytes(target, original);
+            var write = typeof(L12PlatformStore).GetMethod("WriteGzipAtomically",
+                BindingFlags.Static | BindingFlags.NonPublic)!;
+            Action<Stream> fail = stream =>
+            {
+                stream.Write("partial"u8);
+                throw new IOException("synthetic interrupted export");
+            };
+            var error = Assert.Throws<TargetInvocationException>(() => write.Invoke(null, [target, fail, existing]));
+            Assert.Equal("synthetic interrupted export", Assert.IsType<IOException>(error.InnerException).Message);
+            if (existing) Assert.Equal(original, File.ReadAllBytes(target));
+            else Assert.False(File.Exists(target));
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(target) + ".*.tmp"));
+        });
+    }
+
     private static void AssertExportBudgetFails(L12PlatformStore store)
     {
         var data = typeof(L12PlatformStore).GetProperty("_data", PrivateInstance)!.GetValue(store)!;

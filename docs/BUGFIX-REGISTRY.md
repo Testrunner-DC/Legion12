@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-DECK-EXPORT｜大库重开时牌库迁移备份耗尽内存
+
+- 状态：local_verified_not_deployed
+- 现象：受限堆下八次合成排位结算完成，重开生成完整牌库身份备份时抛出 OutOfMemoryException。旧映射上限及自适应版本均可复现。
+- 根因：为展开少数牌库字段，将整体平台状态序列化为大字符串后反序列化，再构造完整输出字符串，叠加在重开负载上。
+- 同型扫描：核对身份完整备份、迁移表、牌库域首次备份、赛事牌组和广播反向迁移。字符串导出接口保留，压缩文件使用同步流。展开前预算检查与引用解析不变。
+- 改动：L12PlatformStore.cs、L12PlatformStore.Tournaments.cs 分离要替换列表的行。L12PlatformStore.DeckPayloadReferences.cs 只在独立副本中展开。L12PlatformStore.DeckStorage.cs 写同目录临时压缩文件，成功关闭后按目标规则发布。
+- 回归：StreamingMigrationPreservesFullJsonAndLeavesTournamentDecksCompact、FailedGzipDoesNotPublishPartialOrReplacePriorBackup、SuccessfulFullBackupExpandsOnlyTheExportAndLeavesCommittedRuntimeCompact。
+- 验证：143 项专项通过。限制进程堆后重开回读成功，压缩中断不破坏旧件，首次备份遇同名文件拒绝覆盖，导出后运行态保留紧凑引用。
+- 回滚：回退本批源码，不回写既有库或删除恢复点。
+
 ## PLATFORM-20261229-STARTUP-AUDIT｜重启后首写重复解析已验证的热审计行
 
 - 状态：local_verified_not_deployed

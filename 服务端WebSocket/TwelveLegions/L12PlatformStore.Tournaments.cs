@@ -413,6 +413,8 @@ public sealed partial class L12PlatformStore
 
     private sealed class TournamentDeckSnapshotRow
     {
+        internal TournamentDeckSnapshotRow CopyForDeckExport() => (TournamentDeckSnapshotRow)MemberwiseClone();
+
         public string? SourceDeckId { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Code { get; set; } = string.Empty;
@@ -431,6 +433,13 @@ public sealed partial class L12PlatformStore
 
     private sealed class TournamentParticipantRow
     {
+        internal TournamentParticipantRow CopyForDeckExport()
+        {
+            var copy = (TournamentParticipantRow)MemberwiseClone();
+            copy.Deck = Deck.CopyForDeckExport();
+            return copy;
+        }
+
         public string AccountId { get; set; } = string.Empty;
         public bool CheckedIn { get; set; }
         public bool Dropped { get; set; }
@@ -610,6 +619,13 @@ public sealed partial class L12PlatformStore
 
     private sealed class TournamentRow
     {
+        internal TournamentRow CopyForDeckExport()
+        {
+            var copy = (TournamentRow)MemberwiseClone();
+            copy.Participants = Participants.ConvertAll(static row => row.CopyForDeckExport());
+            return copy;
+        }
+
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string Code { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
