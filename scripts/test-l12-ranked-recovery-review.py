@@ -100,6 +100,8 @@ class OfflinePairs(unittest.TestCase):
             receipt = ev/"receipt.json"
             with closing(sqlite3.connect(root/"platform.db")) as p:
                 body = json.dumps(self.state).encode()
+                p.execute("create table storage_meta(key text primary key,value text)")
+                p.execute("insert into storage_meta values('schema_version','15')")
                 p.execute("create table platform_state(singleton_id integer primary key, schema_version, "
                           "storage_revision, business_version, snapshot_sha256, snapshot_json)")
                 p.execute("insert into platform_state values(1,15,12,8,?,?)", (sha(body), body))
@@ -121,7 +123,23 @@ class OfflinePairs(unittest.TestCase):
                 broken.write_text(json.dumps(dict(source="f"*64, databases=dbs)), encoding="utf8")
                 with self.assertRaises(tool.CheckFailed):
                     tool.review(root, broken)
+                with self.assertRaises(tool.CheckFailed):
+                    tool.review(root, receipt, platform_schema=16)
+                with closing(sqlite3.connect(root/"platform.db")) as p:
+                    p.execute("create table platform_body(singleton_id integer primary key,snapshot_json text)")
+                    p.execute("insert into platform_body values(1,?)", (body.decode(),))
+                    p.execute("alter table platform_state drop column snapshot_json")
+                    p.execute("update platform_state set schema_version=16")
+                    p.execute("update storage_meta set value='16'")
+                    p.commit()
+                dbs = {p.name: [p.stat().st_size, sha(p.read_bytes())] for p in root.iterdir()}
+                receipt.write_text(json.dumps(dict(source="f"*64, databases=dbs)), encoding="utf8")
+                with self.assertRaises(tool.CheckFailed):
+                    tool.review(root, receipt)
+                self.assertEqual(tool.review(root, receipt, platform_schema=16)["status"], "compared")
                 (root/"platform.db-wal").touch()
+                with self.assertRaises(tool.CheckFailed):
+                    tool.review(root, receipt, platform_schema=16)
                 with self.assertRaises(tool.CheckFailed):
                     tool.review(root, receipt)
 

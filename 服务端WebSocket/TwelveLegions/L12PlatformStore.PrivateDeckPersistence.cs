@@ -353,13 +353,13 @@ public sealed partial class L12PlatformStore
         // Keep the existing TEXT allocation only when every byte can be checked
         // in this transaction against the new stream of the same length.
         var compareExisting = false;
-        if (phases.SuffixOutcome == "history-changed" && !SeparateSnapshotBody
+        if (phases.SuffixOutcome == "history-changed"
             && snapshot.JsonValue is StreamedCoreSnapshot { ReservedSuffix: true } next)
         {
             using var prior = connection.CreateCommand();
             prior.Transaction = transaction;
-            prior.CommandText = """
-                SELECT 1 FROM platform_state WHERE singleton_id=1 AND storage_revision=$expected
+            prior.CommandText = $"""
+                SELECT 1 FROM {SnapshotSource} WHERE singleton_id=1 AND storage_revision=$expected
                     AND typeof(snapshot_json)='text' AND octet_length(snapshot_json)=$size;
                 """;
             prior.Parameters.AddWithValue("$expected", baseRevision);

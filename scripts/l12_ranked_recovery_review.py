@@ -148,7 +148,8 @@ def inside(path, parent):
         plain(part, True)
 
 
-def review(root, receipt):
+def review(root, receipt, *, platform_schema=15):
+    require(type(platform_schema) is int and platform_schema in (15, 16), "unsupported schema")
     inside(root, CACHE)
     inside(receipt, EVIDENCE)
     plain(root, True)
@@ -179,8 +180,19 @@ def review(root, receipt):
         schema, rev, business, digest = p.execute("""
             select schema_version,storage_revision,business_version,snapshot_sha256
             from platform_state where singleton_id=1""").fetchone()
-        require(schema == 15, "unsupported schema")
-        with p.blobopen("platform_state", "snapshot_json", 1, readonly=True) as blob:
+        require(type(schema) is int and schema == platform_schema, "unsupported schema")
+        require(p.execute("SELECT value FROM storage_meta WHERE key='schema_version' LIMIT 2").fetchall()
+                == [(str(schema),)], "schema marker")
+        split = schema == 16
+        tables = p.execute("SELECT type FROM sqlite_schema WHERE lower(name)='platform_body'").fetchall()
+        require(tables == ([("table",)] if split else []), "body layout")
+        header = {column[1].lower() for column in p.execute("PRAGMA table_xinfo(platform_state)")}
+        require(("snapshot_json" in header) != split, "header layout")
+        if split:
+            require(p.execute("SELECT rowid,singleton_id,typeof(snapshot_json) FROM platform_body LIMIT 2")
+                    .fetchall() == [(1, 1, "text")], "body row")
+        table = "platform_body" if split else "platform_state"
+        with p.blobopen(table, "snapshot_json", 1, readonly=True) as blob:
             require(0 < len(blob) <= 512*2**20, "body limit")
             body = blob.read()
         require(hashlib.sha256(body).hexdigest() == digest, "body digest")
@@ -205,9 +217,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("restore", type=Path)
     parser.add_argument("receipt", type=Path)
+    parser.add_argument("--platform-schema", type=int, choices=(15, 16), default=15)
     args = parser.parse_args()
     try:
-        report = review(args.restore, args.receipt)
+        report = review(args.restore, args.receipt, platform_schema=args.platform_schema)
     except CheckFailed as err:
         raise SystemExit(f"Offline reconciliation incomplete ({err})") from None
     except Exception as err:

@@ -45,6 +45,24 @@ EXPECTED_REASON_CODES = {
 }
 
 
+def create_synthetic_table(connection, name, table):
+    if name == "platform.db":
+        connection.executescript("""
+            CREATE TABLE platform_state(singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
+                schema_version INTEGER NOT NULL,storage_revision INTEGER NOT NULL,business_version INTEGER NOT NULL,
+                snapshot_json TEXT NOT NULL,snapshot_sha256 TEXT NOT NULL,updated_utc TEXT NOT NULL);
+            CREATE TABLE storage_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            INSERT INTO storage_meta VALUES('schema_version','15');
+        """)
+        connection.execute("INSERT INTO platform_state VALUES(1,15,1,1,'{}',?,'updated')",
+                           (hashlib.sha256(b"{}").hexdigest(),))
+    else:
+        columns = ','.join(column + ' TEXT' for column in sorted(proof.SCHEMA_ANCHORS[name]))
+        connection.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY, value TEXT,{columns})")
+        connection.execute(f"INSERT INTO {table}(value) VALUES('synthetic-only')")
+    connection.commit()
+
+
 class RuntimeProofTests(unittest.TestCase):
     def setUp(self):
         base = Path(os.environ.get("L12_RUNTIME_PROOF_TEST_ROOT", "D:/GPT/Legion12/artifacts/runtime-backup-verifier-tests"))
@@ -55,10 +73,7 @@ class RuntimeProofTests(unittest.TestCase):
         self.backup = Path(self.directory.name) / "snapshot.tar.gz"
         for name, table in proof.DATABASES.items():
             with closing(sqlite3.connect(self.runtime / name)) as connection:
-                columns = ','.join(column + ' TEXT' for column in sorted(proof.SCHEMA_ANCHORS[name]))
-                connection.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY, value TEXT,{columns})")
-                connection.execute(f"INSERT INTO {table}(value) VALUES('synthetic-only')")
-                connection.commit()
+                create_synthetic_table(connection, name, table)
         self.snapshot()
 
     def tearDown(self):
@@ -102,10 +117,7 @@ class RuntimeProofTests(unittest.TestCase):
             with closing(sqlite3.connect(self.runtime / name)) as connection:
                 self.assertEqual("wal", connection.execute("PRAGMA journal_mode=WAL").fetchone()[0])
                 connection.execute("PRAGMA wal_autocheckpoint=0")
-                columns = ','.join(column + ' TEXT' for column in sorted(proof.SCHEMA_ANCHORS[name]))
-                connection.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY, value TEXT,{columns})")
-                connection.execute(f"INSERT INTO {table}(value) VALUES('synthetic-clean-close')")
-                connection.commit()
+                create_synthetic_table(connection, name, table)
         for name in proof.DATABASES:
             self.assertFalse((self.runtime / (name + "-wal")).exists())
         self.snapshot()
@@ -376,6 +388,51 @@ class RuntimeProofTests(unittest.TestCase):
         self.snapshot()
         self.assert_rejected("UNSAFE_PATH_OR_FILE_SET", "database_hash_before")
 
+    def test_legacy_empty_unknown_or_mixed_versions_rejected(self):
+        platform = self.runtime / "platform.db"
+        original = platform.read_bytes()
+        for sql in (
+            "DELETE FROM storage_meta",
+            "UPDATE storage_meta SET value=''",
+            "UPDATE storage_meta SET value='16'",
+            "UPDATE platform_state SET schema_version=16",
+            "UPDATE platform_state SET schema_version=14",
+            "CREATE TABLE PLATFORM_BODY(singleton_id INTEGER PRIMARY KEY,snapshot_json TEXT)",
+            "DELETE FROM platform_state",
+            "DROP TABLE storage_meta",
+        ):
+            with self.subTest(sql=sql):
+                platform.write_bytes(original)
+                with closing(sqlite3.connect(platform)) as db:
+                    db.execute(sql)
+                    db.commit()
+                self.snapshot()
+                self.assert_rejected("SCHEMA_CONTRACT_REJECTED", "sqlite_platform")
+
+    def test_schema_is_explicit_and_does_not_relax_path_guard(self):
+        with patch.dict(os.environ, {"L12_PLATFORM_STORAGE_SCHEMA": "16"}):
+            self.assertTrue(self.verify()["verified"])
+        for schema in (None, "16", 16.0, 17, True):
+            with self.subTest(schema=schema), self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED"):
+                proof.verify(self.runtime, self.backup, self.sha, test_only=True, platform_schema=schema)
+        with self.assertRaisesRegex(proof.ProofError, "UNSAFE_PATH_OR_FILE_SET"):
+            proof.verify(self.runtime, self.backup, self.sha, platform_schema=16)
+
+    def test_cli_schema_is_optional_and_exact(self):
+        args = ["runtime", "backup", "checksum"]
+        with patch.object(proof, "verify") as verify:
+            proof.cli_verify(args)
+            verify.assert_called_once_with(*args)
+            for schema in (15, 16):
+                proof.cli_verify(args + [f"--platform-schema={schema}"])
+                verify.assert_called_with(*args, platform_schema=schema)
+            verify.reset_mock()
+            for flags in (["--platform-schema=016"], ["--platform-schema=17"], ["16"], ["--test-only"],
+                          ["--platform-schema=15", "--platform-schema=16"]):
+                with self.subTest(flags=flags), self.assertRaisesRegex(proof.ProofError, "UNSAFE_PATH_OR_FILE_SET"):
+                    proof.cli_verify(args + flags)
+            verify.assert_not_called()
+
     def test_required_schema_rejected(self):
         with closing(sqlite3.connect(self.runtime / "matches.db")) as connection:
             connection.execute("DROP TABLE matches")
@@ -477,7 +534,7 @@ class RuntimeProofTests(unittest.TestCase):
     def test_cli_unexpected_failure_keeps_the_full_private_free_schema(self):
         source_path = root / "ops/server/verify-l12-runtime-backup.py"
         source = source_path.read_text(encoding="utf-8")
-        normal_print = '        print(json.dumps(verify(*sys.argv[1:]), separators=(",", ":")))'
+        normal_print = '        print(json.dumps(cli_verify(sys.argv[1:]), separators=(",", ":")))'
         self.assertEqual(1, source.count(normal_print))
         injected = source.replace(normal_print, '        raise RuntimeError("PRIVATE_SENTINEL")', 1)
         injected_path = Path(self.directory.name) / "unexpected-cli-fixture.py"

@@ -32,7 +32,7 @@ public sealed partial class L12PlatformStore
     {
         // Full replacement follows the header CAS in the same transaction. For
         // the standard layout the header already contains the value/reservation.
-        if (SeparateSnapshotBody)
+        if (SeparateSnapshotBody && !compareExisting)
         {
             using var body = connection.CreateCommand();
             body.Transaction = transaction;

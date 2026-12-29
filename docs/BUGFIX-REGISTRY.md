@@ -1,5 +1,16 @@
 # Legion12 Bug 修复记录
 
+## PLATFORM-20261229-SPLIT｜离线分表排位写入退化
+
+- 状态：local_verified_not_deployed
+- 现象：早期版本 16 演练在合成大库上的排位保存中位约 3.20 秒。
+- 根因：分表分支在排位历史变化时跳过前缀复用和等长比较，进入整段正文重写。
+- 同型扫描：核对平台所有 snapshot_json 和 SeparateSnapshotBody 读写点，覆盖普通保存、偏好、牌库、排位、启动、备份与逆向恢复。旧版 15 默认路径未出现这项跳过。
+- 改动：在同一事务内核对表头版本、正文长度与类型，允许分表复用已验证历史和等长流式比较。完整摘要仍重新计算。拒绝写前状态不符、正文缺失、旧 JSON 覆盖和混合布局。
+- 回归：SnapshotRehearsal.ExerciseLayout、PlatformLayoutSelectionTests 和离线备份测试。
+- 验证：同包 9 阶段通过。两种提交故障均验证原版本及摘要未动、同键重试成功、最新副本可逆转。性能口径见 PERF-X159～160。
+- 回滚：仅撤销候选代码，保留默认 15。使用过 16 的副本须走最新完整副本逆转流程。
+
 ## PLATFORM-20261229-DECK-EXPORT｜大库重开时牌库迁移备份耗尽内存
 
 - 状态：local_verified_not_deployed

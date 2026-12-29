@@ -97,7 +97,60 @@ def snapshot_facts(backup, start):
     return archived
 
 
-def sqlite_contract(runtime, name, required_table, start):
+def require_schema(valid):
+    if not valid:
+        raise ProofError("SCHEMA_CONTRACT_REJECTED")
+
+
+def platform_contract(db, schema, start):
+    # Both the declared version and the physical layout must match the caller.
+    # Do not infer a deployment mode from the database or the app environment.
+    tables = db.execute("SELECT name,type FROM sqlite_schema WHERE lower(name) IN "
+                        "('platform_state','platform_body','storage_meta')").fetchall()
+    expected = {("platform_state", "table"), ("storage_meta", "table")}
+    if schema == 16:
+        expected.add(("platform_body", "table"))
+    require_schema(set(tables) == expected)
+    meta = db.execute("PRAGMA table_xinfo(storage_meta)").fetchall()
+    require_schema(tuple((row[1], row[6]) for row in meta) == (("key", 0), ("value", 0)))
+    require_schema(db.execute("SELECT value FROM storage_meta WHERE key='schema_version' LIMIT 2").fetchall()
+                   == [(str(schema),)])
+    if schema == 15:
+        anchors = {row[1] for row in db.execute("PRAGMA table_info(platform_state)")}
+        require_schema(SCHEMA_ANCHORS["platform.db"].issubset(anchors))
+        require_schema(db.execute("SELECT singleton_id,schema_version,typeof(schema_version) "
+                                  "FROM platform_state LIMIT 2").fetchall() == [(1, 15, "integer")])
+        return
+
+    # The split header and body share one INTEGER PRIMARY KEY. Include hidden
+    # columns so a mixed layout cannot disguise a second snapshot_json.
+    def columns(table):
+        rows = db.execute(f"PRAGMA table_xinfo({table})").fetchall()
+        require_schema(all(row[6] == 0 for row in rows))
+        return tuple((row[1], row[2].upper(), row[5]) for row in rows)
+
+    require_schema(columns("platform_state") == (
+        ("singleton_id", "INTEGER", 1), ("schema_version", "INTEGER", 0),
+        ("storage_revision", "INTEGER", 0), ("business_version", "INTEGER", 0),
+        ("snapshot_sha256", "TEXT", 0), ("updated_utc", "TEXT", 0)))
+    require_schema(columns("platform_body") == (("singleton_id", "INTEGER", 1), ("snapshot_json", "TEXT", 0)))
+    require_schema(db.execute("PRAGMA encoding").fetchone() == ("UTF-8",))
+    rows = db.execute("SELECT rowid,singleton_id,schema_version,storage_revision,business_version,"
+                      "snapshot_sha256,updated_utc FROM platform_state LIMIT 2").fetchall()
+    require_schema(len(rows) == 1 and rows[0][:3] == (1, 1, 16))
+    revision, business, checksum, updated = rows[0][3:]
+    require_schema(type(revision) is int and type(business) is int and isinstance(updated, str) and updated)
+    require_schema(db.execute("SELECT rowid,singleton_id,typeof(snapshot_json) FROM platform_body LIMIT 2").fetchall()
+                   == [(1, 1, "text")])
+    # Hash the exact UTF-8 bytes in the same WAL read transaction. Never load
+    # the whole snapshot into Python or fall back to a weaker check.
+    require_schema(hasattr(db, "blobopen"))
+    with db.blobopen("platform_body", "snapshot_json", 1, readonly=True) as body:
+        size, actual = digest(body, start)
+        require_schema(size == len(body) and size > 0 and actual == checksum)
+
+
+def sqlite_contract(runtime, name, required_table, start, *, platform_schema=15):
     # Read the real WAL view. Never use immutable, perform checkpoints,
     # delete bookkeeping files or repair a damaged database.
     uri = (runtime / name).resolve().as_uri() + "?mode=ro"
@@ -110,9 +163,12 @@ def sqlite_contract(runtime, name, required_table, start):
             raise ProofError("SQLITE_INTEGRITY_REJECTED")
         if connection.execute("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name=?", (required_table,)).fetchone() != (1,):
             raise ProofError("SCHEMA_CONTRACT_REJECTED")
-        columns = {row[1] for row in connection.execute("PRAGMA table_info('" + required_table + "')")}
-        if not SCHEMA_ANCHORS[name].issubset(columns):
-            raise ProofError("SCHEMA_CONTRACT_REJECTED")
+        if name == "platform.db":
+            require_schema(type(platform_schema) is int and platform_schema in (15, 16))
+            platform_contract(connection, platform_schema, start)
+        else:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info('" + required_table + "')")}
+            require_schema(SCHEMA_ANCHORS[name].issubset(columns))
     finally:
         connection.close()
 
@@ -169,7 +225,7 @@ def persistent_stamps(runtime):
     return tuple(file_stamp(runtime / name, optional=name.endswith("-wal")) for name in PERSISTENT_NAMES)
 
 
-def verify(runtime, backup, expected_sha, *, test_only=False):
+def verify(runtime, backup, expected_sha, *, test_only=False, platform_schema=15):
     if LIMIT_SECONDS is None:
         raise ProofError("PROOF_REJECTED")
     start = time.monotonic()
@@ -190,6 +246,7 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
 
     try:
         with phase("path_guard"):
+            require_schema(type(platform_schema) is int and platform_schema in (15, 16))
             runtime, backup = Path(runtime), Path(backup)
             if not test_only:
                 if runtime != Path("/opt/legion12-runtime") or backup.parent not in (
@@ -229,7 +286,8 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
             raise ProofError("BACKUP_CHECKSUM_CHANGED")
         with ThreadPoolExecutor(max_workers=3) as pool:
             snapshot_future = pool.submit(timed_call, "snapshot_stream", lambda: snapshot_facts(backup, start))
-            platform_future = pool.submit(timed_call, "sqlite_platform", lambda: sqlite_contract(runtime, "platform.db", "platform_state", start))
+            platform_future = pool.submit(timed_call, "sqlite_platform", lambda: sqlite_contract(
+                runtime, "platform.db", "platform_state", start, platform_schema=platform_schema))
             matches_future = pool.submit(timed_call, "sqlite_matches", lambda: sqlite_contract(runtime, "matches.db", "matches", start))
             archived, snapshot_error, snapshot_timing = snapshot_future.result()
             _, platform_error, platform_timing = platform_future.result()
@@ -272,7 +330,7 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
         if time.monotonic() - start > LIMIT_SECONDS:
             raise ProofError("TIME_BUDGET_EXCEEDED")
         canonical = canonical_facts(before)
-        return {
+        receipt = {
             "schema": 1, "verified": True, "databases": len(DATABASES),
             "persistentFiles": len(before), "persistentBytes": sum(value[0] for value in before.values()),
             "backupSha256": expected_sha, "databaseWalFingerprintSha256": hashlib.sha256(
@@ -284,6 +342,9 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
             "stageTimings": timings,
             "elapsedMilliseconds": round((time.monotonic() - start) * 1000, 3),
         }
+        if platform_schema == 16:
+            receipt.update(platformSchemaVersion=16, platformBodyDigestVerified=True)
+        return receipt
     except Exception as error:
         if isinstance(error, ProofError):
             failure = error
@@ -302,11 +363,18 @@ def verify(runtime, backup, expected_sha, *, test_only=False):
         raise failure from None
 
 
+def cli_verify(args):
+    if len(args) == 3:
+        return verify(*args)
+    modes = {"--platform-schema=15": 15, "--platform-schema=16": 16}
+    if len(args) == 4 and args[3] in modes:
+        return verify(*args[:3], platform_schema=modes[args[3]])
+    raise ProofError("UNSAFE_PATH_OR_FILE_SET")
+
+
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 4:
-            raise ProofError("UNSAFE_PATH_OR_FILE_SET")
-        print(json.dumps(verify(*sys.argv[1:]), separators=(",", ":")))
+        print(json.dumps(cli_verify(sys.argv[1:]), separators=(",", ":")))
     except ProofError as error:
         # Only bounded, fixed identifiers and durations; never raw errors/paths/data.
         print(json.dumps({"schema": 1, "verified": False, "reasonCode": error.code,

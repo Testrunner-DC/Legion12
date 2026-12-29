@@ -166,6 +166,13 @@ class CopyTest(unittest.TestCase):
             self.assertIn("platform.db-wal", expected)
             latest = pack(source, "latest")
             missing = pack(source, "missing", omit_wal=True)
+            # Even a byte-identical archive is unsafe when the WAL committed
+            # a new body without the matching checksum in the header.
+            writer.execute("UPDATE platform_body SET snapshot_json=snapshot_json || ' '")
+            damaged = pack(source, "damaged")
+            with self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED") as rejected:
+                proof.verify(source, *damaged, test_only=True, platform_schema=16)
+            self.assertEqual(rejected.exception.stage, "sqlite_platform")
 
         for label, pair, error in [("old", stale, "INCOMPLETE"), ("partial", missing, "INCOMPLETE"),
                                    ("tampered", (latest[0], stale[1]), "CHANGED")]:
@@ -176,6 +183,14 @@ class CopyTest(unittest.TestCase):
         # The legacy verifier must still reject a split deployment.
         with self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED"):
             proof.verify(staged, *latest, test_only=True)
+        receipt = proof.verify(staged, *latest, test_only=True, platform_schema=16)
+        self.assertEqual(receipt["platformSchemaVersion"], 16)
+        self.assertTrue(receipt["verified"] and receipt["platformBodyDigestVerified"])
+        self.assertTrue(receipt["latestDatabaseAndWalEqualBackup"])
+        for pair in (stale, missing):
+            with self.assertRaisesRegex(proof.ProofError, "SNAPSHOT_NOT_LATEST"):
+                proof.verify(staged, *pair, test_only=True, platform_schema=16)
+        self.assertEqual(proof.canonical_facts(proof.persistent_facts(staged, time.monotonic())), expected)
         self.assertEqual(self.copy("rollback", 15, staged / "platform.db")["from"], 16)
         back = self.root / "rollback"
         (back / "matches.db").write_bytes((staged / "matches.db").read_bytes())
@@ -183,9 +198,54 @@ class CopyTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT storage_revision,snapshot_json FROM platform_state").fetchall(),
                              [(43, body)])
             self.assertEqual(db.execute("SELECT seq FROM audit_entries ORDER BY id").fetchall(), [(17,), (18,)])
-        receipt = proof.verify(back, *pack(back, "rollback-proof"), test_only=True)
+        rollback = pack(back, "rollback-proof")
+        receipt = proof.verify(back, *rollback, test_only=True)
         self.assertTrue(receipt["verified"] and receipt["latestDatabaseAndWalEqualBackup"])
         self.assertEqual(receipt["persistentFactMutations"], 0)
+
+        with self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED"):
+            proof.verify(back, *rollback, test_only=True, platform_schema=16)
+
+    def test_split_proof_checks_full_text_digest_and_layout_including_wal(self):
+        self.copy("split", 16)
+        directory = self.root / "split"
+
+        with closing(sqlite3.connect(directory / "platform.db", isolation_level=None)) as db:
+            db.executescript("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            data = '{"demo":"测试"}' + ' ' * (1024 * 1024 + 1)
+            db.execute("UPDATE platform_body SET snapshot_json=?", (data,))
+            db.execute("UPDATE platform_state SET snapshot_sha256=?", (hashlib.sha256(data.encode()).hexdigest(),))
+            proof.sqlite_contract(directory, "platform.db", "platform_state", time.monotonic(), platform_schema=16)
+            self.assertGreater(Path(str(directory / "platform.db") + "-wal").stat().st_size, 0)
+
+        rebuild_body = ("ALTER TABLE platform_body RENAME TO original; "
+                        "CREATE TABLE platform_body(singleton_id INTEGER PRIMARY KEY,snapshot_json TEXT NOT NULL); "
+                        "INSERT INTO platform_body SELECT * FROM original; ")
+        for statement in (
+            rebuild_body + "UPDATE platform_body SET singleton_id=2",
+            rebuild_body + "INSERT INTO platform_body VALUES(2,'{}')",
+            "UPDATE platform_body SET snapshot_json=snapshot_json || ' '",
+            "UPDATE platform_body SET snapshot_json=CAST(snapshot_json AS BLOB)",
+            "UPDATE platform_state SET snapshot_sha256='invalid'",
+            "UPDATE platform_state SET storage_revision='unknown'",
+            "DELETE FROM platform_state",
+            "DELETE FROM platform_body",
+            "DROP TABLE platform_body",
+            "UPDATE storage_meta SET value='15'",
+            "DELETE FROM storage_meta",
+            "UPDATE platform_state SET schema_version=15",
+            "ALTER TABLE platform_state ADD COLUMN snapshot_json TEXT",
+            "ALTER TABLE platform_body ADD COLUMN extension TEXT",
+            "ALTER TABLE platform_body ADD COLUMN hidden TEXT AS (1) VIRTUAL",
+        ):
+            with self.subTest(statement=statement), tempfile.TemporaryDirectory(dir=self.root) as case:
+                target = Path(case) / "platform.db"
+                target.write_bytes((directory / "platform.db").read_bytes())
+                with closing(sqlite3.connect(target)) as db:
+                    db.executescript(statement)
+                    with self.assertRaisesRegex(proof.ProofError, "SCHEMA_CONTRACT_REJECTED"):
+                        proof.sqlite_contract(target.parent, "platform.db", "platform_state",
+                                              time.monotonic(), platform_schema=16)
 
     def test_process_exit_preserves_source_and_only_publishes_complete_copies(self):
         # Keep an uncheckpointed source in both directions. The v16 source

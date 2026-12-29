@@ -315,7 +315,7 @@ public sealed partial class L12PlatformStore
         else if (!MatchesCoreProof(_data, proof))
         {
             phases.SuffixOutcome = "history-changed";
-            if (entry == SaveEntry.Ranked && !SeparateSnapshotBody)
+            if (entry == SaveEntry.Ranked)
             {
                 rankedExtent = anchor.CoreBytes;
                 commands = CommandMember.Find(anchor.Compressed, _data.AdminCommands);

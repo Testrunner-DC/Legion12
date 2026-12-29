@@ -96,11 +96,46 @@ public sealed class SnapshotRehearsal
         return hash.GetHashAndReset();
     }
 
+    private static void ExerciseRankedRollback(string path, string db, string first)
+    {
+        var catalog = L12Catalog.Load(Path.Combine(AppContext.BaseDirectory, "TwelveLegions", "Data"));
+        var store = new L12PlatformStore(path, catalog.PresetDecks, officialCards: catalog.Cards);
+        var second = store.Login("layoutnew", Password).Account!.Id;
+        store.SelectRankedFaction(first, "order");
+        store.SelectRankedFaction(second, "chaos");
+        foreach (var tag in new[] { "before-commit", "after-rollback-serialize" })
+        {
+            var before = Check(db);
+            var injected = false;
+            store.StorageFailureInjector = stage =>
+            {
+                if (stage != tag) return;
+                injected = true;
+                throw new IOException("ranked rehearsal");
+            };
+            try
+            {
+                Assert.Throws<L12PlatformStorageUnavailableException>(() => store.SettleRankedMatch(tag, first, second, 0));
+            }
+            finally { store.StorageFailureInjector = null; }
+            Assert.True(injected);
+            Assert.Equal(before, Check(db));
+            Assert.Equal(before.Revision, store.Version);
+            store.SettleRankedMatch(tag, first, second, 0);
+            Assert.True(Check(db).Revision > before.Revision);
+        }
+        Assert.True(L12ExperienceMetrics.Current.Snapshot().Saves["Ranked"].EqualLengthHistoryCommits >= 2);
+    }
+
     private static void RejectDamagedCopies(string input, string folder)
     {
         foreach (var statement in new[] { "DELETE FROM platform_body", "DROP TABLE platform_body",
             "UPDATE platform_body SET snapshot_json=snapshot_json||' '",
             "UPDATE platform_state SET business_version=business_version+1",
+            "ALTER TABLE platform_body ADD COLUMN extra TEXT",
+            "DROP TABLE account_sessions", "DROP TABLE account_blocks", "DROP TABLE chat_messages",
+            "DELETE FROM storage_meta WHERE key='deck_identity_state'",
+            "UPDATE storage_meta SET value='pending' WHERE key='deck_domain_state'",
             "UPDATE storage_meta SET value='15' WHERE key='schema_version'" })
         {
             var file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".db");
@@ -304,6 +339,8 @@ public sealed class SnapshotRehearsal
             // Check before legacy startup or a new login can alter either domain.
             var reference = Path.Combine(temp, "reference.db");
             File.Copy(Path.Combine(root, "after.db"), reference);
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                new L12PlatformStore(Path.ChangeExtension(reference, ".json")));
             Assert.Equal(Check(reference), Check(db, split: false));
             Assert.Equal(SessionDigest(reference), SessionDigest(db));
         }
@@ -313,6 +350,19 @@ public sealed class SnapshotRehearsal
             Assert.Equal(baseline.CoreHashes, actual.CoreHashes);
             Assert.Equal(baseline.Sessions, actual.Sessions);
             Assert.Equal((baseline.DeckId, baseline.DeckRevision), (actual.DeckId, actual.DeckRevision));
+        }
+        if (phase == "split" && baseline is null)
+        {
+            var missing = Path.Combine(temp, "missing.json");
+            Assert.Throws<L12PlatformStorageUnavailableException>(() => new L12PlatformStore(missing));
+            Assert.False(File.Exists(Path.ChangeExtension(missing, ".db")));
+            var wrong = Path.Combine(temp, "wrong.db");
+            File.Copy(Path.Combine(root, "seed.db"), wrong);
+            var original = Check(wrong, split: false);
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                new L12PlatformStore(Path.ChangeExtension(wrong, ".json")));
+            Assert.Equal(original, Check(wrong, split: false));
+            File.WriteAllText(path, """{"Version":99999,"Accounts":[],"Decks":[],"PublishedDecks":[],"Tournaments":[]}""");
         }
         var store = new L12PlatformStore(path);
         if (baseline is not null)
@@ -414,6 +464,7 @@ public sealed class SnapshotRehearsal
         Assert.False(retry.LastSavePatchedCore);
         Assert.False(retry.LastSaveReusedHistory);
         Assert.True(Check(db).Revision > patched.Revision);
+        ExerciseRankedRollback(path, db, owner);
         Assert.True(new L12PlatformStore(path).RehearseStorageRecovery().Success);
         Export(db, Path.Combine(root, "after.db"));
         RejectDamagedCopies(input, temp);

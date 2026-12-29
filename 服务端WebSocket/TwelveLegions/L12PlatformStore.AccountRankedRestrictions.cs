@@ -32,7 +32,7 @@ public sealed partial class L12PlatformStore
     private static void InitializeAccountRankedRestrictionSchema(SqliteConnection connection)
     {
         var version = ReadExistingStorageSchemaVersion(connection);
-        if (version is >= AccountRankedRestrictionSchemaVersion and <= PlatformStorageSchemaVersion) return;
+        if (version is >= AccountRankedRestrictionSchemaVersion && version <= PlatformStorageSchemaVersion) return;
         if (version != RankedBroadcastObjectSchemaVersion)
             throw new L12PlatformStorageIncompatibleException("账号排位限制迁移需要完整 schema 9 数据库");
         using var transaction = connection.BeginTransaction(deferred: false);

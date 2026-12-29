@@ -26,7 +26,7 @@ public sealed partial class L12PlatformStore
     private static void InitializeRankedBroadcastObjectStorage(SqliteConnection connection,
         int? existingSchemaVersion)
     {
-        if (existingSchemaVersion is >= RankedBroadcastObjectSchemaVersion and <= PlatformStorageSchemaVersion)
+        if (existingSchemaVersion is >= RankedBroadcastObjectSchemaVersion && existingSchemaVersion <= PlatformStorageSchemaVersion)
         {
             AssertRankedBroadcastObjectSchema(connection, transaction: null);
             ValidateRankedBroadcastObjectRows(connection, transaction: null);
@@ -1056,14 +1056,14 @@ public sealed partial class L12PlatformStore
             pragmas.ExecuteNonQuery();
         }
         if (SeparateSnapshotBody)
-            throw new L12PlatformStorageIncompatibleException("分表演练副本需先离线还原为原布局");
+            throw new L12PlatformStorageIncompatibleException("分表需先离线还原为原布局");
         var existingVersion = ReadExistingStorageSchemaVersion(connection);
         if (existingVersion == CompactDeckPayloadSchemaVersion)
         {
             PublishOrValidateRankedBroadcastSchemaEightMirror(connection, pendingMirrorPath, mirrorPath);
             return;
         }
-        if (existingVersion is not (>= RankedBroadcastObjectSchemaVersion and <= PlatformStorageSchemaVersion))
+        if (existingVersion is null or < RankedBroadcastObjectSchemaVersion || existingVersion > PlatformStorageSchemaVersion)
             throw new InvalidDataException("排位广播反向迁移副本不是 schema 9");
 
         // This offline rehearsal is not a way to erase schema-10 restrictions.

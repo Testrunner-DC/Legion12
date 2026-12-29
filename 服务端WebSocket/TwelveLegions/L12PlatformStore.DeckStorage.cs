@@ -284,6 +284,7 @@ public sealed partial class L12PlatformStore
             captured = untouchedChecksum is not null && capturedCoreBytes >= LargeCoreBytes
                 && FixedEquals(stored.Checksum, untouchedChecksum) ? data : stored.DeserializeAndValidate();
         }
+        ValidateSplitHeader(connection, read, captured);
         HydrateAudioRows(connection, read, captured);
         if (captured.Version != ReadStorageRevision(connection, read))
             throw new InvalidDataException("牌库启动平台版本不一致");

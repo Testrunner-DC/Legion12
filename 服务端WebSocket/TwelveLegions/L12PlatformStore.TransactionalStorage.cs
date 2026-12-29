@@ -77,17 +77,20 @@ internal sealed class L12SeasonFinalizationStaleWriteException : L12PlatformStor
 
 public sealed partial class L12PlatformStore
 {
-#if L12_SPLIT_BODY_REHEARSAL
-    // Dedicated test build only. No automatic migration in either direction.
-    private const int PlatformStorageSchemaVersion = 16;
-    private const string CoreBodyTable = "platform_body";
-    private const string SnapshotSource = "platform_state JOIN platform_body USING(singleton_id)";
-#else
-    private const int PlatformStorageSchemaVersion = 15;
-    private const string CoreBodyTable = "platform_state";
-    private const string SnapshotSource = "platform_state";
-#endif
+    // One layout per process. Never select it from a database or request.
+    internal static int ParsePlatformStorageSchema(string? configured) => configured switch
+    {
+        null or "15" => 15,
+        "16" => 16,
+        _ => throw new InvalidOperationException("L12_PLATFORM_STORAGE_SCHEMA 只接受 15 或 16"),
+    };
+
+    private static readonly int PlatformStorageSchemaVersion = ParsePlatformStorageSchema(
+        Environment.GetEnvironmentVariable("L12_PLATFORM_STORAGE_SCHEMA"));
     private static bool SeparateSnapshotBody => PlatformStorageSchemaVersion == 16;
+    private static string CoreBodyTable => SeparateSnapshotBody ? "platform_body" : "platform_state";
+    private static string SnapshotSource => SeparateSnapshotBody
+        ? "platform_state JOIN platform_body USING(singleton_id)" : "platform_state";
     private const string SplitHeaderUpdate = """
         UPDATE platform_state SET schema_version=$schema, storage_revision=$revision,
             business_version=$business, snapshot_sha256=$checksum, updated_utc=$updated
@@ -161,12 +164,14 @@ public sealed partial class L12PlatformStore
 
                 using var recovered = OpenDatabase(rehearsalPath, readOnly: true);
                 AssertDatabaseIntegrity(recovered);
+                if (SeparateSnapshotBody) RequireSplitLayout(recovered);
                 using var transaction = recovered.BeginTransaction(deferred: true);
                 var snapshot = ReadSnapshot(recovered, transaction)
                     ?? throw new InvalidDataException("恢复副本缺少平台快照");
                 var recoveredData = DeserializeDataAndValidate(snapshot.Json);
                 if (!FixedEquals(snapshot.Checksum, Sha256(snapshot.Json)))
                     throw new InvalidDataException("恢复副本快照校验和不匹配");
+                ValidateSplitHeader(recovered, transaction, recoveredData);
                 HydrateAudioRows(recovered, transaction, recoveredData);
                 ValidateRecoveredDeckDomain(recovered, transaction, recoveredData);
                 HydrateRankedBroadcastObjects(recovered, recoveredData, transaction);
@@ -195,7 +200,7 @@ public sealed partial class L12PlatformStore
         try
         {
             if (SeparateSnapshotBody && !databaseExisted)
-                throw new L12PlatformStorageIncompatibleException("分表演练只接受已转换的数据库副本");
+                throw new L12PlatformStorageIncompatibleException("版本 16 只接受已离线转换的数据库");
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             InitializeStorageSchema(connection);
             AssertDatabaseIntegrity(connection);
@@ -213,18 +218,7 @@ public sealed partial class L12PlatformStore
                 {
                     _snapshotChecksumValid = true;
                     data = input.DeserializeAndValidate();
-                    if (SeparateSnapshotBody)
-                    {
-                        using var header = connection.CreateCommand();
-                        header.Transaction = read;
-                        header.CommandText = """
-                            SELECT 1 FROM platform_state WHERE singleton_id=1
-                                AND storage_revision=$revision AND business_version=$business;
-                            """;
-                        header.Parameters.AddWithValue("$revision", data.Version);
-                        header.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
-                        if (header.ExecuteScalar() is not 1L) throw new InvalidDataException("分表副本版本与正文不一致");
-                    }
+                    ValidateSplitHeader(connection, read, data);
                     var rawVersion = data.Version;
                     HydrateAudioRows(connection, read, data);
                     if (input.PhysicalUtf8Length >= LargeCoreBytes && rawVersion == data.Version)
@@ -234,6 +228,12 @@ public sealed partial class L12PlatformStore
             }
 
             if (!hasSnapshot) PersistInitialSnapshot(connection, data);
+            else if (SeparateSnapshotBody)
+            {
+                // The converted SQLite generation is authoritative. A leftover
+                // v15 mirror cannot import over it or stand in for recovery.
+                _fallbackMirrorHealthy = false;
+            }
             else
             {
                 var imported = ImportChangedLegacyMirrorIfNeeded(connection, data);
@@ -413,7 +413,7 @@ public sealed partial class L12PlatformStore
             var connection = writer.Connection;
             if (audioOnly is null)
             {
-                if (scopedSync is not null) ConfigureAccountWrite(connection);
+                if (SeparateSnapshotBody || scopedSync is not null) ConfigureAccountWrite(connection);
                 else if (objectWrite is null) InitializeStorageSchema(connection);
             }
             var expectedRevision = _data.Version;
@@ -449,7 +449,7 @@ public sealed partial class L12PlatformStore
             phases.OpenAndSchema = phases.ElapsedMs();
             phases.Start();
             using var transaction = BeginSaveTransaction(connection, ref phases);
-            if (scopedSync is not null) RequireAccountWriteSchema(connection, transaction);
+            if (SeparateSnapshotBody || scopedSync is not null) RequireAccountWriteSchema(connection, transaction);
             var initialChanges = L12ExperienceMetrics.Changes(connection);
             // Filter migrated identities once, inside this transaction.
             var beforeMerge = phases.ElapsedMs();
@@ -1136,28 +1136,79 @@ public sealed partial class L12PlatformStore
             : null;
     }
 
+    // Compare the raw snapshot before applying the independently versioned audio rows.
+    private static void ValidateSplitHeader(SqliteConnection connection, SqliteTransaction read, DataFile data)
+    {
+        if (!SeparateSnapshotBody) return;
+        RequireAccountWriteSchema(connection, read);
+        using var header = connection.CreateCommand();
+        header.Transaction = read;
+        header.CommandText = """
+            SELECT 1 FROM platform_state WHERE singleton_id=1
+                AND storage_revision=$revision AND business_version=$business;
+            """;
+        header.Parameters.AddWithValue("$revision", data.Version);
+        header.Parameters.AddWithValue("$business", data.BusinessVersion ?? data.Version);
+        if (header.ExecuteScalar() is not 1L) throw new InvalidDataException("分表副本版本与正文不一致");
+    }
+
+    private static void RequireSplitLayout(SqliteConnection connection)
+    {
+        // Never let a partial copy enter initialization or legacy import.
+        using var layout = connection.CreateCommand();
+        layout.CommandText = """
+            SELECT (SELECT count(*) FROM platform_state)=1
+                AND (SELECT count(*) FROM platform_body)=1
+                AND (SELECT count(*) FROM sqlite_schema WHERE type='table'
+                    AND name IN ('platform_state','platform_body','storage_meta',
+                        'account_sessions','account_friends','account_blocks','login_throttles',
+                        'account_decks','deck_payloads','admin_audit_events',
+                        'ranked_broadcast_definitions','ranked_broadcast_deliveries',
+                        'private_deck_history','published_decks','published_deck_versions',
+                        'published_deck_likes','tournament_deck_refs','published_deck_content_payloads',
+                        'published_deck_content_heads','published_deck_content_revisions',
+                        'season_finalization_coordination','platform_season_identity_migrations',
+                        'audit_archive_segments','audit_lifecycle_segments','admin_audit_migrations',
+                        'audit_legacy_expiration_intents','chat_conversations','chat_schema_meta','chat_messages',
+                        'chat_request_receipts','chat_read_cursors','chat_storage_usage',
+                        'chat_conversation_usage','chat_receipt_usage'))=34
+                AND (SELECT encoding FROM pragma_encoding)='UTF-8'
+                AND (SELECT group_concat(name, ',') FROM
+                    (SELECT name FROM pragma_table_xinfo('platform_state') ORDER BY cid))
+                    ='singleton_id,schema_version,storage_revision,business_version,snapshot_sha256,updated_utc'
+                AND (SELECT group_concat(name, ',') FROM
+                    (SELECT name FROM pragma_table_xinfo('platform_body') ORDER BY cid))='singleton_id,snapshot_json'
+                AND (SELECT count(*) FROM storage_meta WHERE key='schema_version' AND value='16')=1
+                AND (SELECT count(*) FROM storage_meta WHERE key='schema_version')=1
+                AND (SELECT count(*) FROM pragma_table_xinfo('platform_body')
+                    WHERE name='singleton_id' AND pk=1 AND upper(type)='INTEGER')=1
+                AND EXISTS (SELECT 1 FROM platform_state JOIN platform_body USING(singleton_id)
+                            WHERE singleton_id=1 AND platform_body.rowid=1
+                              AND schema_version=16 AND typeof(snapshot_json)='text');
+            """;
+        if (ReadExistingStorageSchemaVersion(connection) != PlatformStorageSchemaVersion
+            || layout.ExecuteScalar() is not 1L
+            || ReadMeta(connection, DeckDomainStateKey) != DeckDomainActiveState
+            || ReadMeta(connection, DeckIdentityStateKey) != DeckIdentityActiveState
+            || HasInvalidActiveDeckIdentity(connection))
+            throw new L12PlatformStorageIncompatibleException("分表需要完整的版本 16 数据库");
+    }
+
     private static void InitializeStorageSchema(SqliteConnection connection)
     {
-        var existingSchemaVersion = ReadExistingStorageSchemaVersion(connection);
-        if (SeparateSnapshotBody)
+        if (!SeparateSnapshotBody)
         {
-            // Never let a partial copy enter initialization or legacy import.
-            using var layout = connection.CreateCommand();
-            layout.CommandText = """
-                SELECT (SELECT count(*) FROM platform_state)=1
-                    AND (SELECT count(*) FROM platform_body)=1
-                    AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('platform_state') WHERE name='snapshot_json')
-                    AND EXISTS (SELECT 1 FROM platform_state JOIN platform_body USING(singleton_id)
-                                WHERE singleton_id=1 AND platform_body.rowid=1
-                                  AND schema_version=16 AND typeof(snapshot_json)='text');
-                """;
-            if (existingSchemaVersion != PlatformStorageSchemaVersion || ReadMeta(connection, "schema_version") != "16"
-                || layout.ExecuteScalar() is not 1L)
-                throw new L12PlatformStorageIncompatibleException("分表演练需要完整的版本 16 副本");
+            // A partially converted database may have conflicting markers.
+            // Reject it before legacy initialization or read-only JSON fallback.
+            using var probe = connection.CreateCommand();
+            probe.CommandText = "SELECT 1 FROM sqlite_schema WHERE name='platform_body' COLLATE NOCASE;";
+            if (probe.ExecuteScalar() is not null)
+                throw new L12PlatformStorageIncompatibleException("版本 15 不接受含分表正文的数据库");
         }
-        if (existingSchemaVersion is > PlatformStorageSchemaVersion)
-            throw new L12PlatformStorageIncompatibleException(
-                $"不支持的平台存储版本：{existingSchemaVersion} > {PlatformStorageSchemaVersion}");
+        // Initialization must reject a newer marker before the legacy JSON fallback.
+        // Offline readers retain their own range checks and exception contracts.
+        var existingSchemaVersion = ReadExistingStorageSchemaVersion(connection, rejectNewer: true);
+        if (SeparateSnapshotBody) RequireSplitLayout(connection);
         using var command = connection.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode=WAL;
@@ -1269,7 +1320,7 @@ public sealed partial class L12PlatformStore
             throw;
         }
         catch (Exception error) when (existingSchemaVersion is >= LegacyDeckPayloadSchemaVersion
-                                      and < PlatformStorageSchemaVersion)
+                                      && existingSchemaVersion < PlatformStorageSchemaVersion)
         {
             // A failed version transition must not be hidden by a rich JSON
             // fallback: doing so would allow the old arrays to become authority
@@ -1279,7 +1330,7 @@ public sealed partial class L12PlatformStore
         }
     }
 
-    private static int? ReadExistingStorageSchemaVersion(SqliteConnection connection)
+    private static int? ReadExistingStorageSchemaVersion(SqliteConnection connection, bool rejectNewer = false)
     {
         var versions = new List<int>();
         if (TableExists(connection, "storage_meta"))
@@ -1306,6 +1357,8 @@ public sealed partial class L12PlatformStore
                 versions.Add(parsed);
             }
         }
+        if (rejectNewer && versions.Any(version => version > PlatformStorageSchemaVersion))
+            throw new L12PlatformStorageIncompatibleException($"不支持的平台存储版本：{versions.Max()} > {PlatformStorageSchemaVersion}");
         if (versions.Distinct().Skip(1).Any())
             throw new InvalidDataException("存储元数据与平台状态版本不一致");
         return versions.Count == 0 ? null : versions[0];
@@ -1456,7 +1509,8 @@ public sealed partial class L12PlatformStore
         var builder = new SqliteConnectionStringBuilder
         {
             DataSource = path,
-            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly
+                : SeparateSnapshotBody && initialize ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Private,
             Pooling = false,
             ForeignKeys = true,
