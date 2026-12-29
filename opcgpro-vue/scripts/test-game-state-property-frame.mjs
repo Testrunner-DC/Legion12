@@ -69,6 +69,23 @@ for (const publicLength of [2096934, 2096974]) for (const privateLength of [0, 4
   assert.deepEqual(restored, value)
   cases++
 }
+// Limit the restored UTF-8 source exactly, including canonical dictionary
+// expansions, literal escape markers and unchanged Unicode/number spelling.
+for (const extra of [0, 1]) {
+  const value = { type: 'gameState', state: { matchId: 'synthetic', '@汉😀': 1000000000,
+    '~𠮷': '🛡️', players: [{ hand: [] }, { hand: [] }],
+    vocabulary: Object.fromEntries(names.map((name, i) => [name, i])), padding: '' } }
+  const spell = text => text.replace('1000000000', '1e9').replace('汉', '\\u6c49')
+  const limit = 2 * 1024 * 1024
+  value.state.padding = 'p'.repeat(limit + extra - Buffer.byteLength(spell(JSON.stringify(value))))
+  const expected = spell(JSON.stringify(value)), raw = spell(JSON.stringify(frame(value)))
+  assert.equal(Buffer.byteLength(expected), limit + extra)
+  let published
+  const result = restore(JSON.parse(raw), raw, source => { published = source })
+  assert.deepEqual(result, extra ? null : value)
+  assert.equal(published, extra ? undefined : expected)
+  cases++
+}
 const { codec } = await createTestrunProtocol(currentProtocolClientBinding())
 const nested = { type: 'gameStateCardFrameV1', payload: { type: 'gameState', state: {
   matchId: 's'.repeat(200), recentEvents: [], lastAction: null, syntheticPadding: '' } },

@@ -9,8 +9,13 @@ const MAX_TOKENS = 100000
 const MAX_ENCODED_BYTES = MAX_ORIGINAL_BYTES + 2 * MAX_TOKENS + 2048
 const encoder = new TextEncoder()
 const isObject = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value)
-const vocabulary = new Map(propertyNames.map((name, index) => ['@' + index.toString(36),
-  { name, source: JSON.stringify(name) }] as const))
+const vocabulary = new Map(propertyNames.map((name, index) => {
+  const key = '@' + index.toString(36)
+  const token = JSON.stringify(key), source = JSON.stringify(name)
+  // Tokens are ASCII. Only the fixed vocabulary can expand a property name.
+  const bytes = /[^\x00-\x7f]/.test(source) ? encoder.encode(source).byteLength : source.length
+  return [key, { name, source, token, extraBytes: bytes - token.length }] as const
+}))
 
 // Restore property lexemes only: values (including numeric spelling) remain
 // byte-for-byte. Reject both original duplicates and decoded-key collisions
@@ -18,7 +23,7 @@ const vocabulary = new Map(propertyNames.map((name, index) => ['@' + index.toStr
 function restoreOriginalSource(raw: string): string {
   const scopes: Array<{ source: Set<string>, decoded: Set<string> } | null> = []
   const changes: Array<{ from: number, to: number, source: string }> = []
-  let payloadFrom = -1, payloadTo = -1, tokens = 0
+  let payloadFrom = -1, payloadTo = -1, tokens = 0, byteDelta = 0
   const inPayload = (at: number) => payloadFrom >= 0 && at >= payloadFrom && payloadTo < 0
   const token = (at: number) => {
     if (inPayload(at) && ++tokens > MAX_TOKENS) throw new Error('property frame token bound')
@@ -55,10 +60,12 @@ function restoreOriginalSource(raw: string): string {
           name = key.slice(1)
           if (!name.startsWith('@') && !name.startsWith('~')) throw new Error('unnecessary property escape marker')
           source = '"' + raw.slice(from + 2, to)
+          byteDelta-- // Only the verified literal ASCII '~' is removed.
         } else if (key.startsWith('@')) {
           const entry = vocabulary.get(key)
-          if (!entry || lexeme !== JSON.stringify(key)) throw new Error('unknown property token')
+          if (!entry || lexeme !== entry.token) throw new Error('unknown property token')
           name = entry.name; source = entry.source
+          byteDelta += entry.extraBytes
         }
         if (source !== null) changes.push({ from, to, source })
       }
@@ -76,14 +83,14 @@ function restoreOriginalSource(raw: string): string {
     }
   }
   if (scopes.length || payloadFrom < 0 || payloadTo <= payloadFrom) throw new Error('incomplete property frame source')
+  const restoredBytes = encoder.encode(raw.slice(payloadFrom, payloadTo)).byteLength + byteDelta
+  if (restoredBytes > MAX_ORIGINAL_BYTES) throw new Error('property frame original payload bound')
   const parts: string[] = []
-  let copied = payloadFrom, restoredBytes = encoder.encode(raw.slice(payloadFrom, payloadTo)).byteLength
+  let copied = payloadFrom
   for (const change of changes) {
-    restoredBytes += encoder.encode(change.source).byteLength - encoder.encode(raw.slice(change.from, change.to)).byteLength
     parts.push(raw.slice(copied, change.from), change.source)
     copied = change.to
   }
-  if (restoredBytes > MAX_ORIGINAL_BYTES) throw new Error('property frame original payload bound')
   parts.push(raw.slice(copied, payloadTo))
   return parts.join('')
 }
