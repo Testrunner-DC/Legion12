@@ -2041,7 +2041,7 @@ public sealed partial class L12PlatformStore
                 body.Write(SuffixReserve.AsSpan(0, padding));
             }
             return new(new StreamedCoreSnapshot(data, checked((int)body.Length), reserve)
-                { PaddingBytes = padding, Commands = commands }, body.Checksum());
+                { PaddingBytes = padding, Commands = commands, ReusedCommandPrefix = body.ReusedCommandPrefix }, body.Checksum());
         }
     }
 

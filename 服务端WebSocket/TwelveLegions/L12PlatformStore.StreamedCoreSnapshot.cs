@@ -16,6 +16,7 @@ public sealed partial class L12PlatformStore
         // Transient, scoped to one full write. Never published before verification.
         internal int PaddingBytes { get; init; }
         internal CommandMember? Commands { get; init; }
+        internal bool ReusedCommandPrefix { get; init; }
         internal int SuffixCapacity { get; set; }
         internal byte[]? CompressedHistory { get; set; }
     }
@@ -78,7 +79,8 @@ public sealed partial class L12PlatformStore
     private sealed class CoreSnapshotHashStream(Stream? target = null, HistoryCapture? history = null,
         int historyEnd = 0, bool compareExisting = false) : Stream
     {
-        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        internal bool ReusedCommandPrefix { get; private set; }
+        private IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         private byte[]? _prior = compareExisting ? ArrayPool<byte>.Shared.Rent(64 * 1024) : null;
         private long _length;
         private string? _checksum;
@@ -105,6 +107,16 @@ public sealed partial class L12PlatformStore
         internal void WriteCommands(List<AdminCommandRow> rows, CommandMember? commands,
             JsonSerializerOptions? options = null)
         {
+            // Measurement only. The SQL writer must still replay every byte,
+            // compare existing data and independently verify length and digest.
+            if (target is null && history is null && !StopAtLargeCore
+                && commands?.Prefix?.TryTake(ref _hash, ref _length) == true)
+            {
+                ReusedCommandPrefix = true;
+                return;
+            }
+            var start = _length;
+            var before = history is null ? null : CommandPrefix.Digest(_hash);
             history?.BeginCommands(commands is not null);
             if (commands is null) JsonSerializer.Serialize(this, rows, options ?? TailOptions);
             else
@@ -113,7 +125,11 @@ public sealed partial class L12PlatformStore
                 try { commands.Replay(this); }
                 finally { _inline = false; }
             }
-            history?.EndCommands(commands);
+            if (history is not null)
+            {
+                history.EndCommands(commands);
+                history.Prefix = CommandPrefix.Capture(start, before, _length, _hash);
+            }
         }
 
         public override void Write(ReadOnlySpan<byte> buffer)

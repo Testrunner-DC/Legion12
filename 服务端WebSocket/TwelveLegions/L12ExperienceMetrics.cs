@@ -80,6 +80,7 @@ public sealed record L12SaveTotals(long Attempts, long Failures, long Rows, long
     public long SuffixValidationFallbacks { get; init; }
     public long SuffixPatched { get; init; }
     public long HistoryCorrectionCommits { get; init; }
+    public long CommandPrefixReuses { get; init; }
     public long EqualLengthHistoryCommits { get; init; }
     public long EqualLengthHistoryBytesCompared { get; init; }
     public long EqualLengthHistoryBytesWritten { get; init; }
@@ -128,7 +129,7 @@ internal struct L12SavePhases
     internal double MergeAudit, SuffixAttempt;
     internal int AuditRows, ReusedAuditRows;
     internal string? SuffixOutcome;
-    internal bool ReusedHistory;
+    internal bool ReusedHistory, ReusedCommandPrefix;
     internal bool DirectRankedSettlement;
     private long _start;
 
@@ -254,7 +255,7 @@ internal sealed class L12ExperienceMetrics
         internal long Decisions, Ineligible, MissingAnchor, MissingProof, NoSpace, ValidationFallbacks, Patched;
         internal L12SavePeak? Peak;
         internal long SuffixCommits, ReusedHistories, SuffixBytesWritten;
-        internal long HistoryCorrectionCommits, EqualLengthHistoryCommits;
+        internal long HistoryCorrectionCommits, EqualLengthHistoryCommits, CommandPrefixReuses;
         internal long EqualLengthHistoryBytesCompared, EqualLengthHistoryBytesWritten;
         internal long Rows, Snapshot, Allocated, Wal, MissingAllocation, MissingWal, MissingRows, Attempts;
     }
@@ -314,6 +315,7 @@ internal sealed class L12ExperienceMetrics
         if (success && phases.SuffixOutcome == "history-changed")
         {
             Interlocked.Increment(ref row.HistoryCorrectionCommits);
+            if (phases.ReusedCommandPrefix) Interlocked.Increment(ref row.CommandPrefixReuses);
             if (phases.HistoryBytesCompared > 0)
             {
                 Interlocked.Increment(ref row.EqualLengthHistoryCommits);
@@ -490,6 +492,7 @@ internal sealed class L12ExperienceMetrics
                 SuffixValidationFallbacks = Volatile.Read(ref row.ValidationFallbacks),
                 SuffixPatched = Volatile.Read(ref row.Patched),
                 HistoryCorrectionCommits = Volatile.Read(ref row.HistoryCorrectionCommits),
+                CommandPrefixReuses = Volatile.Read(ref row.CommandPrefixReuses),
                 EqualLengthHistoryCommits = Volatile.Read(ref row.EqualLengthHistoryCommits),
                 EqualLengthHistoryBytesCompared = Volatile.Read(ref row.EqualLengthHistoryBytesCompared),
                 EqualLengthHistoryBytesWritten = Volatile.Read(ref row.EqualLengthHistoryBytesWritten),

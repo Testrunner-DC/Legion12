@@ -373,6 +373,7 @@ public sealed partial class L12PlatformStore
             finally { if (suffix is not null) ArrayPool<byte>.Shared.Return(suffix, clearArray: true); }
         }
         var snapshot = MeasureCoreSnapshotForWrite(_data, connection, transaction, reserveSuffix: true, rankedExtent, commands);
+        phases.ReusedCommandPrefix = snapshot.JsonValue is StreamedCoreSnapshot { ReusedCommandPrefix: true };
         phases.Prepare += phases.ElapsedMs();
         return snapshot;
     }

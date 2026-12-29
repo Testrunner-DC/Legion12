@@ -8,11 +8,45 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12PlatformStore
 {
+    // One measurement can consume the state captured by a previous full write
+    // or verified reopen. Never link generations or retain uncompressed bytes.
+    private sealed class CommandPrefix(long start, byte[] before, long end, IncrementalHash after) : IDisposable
+    {
+        private IncrementalHash? _remaining = after;
+
+        internal static byte[]? Digest(IncrementalHash hash)
+        {
+            try { return hash.GetCurrentHash(); }
+            catch (Exception e) when (e is NotSupportedException or CryptographicException) { return null; }
+        }
+
+        internal static CommandPrefix? Capture(long start, byte[]? before, long end, IncrementalHash hash)
+        {
+            if (before is null) return null;
+            try { return new(start, before, end, hash.Clone()); }
+            catch (Exception e) when (e is NotSupportedException or CryptographicException) { return null; }
+        }
+
+        internal bool TryTake(ref IncrementalHash hash, ref long length)
+        {
+            if (length != start || Digest(hash) is not { } actual
+                || !CryptographicOperations.FixedTimeEquals(before, actual)) return false;
+            var next = Interlocked.Exchange(ref _remaining, null);
+            if (next is null) return false;
+            hash.Dispose();
+            hash = next;
+            length = end;
+            return true;
+        }
+
+        public void Dispose() => Interlocked.Exchange(ref _remaining, null)?.Dispose();
+    }
+
     // A ranked history append invalidates the whole history proof. It usually
     // leaves the very large command list untouched. Borrow its existing gzip
     // member from the verified rollback generation. No duplicate payload or chain.
     private sealed record CommandMember(string Metadata, (string? Payload, string? Result)[] Bodies,
-        ArraySegment<byte> Bytes, byte[] Digest)
+        ArraySegment<byte> Bytes, byte[] Digest, CommandPrefix? Prefix)
     {
         internal bool Matches(List<AdminCommandRow> rows)
         {
@@ -36,12 +70,12 @@ public sealed partial class L12PlatformStore
         internal static CommandMember? Find(byte[] history, List<AdminCommandRow> rows) =>
             Members.TryGetValue(history, out var cached) && cached.Matches(rows) ? cached : null;
 
-        internal static void Attach(byte[] history, int offset, int count, List<AdminCommandRow> rows)
+        internal static void Attach(byte[] history, int offset, int count, List<AdminCommandRow> rows, CommandPrefix? prefix)
         {
             var bytes = new ArraySegment<byte>(history, offset, count);
             Members.Add(history, new CommandMember(MetadataHash(rows),
                 rows.Select(r => ((string?)r.PayloadJson, r.ResultJson)).ToArray(),
-                bytes, SHA256.HashData(bytes.AsSpan())));
+                bytes, SHA256.HashData(bytes.AsSpan()), prefix));
         }
 
         internal void Replay(Stream writer)
@@ -65,6 +99,7 @@ public sealed partial class L12PlatformStore
         private GZipStream _gzip = new(bytes, CompressionLevel.Fastest, leaveOpen: true);
         internal void Write(ReadOnlySpan<byte> chunk) => _gzip.Write(chunk);
         private int _start, _count;
+        internal CommandPrefix? Prefix { get; set; }
         internal void BeginCommands(bool reuse)
         {
             _gzip.Dispose();
@@ -83,10 +118,18 @@ public sealed partial class L12PlatformStore
             _gzip.WriteByte((byte)'}');
             _gzip.Dispose();
             var history = bytes.ToArray(prefixLength: 32);
-            if (_count > 0) CommandMember.Attach(history, _start + 32, _count, data.AdminCommands);
+            if (_count > 0)
+            {
+                CommandMember.Attach(history, _start + 32, _count, data.AdminCommands, Prefix);
+                Prefix = null;
+            }
             return history;
         }
-        public void Dispose() => _gzip.Dispose();
+        public void Dispose()
+        {
+            Prefix?.Dispose();
+            _gzip.Dispose();
+        }
     }
 
     // Keep the exact stable property order and the normal suffix serializer,

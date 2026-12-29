@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-ranked-prefix-internal",
+  "date": "2026-12-29",
+  "audience": "internal",
+  "reason": "减少排位保存预量时重复解压未变的命令历史，保留写库全量核验。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12ExperienceMetrics.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommandMember.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.StreamedCoreSnapshot.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.PartitionedSnapshot.cs"
+  ]
+}

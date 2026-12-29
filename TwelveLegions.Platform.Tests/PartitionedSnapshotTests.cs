@@ -365,6 +365,51 @@ public sealed class PartitionedSnapshotTests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
+    public void RankedMeasurementRequiresTheExactPrefixAndOnlyCountsCommittedReuse()
+    {
+        using var f = new RankedIdentityFixture();
+        var store = f.Store;
+        var first = f.CreateAccount("preone");
+        var second = f.CreateAccount("pretwo");
+        store.SelectRankedFaction(first.Id, "order");
+        store.SelectRankedFaction(second.Id, "chaos");
+        var state = State(store);
+        var content = (Dictionary<string, string>)state.GetType().GetProperty("Content")!.GetValue(state)!;
+        content["prefix-check"] = "aaa";
+        SeedHistory(store);
+
+        static long Hits() => L12ExperienceMetrics.Current.Snapshot().Saves
+            .GetValueOrDefault("Ranked")?.CommandPrefixReuses ?? 0;
+        var baseline = Hits();
+        void Settle(string id, int hits)
+        {
+            store.SettleRankedMatch(id, first.Id, second.Id, 0);
+            VerifyCore(f.Path);
+            Assert.Equal(baseline + hits, Hits());
+        }
+        Settle("prefix-hit", 1);
+        content["prefix-check"] = "bbb"; // Same length, different bytes before AdminCommands.
+        Settle("prefix-change", 1);
+        Settle("prefix-fresh", 2);
+
+        store.StorageFailureInjector = stage =>
+        {
+            if (stage == "after-rollback-serialize") throw new IOException("abort");
+        };
+        try
+        {
+            Assert.Throws<L12PlatformStorageUnavailableException>(() =>
+                store.SettleRankedMatch("prefix-retry", first.Id, second.Id, 0));
+        }
+        finally { store.StorageFailureInjector = null; }
+        Assert.Equal(baseline + 2, Hits());
+        Settle("prefix-retry", 2); // The failed measurement consumed the one-shot state.
+        store = new L12PlatformStore(f.Path, f.Catalog.PresetDecks, officialCards: f.Catalog.Cards);
+        Settle("prefix-reopened", 3);
+        Assert.Equal(10, Rows(store, "RankedSettlements").Count);
+    }
+
+    [Fact]
     public void RankedCommandMemberTracksGenerationAndRejectsChangedOrDamagedInputs()
     {
         using var f = new RankedIdentityFixture();
