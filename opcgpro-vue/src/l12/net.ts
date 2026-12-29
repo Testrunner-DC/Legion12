@@ -364,16 +364,6 @@ function freezePublishedFrame<T>(value: T): T {
   return value
 }
 
-function cloneDeltaValue(value: any): any {
-  if (Array.isArray(value)) return value.map(cloneDeltaValue)
-  if (value && typeof value === 'object') {
-    const copy: Record<string, any> = {}
-    for (const key of Object.keys(value)) copy[key] = cloneDeltaValue(value[key])
-    return copy
-  }
-  return value
-}
-
 function cloneDeltaPath(root: any, path: Array<string | number>) {
   let source = root
   let target = root
@@ -445,16 +435,17 @@ function rebuildDeltaGameState(delta: any) {
   }
   if (Number(rebuilt.state?.revision ?? -1) !== Number(delta.revision ?? -2)) return null
   if (hasHands) {
-    // Hand splices mutate the resulting array and its card objects in place;
-    // isolate only those bounded hand branches before the shared-state restore.
-    if (!Array.isArray(delta.handSplices?.edits)) return null
-    for (const edit of delta.handSplices.edits) {
-      const player = cloneDeltaPath(rebuilt, ['state', 'players', edit?.playerIndex, 'hand'])
+    // Restore replaces each hand atomically. Copy the owner path only.
+    // lastGameStateEnvelope is sealed recursively by freezePublishedFrame.
+    const edits = delta.handSplices?.edits
+    if (!Array.isArray(edits) || edits.length < 1 || edits.length > 2) return null
+    for (const edit of edits) {
+      if (edit?.playerIndex !== 0 && edit?.playerIndex !== 1) return null
+      const player = cloneDeltaPath(rebuilt, ['state', 'players', edit.playerIndex, 'hand'])
       if (!player || typeof player !== 'object' || !Array.isArray(player.hand)) return null
-      player.hand = player.hand.map(cloneDeltaValue)
     }
     if (rebuilt.state?.matchId !== delta.matchId
-      || !restoreHandSplices(baseline, rebuilt, delta.handSplices, delta.changes)) return null
+      || !restoreHandSplices(baseline, rebuilt, delta.handSplices, delta.changes, Object.isFrozen(baseline))) return null
   }
   return rebuilt
   } catch {
@@ -601,6 +592,24 @@ function startMatchmakingPolling() {
   }, 5_000)
 }
 
+// Presentation hint only. Reuse this socket's greeting until its first
+// heartbeat reply. Never send extra probes or change transport deadlines.
+const socketWaits = new WeakMap<WebSocket, { ping?: number; elapsed?: number; received?: number }>()
+export function recentSocketWaitMs() {
+  const socket = l12State.socket
+  if (!socket || socket.readyState !== WebSocket.OPEN || l12State.status !== 'online') return 0
+  const sample = socketWaits.get(socket)
+  if (sample?.received == null || sample.elapsed == null) return 0
+  const age = performance.now() - sample.received
+  return age >= 0 && age <= 20_000 ? sample.elapsed : 0
+}
+
+function recordSocketWait(socket: WebSocket, sent: number | undefined, received: number) {
+  if (sent === undefined) return
+  const elapsed = received - sent
+  socketWaits.set(socket, elapsed >= 0 && elapsed <= 2_000 ? { elapsed, received } : {})
+}
+
 function startHeartbeat(socket: WebSocket, onTimeout: () => void) {
   clearHeartbeat()
   heartbeatTimer = window.setInterval(() => {
@@ -612,6 +621,8 @@ function startHeartbeat(socket: WebSocket, onTimeout: () => void) {
       }
       unansweredHeartbeats += 1
       l12State.lastHeartbeatAt = new Date().toISOString()
+      const sample = socketWaits.get(socket)
+      if (sample) sample.ping = performance.now()
       socket.send(JSON.stringify({ type: 'ping' }))
     }
     // 25 s × 2 次容错 = 最后一条入站后 75 s 才判死，期间界面仍显示在线、点击仍会上锁。
@@ -857,12 +868,14 @@ export function connect(): Promise<void> {
       scheduleReconnect()
       socket.close(4000, 'handshake timeout')
     }, CONNECTION_HANDSHAKE_TIMEOUT_MS)
+    let helloAt: number | undefined
     socket.onopen = () => {
       if (!isCurrentAttempt() || failed) {
         socket.close(1000, 'stale connection attempt')
         return
       }
       l12State.recoveryPhase = 'authenticating'
+      helloAt = performance.now()
       socket.send(JSON.stringify({
         type: 'hello',
         authToken,
@@ -922,6 +935,8 @@ export function connect(): Promise<void> {
       // Any current server message proves the receive path is still alive.
       unansweredHeartbeats = 0
       if (message.type === 'session') {
+        recordSocketWait(socket, helloAt, perfStartedAt)
+        helloAt = undefined
         const nextAccountId = String(message.accountId || '')
         const nextSessionId = String(message.sessionId || '')
         const nextNoticeIdentity = authToken + ':' + nextAccountId
@@ -1003,7 +1018,10 @@ export function connect(): Promise<void> {
       else if (message.type === 'spectatableRooms') {
         if (watchRequest && watchRequest.id === message.requestId) watchRequest.resolve(message)
       }
-      else if (message.type === 'pong') l12State.lastPongAt = new Date().toISOString()
+      else if (message.type === 'pong') {
+        recordSocketWait(socket, socketWaits.get(socket)?.ping, perfStartedAt)
+        l12State.lastPongAt = new Date().toISOString()
+      }
       else if (message.type === 'teamState') {
         const room = l12State.room
         if (!room?.variant || room.roomCode !== message.roomCode || room.yourPlayerIndex !== message.me

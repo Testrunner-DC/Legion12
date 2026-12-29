@@ -31,7 +31,7 @@ import { presentDice } from './board/diceValues'
 import { promptExitSummary } from './board/promptExitSummary'
 import { promptSelectedLabel } from './board/promptSelectedLabel'
 import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
-import { gameAction, gmAction, l12State, sandboxAction } from '../net'
+import { gameAction, gmAction, l12State, recentSocketWaitMs, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
 import VariantBoardBar from './VariantBoardBar.vue'
 import { useDirectorAccess } from '../directorAccess'
@@ -619,8 +619,16 @@ const enemy = computed(() => props.game.players[otherSide(controlledPlayerIndex.
 // Standard sandbox keeps its orientation. Variant sandbox follows the explicitly controlled seat.
 const viewMe = computed(() => props.game.players[variantSandbox.value ? sandboxSeat.value : props.game.you])
 const viewEnemy = computed(() => props.game.players[otherSide(viewMe.value.playerIndex)])
-const myMovingFaces = computed(() => movingZoneFaces(viewMe.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
-const enemyMovingFaces = computed(() => movingZoneFaces(viewEnemy.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value))
+const noMatTargets: string[] = []
+function matFaces(side: typeof viewMe) {
+  return computed<ReturnType<typeof movingZoneFaces>>(previous => {
+    const next = movingZoneFaces(side.value, props.game.recentEvents ?? [], presentationVisualOwnerKeys.value)
+    return previous && previous.master === next.master && previous.library === next.library
+      && previous.graveyard === next.graveyard ? previous : next
+  })
+}
+const myMovingFaces = matFaces(viewMe)
+const enemyMovingFaces = matFaces(viewEnemy)
 // Phones keep one hand lane. Interactive GM sandbox follows the controlled actor;
 // ordinary players and every read-only view keep the observing player's hand there.
 const mobilePrimaryHandPlayerIndex = computed(() => !props.readOnly && l12State.gmEnabled
@@ -2641,7 +2649,7 @@ function statusTexts(card: Card) {
               :synchronizing="synchronizingAuthoritySnapshot"
               :paused="modalPresentationPaused"
               :allow-compact-entry="ordinaryEntryPlayer !== undefined && isMyMain"
-              :ordinary-entry-player="ordinaryEntryPlayer"
+              :ordinary-entry-player="ordinaryEntryPlayer" :read-entry-wait="recentSocketWaitMs"
               :viewer-player-index="game.you" :playback-speed="replayPlaybackSpeed"
               :sequence-coordinator="cardPresentationCoordinator"
               @busy-change="replayZonePresentationBusy = $event" />
@@ -2661,8 +2669,8 @@ function statusTexts(card: Card) {
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
               :turn-serial="game.turnSerial" :round="game.round" :hidden-reveal-card="hiddenRevealCard" :interaction-prompt-active="Boolean(hasBlockingPrompt)"
               :selection-mode="selectionModeFor(viewEnemy.playerIndex)" :targetable-ids="targetableIdsFor(viewEnemy.playerIndex)"
-              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewEnemy.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
-              :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : []"
+              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewEnemy.playerIndex) ? (boardSlotPrompt?.validChoices ?? noMatTargets) : noMatTargets"
+              :attackable-ids="isControlledPlayer(viewEnemy.playerIndex) ? attackableIds : noMatTargets" :response-playable-ids="isControlledPlayer(viewEnemy.playerIndex) ? responsePlayableIds : noMatTargets"
               :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
               :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId"
               :can-activate-osiris="isControlledPlayer(viewEnemy.playerIndex) && canActivateOsiris"
@@ -2782,8 +2790,8 @@ function statusTexts(card: Card) {
               :free-move-mode="lowerInteraction.freeMoveMode" :cavalry-move-mode="lowerInteraction.cavalryMoveMode"
               :placement-can-replace-counter="handPlacementCanReplaceCounter" :placement-row="gmPlacement ? (isCounter(selectedHandCard) ? 1 : null) : handPlacementRow"
               :selection-mode="selectionModeFor(viewMe.playerIndex)" :targetable-ids="targetableIdsFor(viewMe.playerIndex)"
-              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewMe.playerIndex) ? (boardSlotPrompt?.validChoices ?? []) : []"
-              :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : []" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : []"
+              :prompt-slot-ids="playersShareTurn(boardSlotTargetPlayerIndex, viewMe.playerIndex) ? (boardSlotPrompt?.validChoices ?? noMatTargets) : noMatTargets"
+              :attackable-ids="isControlledPlayer(viewMe.playerIndex) ? attackableIds : noMatTargets" :response-playable-ids="isControlledPlayer(viewMe.playerIndex) ? responsePlayableIds : noMatTargets"
               :damage-by-target="distributionFolded ? undefined : distribution?.byTarget" :damage-unit="distribution?.unit"
               :support-selection="supportDefense" :selected-target-ids="highlightedTargetIds" :public-target-ids="declaredPublicTargetIds" :response-target-ids="responseTargetIds" :counter-choice="activeCounter?.card.instanceId" :counter-source="activeCounter?.source" :decision-source-id="decisionSourceCard?.instanceId" :payment-choice-ids="readOnly ? undefined : paymentChoiceIds" :payment-selected-ids="mobileLandscapeViewport ? selectedPaymentIds : paymentResourceIds" :mobile-morale-picker="mobileMoralePickerEnabled"
               :can-activate-osiris="isControlledPlayer(viewMe.playerIndex) && canActivateOsiris"

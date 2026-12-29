@@ -319,6 +319,47 @@ function presenceItem(accountId, username, activity = 'idle') {
 }
 
 const tests = [
+  ['entry timing uses only recent replies from the current socket without additional messages', async () => {
+    const { timers } = installBrowserEnvironment({ 'l12-auth-token': 'timing' })
+    const net = await loadNetModule()
+    const original = globalThis.performance
+    let now = 100
+    try {
+      globalThis.performance = { now: () => now }
+      const pending = net.connect()
+      const socket = FakeWebSocket.instances[0]
+      socket.open()
+      now += 168
+      socket.receive({ type: 'session', sessionId: 'test', name: '测试', connectionGeneration: 17 })
+      socket.receive({ type: 'recoveryComplete', connectionGeneration: 17 })
+      await pending
+      assert.equal(net.recentSocketWaitMs(), 168)
+      socket.receive({ type: 'pong' })
+      assert.equal(net.recentSocketWaitMs(), 168)
+      const sent = socket.sent.length
+      now += 10_000
+      await timers.advance(10_000)
+      assert.equal(socket.sent.length, sent + 1)
+      now += 27
+      socket.receive({ type: 'pong' })
+      assert.equal(net.recentSocketWaitMs(), 27)
+      now += 20_001
+      assert.equal(net.recentSocketWaitMs(), 0)
+      await timers.advance(10_000)
+      now += 2_001
+      socket.receive({ type: 'pong' })
+      assert.equal(net.recentSocketWaitMs(), 0)
+      net.disconnect()
+      assert.equal(net.recentSocketWaitMs(), 0)
+      const next = net.connect()
+      const current = FakeWebSocket.instances.at(-1)
+      sendSuccessfulHandshake(current, 18)
+      await next
+      socket.receive({ type: 'pong' })
+      assert.equal(net.recentSocketWaitMs(), 0)
+      net.disconnect()
+    } finally { globalThis.performance = original }
+  }],
   ['mounted test never starts or diagnoses with a legacy formal login', async () => {
     installBrowserEnvironment({ 'l12-auth-token': 'formal-only', 'l12-nickname': 'formal-name' })
     const net = await loadNetModule('/testrun/')

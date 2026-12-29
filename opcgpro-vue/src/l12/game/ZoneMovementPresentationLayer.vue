@@ -72,6 +72,7 @@ const props = withDefaults(defineProps<{
   director?: boolean
   allowCompactEntry?: boolean
   ordinaryEntryPlayer?: number
+  readEntryWait?: () => number
   playbackSpeed?: number | null
   sequenceCoordinator: PresentationSequenceCoordinator
 }>(), { synchronizing: false, paused: false, playbackSpeed: null })
@@ -779,7 +780,7 @@ function mixedEntryWake(drafts: { event: ActionEvent; draft: Movement }[], fresh
 // Count DOM preparation and image wait against the live entry budget.
 // Never catch up by skipping the visible handoff. Standard, replay, mixed
 // batches and responses have no ordinaryPlayStartedAt and keep their timing.
-function remainingEntryFlight(nominal: number, elapsed: number, preparedPublicFace = false) {
+function remainingEntryFlight(nominal: number, elapsed: number, preparedPublicFace = false, socketWaitMs = 0) {
   if (!Number.isFinite(elapsed) || elapsed <= 0) return nominal
   // Reserve time for the authority round trip and the first and last
   // frames. Off mode keeps the shorter direct transfer, without impact.
@@ -787,7 +788,11 @@ function remainingEntryFlight(nominal: number, elapsed: number, preparedPublicFa
   // Only a revealed generic hand back paid for preparing a new public face.
   // Keep the original flight cap and minimum. Other entry paths preserve their budget.
   const offBudget = preparedPublicFace ? 100 : 150
-  const budget = nominal === 80 ? offBudget : nominal
+  // Reserve the usual 40 ms for a local round trip. Only the fast live
+  // entry may absorb additional observed wait, down to its visible minimum.
+  const credit = nominal === 190 && Number.isFinite(socketWaitMs)
+    ? Math.max(0, Math.floor(socketWaitMs) - 40) : 0
+  const budget = nominal === 80 ? offBudget : nominal - credit
   return Math.max(minimum, Math.min(nominal, budget - Math.floor(elapsed)))
 }
 
@@ -1154,7 +1159,8 @@ function showNext() {
   if (movement.ordinaryPlayStartedAt !== undefined && movement.compactFlightMs !== undefined)
     movement.effectiveFlightMs ??= remainingEntryFlight(movement.compactFlightMs,
       performance.now() - movement.ordinaryPlayStartedAt,
-      Boolean(movement.sourceWasGenericBack && movement.preparedFaceGhost))
+      Boolean(movement.sourceWasGenericBack && movement.preparedFaceGhost),
+      movement.compactFlightMs === 190 ? props.readEntryWait?.() : 0)
   dbgStep(`START ${movement.from}>${movement.to} ghost=${movement.sourceGhost ? 1 : 0}`)
   activeEventFaceReady.value = false
   const presentationKey = movement.key

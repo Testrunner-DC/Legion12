@@ -117,10 +117,9 @@ function receiver(l12State) {
     if (message.type === 'gameStateDelta') {
       const cloneDeltaContainer = actualFunction('net', 'cloneDeltaContainer', {})
       const cloneDeltaPath = actualFunction('net', 'cloneDeltaPath', { cloneDeltaContainer })
-      const cloneDeltaValue = actualFunction('net', 'cloneDeltaValue', {})
       message = actualFunction('net', 'rebuildDeltaGameState', {
         lastGameStateEnvelope: baseline, negotiatedEventWindowDelta: true, negotiatedHandArrayDelta: false,
-        cloneDeltaContainer, cloneDeltaPath, cloneDeltaValue,
+        cloneDeltaContainer, cloneDeltaPath,
       })(message)
       if (!message) return false
     }

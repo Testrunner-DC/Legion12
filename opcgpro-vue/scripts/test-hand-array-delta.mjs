@@ -40,6 +40,24 @@ const delta={type:'gameStateDelta',matchId:'synthetic',baseRevision:1,revision:2
   changes:[{path:['state','revision'],value:2,remove:false},{path:['state','stateHash'],value:'hash-2',remove:false}],handSplices:clone(wire)}
 const expected=frame(2,['a','c','b']),frozen=JSON.stringify(baseline)
 assert.deepEqual(rebuild(baseline,delta),expected);assert.equal(JSON.stringify(baseline),frozen)
+// The live reducer can retain only the published prefix and suffix. Mutable
+// callers, changed payloads and inserts must stay isolated even for equal IDs.
+const seal=value=>{
+  if(value && typeof value==='object'){ Object.freeze(value); Object.values(value).forEach(seal) }
+  return value
+}
+const sealed=seal(clone(baseline)),retained=rebuild(sealed,delta)
+const held=sealed.state.players[0].hand,restored=retained.state.players[0].hand
+assert.deepEqual(retained,expected)
+assert.notEqual(held,restored)
+assert.equal(held[0],restored[0]);assert.equal(held[1],restored[2])
+assert.notEqual(restored[1].attachedCards,delta.handSplices.edits[0].insert[0].attachedCards)
+assert.throws(()=>{restored[0].attachedCards[0].unknownField=false},TypeError)
+const replaced=clone(delta)
+Object.assign(replaced.handSplices.edits[0],{prefix:0,remove:1,insert:[{...card('a'),effectText:'new'}],resultIds:['a','b']})
+const changed=rebuild(sealed,replaced).state.players[0].hand
+assert.equal(changed[0].effectText,'new');assert.notEqual(changed[0],held[0]);assert.equal(changed[1],held[1])
+assert.equal(JSON.stringify(sealed),frozen)
 assert.equal(rebuild(baseline,delta,false),null)
 assert.equal(rebuild(expected,delta),null)
 assert.equal(rebuild(null,delta),null)

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-battle-hand-updates",
+  "date": "2026-12-29",
+  "audience": "players",
+  "title": "改善出牌流畅度",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "减少出牌时手牌和战场的重复刷新。网络较慢时，快速档下无需回应的普通军团登场会更快结束。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/HandArea.vue",
+        "opcgpro-vue/src/l12/game/ZoneMovementPresentationLayer.vue",
+        "opcgpro-vue/src/l12/handArrayDelta.ts",
+        "opcgpro-vue/src/l12/net.ts"
+      ]
+    }
+  ]
+}

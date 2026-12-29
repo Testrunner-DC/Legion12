@@ -168,6 +168,13 @@ export function hasScopedZoneMovementMotion(source, troopSource = impactSource) 
     assert.equal(remaining(80, 50, false), 80)
     assert.equal(remaining(190, 50, true), remaining(190, 50))
     assert.equal(remaining(80, Number.NaN, true), 80)
+    for (const wait of [0, -1, Number.NaN, Infinity, 40]) assert.equal(remaining(190, 20, false, wait), 170)
+    assert.equal(remaining(190, 20, true, 90.9), 120)
+    assert.equal(remaining(190, 20, false, 150), 80)
+    assert.equal(remaining(190, 110, true, 2000), 80)
+    assert.equal(remaining(80, 15, true, 500), 80)
+    assert.equal(remaining(80, 15, false, 500), 80)
+    assert(setup.includes('movement.compactFlightMs === 190 ? props.readEntryWait?.() : 0'))
     for (const [nominal, minimum] of [[190,80], [80,50]]) {
       for (const elapsed of [-1, 0, Number.NaN, Infinity]) assert.equal(remaining(nominal, elapsed), nominal)
       let last = nominal

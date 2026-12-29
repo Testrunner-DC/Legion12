@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 // Extract the production reducer together with the helpers it closes over.
 // Dropping the path-copy helpers used to turn valid deltas into silent nulls.
 export function pressureDeltaSource(net) {
-  const names = ['cloneDeltaContainer', 'cloneDeltaValue', 'cloneDeltaPath', 'rebuildDeltaGameState', 'clearReconnectTimer']
+  const names = ['cloneDeltaContainer', 'cloneDeltaPath', 'rebuildDeltaGameState', 'clearReconnectTimer']
   const offsets = names.map(name => {
     const marker = 'function ' + name + '('
     const index = net.indexOf(marker)

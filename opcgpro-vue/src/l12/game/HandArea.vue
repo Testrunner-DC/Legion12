@@ -26,6 +26,17 @@ const props = defineProps<{
   playerIndex?: number
 }>()
 const emit = defineEmits<{ select: [card: Card]; focus: [card: Card]; play: [card: Card]; inspect: [id: string, tile: HTMLElement]; place: [id: string, slot: HTMLElement] }>()
+// Keep the native hover listener stable while the same projected card survives.
+// An updated projection (even with the same instanceId) owns a new listener.
+const focusHandlers = new WeakMap<Card, () => void>()
+function focusHandler(card: Card) {
+  let handler = focusHandlers.get(card)
+  if (!handler) {
+    handler = () => emit('focus', card)
+    focusHandlers.set(card, handler)
+  }
+  return handler
+}
 const handElement = ref<HTMLElement | null>(null)
 const flip = useFlip()
 const handWidth = ref(900)
@@ -120,20 +131,21 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
     <div v-for="(card, index) in cards" v-else :key="card.instanceId" class="hand-card-wrap" :data-flip-id="card.instanceId"
       :data-tutorial-card-instance="card.instanceId" :[fanStyleKey]="fanStyles[index]"
       :class="{ choosing: selectionBadge, placing: placementId === card.instanceId, playable: playableIds?.includes(card.instanceId), selected: selectedIds?.includes(card.instanceId) }">
-      <BattleDockPortal lane="context">
-        <div v-if="showPlayAction && (confirmAllPlayable || card.cardType !== 'legion') && selectedIds?.includes(card.instanceId) && playableIds?.includes(card.instanceId)"
-          class="card-context-actions hand-actions" :class="{ 'mobile-action-dock': mobileLayout }">
-          <template v-if="placementId === card.instanceId">
-            <span class="placement-guide">{{ card.cardType === 'legion' ? '选择登场位置' : '选择覆盖位置' }}</span>
-            <button type="button" @click.stop="emit('select', card)">取消</button>
-          </template>
-          <button v-else data-tutorial-action="play-card" :data-tutorial-card-instance="card.instanceId" @pointerdown="gesture.beginPlay" @pointercancel="gesture.cancelPlay"
-            @click.stop="gesture.allowPlay($event) && emit('play', card)">打出</button>
-        </div>
-      </BattleDockPortal>
+      <template v-if="showPlayAction && (confirmAllPlayable || card.cardType !== 'legion') && selectedIds?.includes(card.instanceId) && playableIds?.includes(card.instanceId)">
+        <BattleDockPortal lane="context">
+          <div class="card-context-actions hand-actions" :class="{ 'mobile-action-dock': mobileLayout }">
+            <template v-if="placementId === card.instanceId">
+              <span class="placement-guide">{{ card.cardType === 'legion' ? '选择登场位置' : '选择覆盖位置' }}</span>
+              <button type="button" @click.stop="emit('select', card)">取消</button>
+            </template>
+            <button v-else data-tutorial-action="play-card" :data-tutorial-card-instance="card.instanceId" @pointerdown="gesture.beginPlay" @pointercancel="gesture.cancelPlay"
+              @click.stop="gesture.allowPlay($event) && emit('play', card)">打出</button>
+          </div>
+        </BattleDockPortal>
+      </template>
       <span v-if="selectionBadge && selectedIds?.includes(card.instanceId)" class="hand-choice" :class="{ 'hand-check': selectionBadge === '✓' }">{{ selectionBadge }}</span>
       <CardTile :card="card" :short="shortCards" :hand-thumbnail="handThumbnail" :selected="selectedIds?.includes(card.instanceId)"
-        @select="emit('select', card)" @mouseenter="emit('focus', card)" />
+        @select="emit('select', card)" :onMouseenter="focusHandler(card)" />
     </div>
   </div>
 </template>

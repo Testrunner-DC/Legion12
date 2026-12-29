@@ -34,7 +34,8 @@ export function validHandDeltaChangePath(root: ObjectValue, path: unknown): bool
 }
 
 /** Restore only on the private cloned envelope; callers publish nothing on any failure. */
-export function restoreHandSplices(baseline: ObjectValue, rebuilt: ObjectValue, wire: unknown, changes: unknown): boolean {
+export function restoreHandSplices(baseline: ObjectValue, rebuilt: ObjectValue, wire: unknown, changes: unknown,
+  publishedBaseline = false): boolean {
   try {
     const sameOptional = (before: ObjectValue, after: ObjectValue, key: string) => object(before) && object(after)
       && Object.hasOwn(before, key) === Object.hasOwn(after, key) && before[key] === after[key]
@@ -70,7 +71,15 @@ export function restoreHandSplices(baseline: ObjectValue, rebuilt: ObjectValue, 
       const cards = [...before.hand.slice(0, edit.prefix), ...edit.insert,
         ...before.hand.slice(edit.prefix + edit.remove)]
       if (!same(keys(cards), edit.resultIds)) return false
-      assignments.push({ player: after, cards: JSON.parse(JSON.stringify(cards)) })
+      // Only the two retained slices come from the sealed recipient view.
+      // Never reuse by ID or let an insertion alias a mutable wire object.
+      if (publishedBaseline && Object.isFrozen(before.hand)) {
+        for (let i = edit.prefix; i < edit.prefix + edit.insert.length; i++)
+          cards[i] = JSON.parse(JSON.stringify(cards[i]))
+        assignments.push({ player: after, cards })
+      } else {
+        assignments.push({ player: after, cards: JSON.parse(JSON.stringify(cards)) })
+      }
     }
     for (const assignment of assignments) assignment.player.hand = assignment.cards
     return true
