@@ -321,7 +321,7 @@ html body:has(.replay-page) .replay-controls .step-line {
 }
 
 @media (min-width:1000px) and (min-height:700px) {
-  html:not([data-l12-battle-portrait]):has(#app .replay-page .board-viewport.mobile-landscape-board[data-table]) #l12-landscape-teleports .mobile-card-inspector-handle-global,
+  html:not([data-l12-battle-portrait]) :is(#app, body) #l12-landscape-teleports:has(> .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table][data-replay]) .mobile-card-inspector-handle-global,
   body:has(#app .replay-page .mobile-landscape-board) > .mobile-card-inspector-handle-global {
     bottom: 92px!important;
     top: auto!important;

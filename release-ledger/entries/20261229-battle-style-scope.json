@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20261229-battle-style-scope",
+  "date": "2026-12-29",
+  "audience": "players",
+  "title": "减少对战中的画面停顿",
+  "changes": [
+    {
+      "category": "battle",
+      "text": "减少出牌和卡牌移动时的画面停顿。",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/MobileBattleDock.vue",
+        "opcgpro-vue/src/l12/game/tableCompact.css",
+        "opcgpro-vue/src/l12/replayControls.css"
+      ]
+    }
+  ]
+}

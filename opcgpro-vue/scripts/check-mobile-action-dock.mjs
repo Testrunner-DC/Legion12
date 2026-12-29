@@ -6,6 +6,16 @@ const board = read('src/l12/game/GameBoard.vue')
 const dock = read('src/l12/game/MobileBattleDock.vue')
 const css = read('src/l12/game/MobileBattleDock.css')
 const portal = read('src/l12/game/BattleDockPortal.vue')
+const compactTable = read('src/l12/game/tableCompact.css')
+const replayControls = read('src/l12/replayControls.css')
+for (const sheet of [compactTable, replayControls]) {
+  assert.doesNotMatch(sheet, /html[^{}]*?:has\(\s*#app\s+[^{}]*?\.board-viewport/,
+    'dock rules must not invalidate the document when a card moves')
+}
+assert.ok(dock.includes(':data-full-table="fullTable || undefined"') && dock.includes(':data-replay="replay || undefined"'))
+assert.ok(compactTable.includes('#l12-landscape-teleports:has(> .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table])'))
+assert.ok(compactTable.includes('#l12-landscape-teleports .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table]:has('))
+assert.ok(replayControls.includes('#l12-landscape-teleports:has(> .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table][data-replay])'))
 const legacy = read('src/l12/game/GameBoard.mobile.css')
 const viewport = read('src/l12/mobileViewport.css')
 const utility = read('src/l12/game/BattleUtilityDock.vue')
@@ -18,7 +28,7 @@ const settings = read('src/l12/site/L12SettingsModal.vue')
 const victory = read('src/l12/game/OsirisVictorySequence.vue')
 const source = board.split('<style scoped>')[1].split('</style>')[0]
 assert.ok(!source.includes('.mobile-battle-dock'), 'dock geometry entered desktop stylesheet')
-assert.ok(board.includes('<MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />'))
+assert.ok(board.includes('<MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" :full-table="fullTable" :replay="replayPlaybackSpeed != null" />'))
 assert.ok(board.includes('class="stage-layout" :inert="boardInteractionSuspended"')
   && ['primary', 'context'].every(lane => dock.includes('class="mobile-battle-dock__' + lane + '" :inert="suspended"')),
   'Suspended boards must also suspend the teleported action lanes')

@@ -51,7 +51,10 @@ html:not([data-l12-battle-portrait]) #app .board-viewport.mobile-landscape-board
   & .battlefield-half .resource-zone .resource-morale-summary {order:0!important}
   & .l12-hand.mobile-primary-hand {justify-content:safe center!important}
 }
-html:not([data-l12-battle-portrait]):has(#app .board-viewport.mobile-landscape-board[data-table]) #l12-landscape-teleports {
+/* Only the teleported dock owns these layout conditions. Watching the board
+   from html invalidates the whole document on unrelated card movements.
+   :is(#app, body) keeps the previous specificity for both nested and sibling hosts. */
+html:not([data-l12-battle-portrait]) :is(#app, body) #l12-landscape-teleports:has(> .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table]) {
   & .mobile-card-inspector-handle-global {top:auto!important;bottom:42px!important;height:32px!important;width:clamp(72px,10.1vw,136px)!important;font-size:11px!important}
   &:has(.collection-overlay:not(.minimized) :is(.order-stage,.library-stage)) .mobile-card-inspector-handle-global:not(.open) {
     top:5px!important;bottom:auto!important
@@ -165,7 +168,7 @@ html[data-l12-battle-portrait] #app .board-viewport[data-table].mobile-landscape
 }
 /* At low heights, put a seat on one line to retain two 44px decision rows. */
 @media(max-height:360px), (max-width:360px) and (orientation:portrait) {
-  html:not([data-l12-battle-portrait]):has(#app .board-viewport[data-table]) #l12-landscape-teleports .mobile-battle-dock:has(.inline-prompt-controls,.combat-resolution-panel,[data-tutorial-action="end-turn"]) {
+  html:not([data-l12-battle-portrait]) :is(#app, body) #l12-landscape-teleports .mobile-battle-dock[data-ui-contract="mobile-battle-dock"][data-full-table]:has(.inline-prompt-controls,.combat-resolution-panel,[data-tutorial-action="end-turn"]) {
     & .mobile-battle-dock__tools {gap:1px!important}
     & .player-panel {height:32px!important;min-height:0!important;padding:0!important}
     & .mobile-roster {min-height:0;height:32px}

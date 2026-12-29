@@ -2505,7 +2505,7 @@ function statusTexts(card: Card) {
   </VariantBoardBar>
   <div class="board-viewport" :data-table="fullTable ? true : undefined" :data-turn="mySideActive ? 'own' : 'rival'" :data-variant="game.variant?.variantId" :data-card-view="shortCards ? 'short' : 'full'"
     @pointerdown.capture="holdCardDisplay" @dragstart="holdCardDisplay" :class="{ 'compact-viewport': compactViewport, 'mobile-landscape-board': mobileLandscapeViewport, 'read-only-board': readOnly, 'referee-both-hands': readOnly && refereeLiveView && showBothHands, 'gm-panel-docked': gmPanelOpen && !compactViewport, 'board-target-active': Boolean(gmPlacement || boardTargetPrompt), 'board-slot-active': Boolean(boardSlotPrompt), 'board-control-expanded': !boardControlMinimized && Boolean(gmPlacement || boardTargetPrompt || boardSlotPrompt), 'board-unavailable': boardInteractionSuspended }" :data-l12-battle-layout="mobileLandscapeViewport ? 'mobile' : 'desktop'" :data-l12-mobile-landscape="mobileLandscapeViewport ? 'true' : undefined" :data-l12-board-unavailable="boardInteractionSuspended ? 'true' : undefined">
-    <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" />
+    <MobileBattleDock v-if="mobileLandscapeViewport" :suspended="boardInteractionSuspended" :full-table="fullTable" :replay="replayPlaybackSpeed != null" />
     <Teleport :to="landscapeTeleportTarget()">
       <div v-if="boardInteractionSuspended && game.phase !== 'GameOver'" class="board-unavailable-veil" data-l12-board-unavailable="true" role="alert" aria-live="assertive">
         <div class="recovery-message"
