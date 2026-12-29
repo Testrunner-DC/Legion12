@@ -181,4 +181,70 @@ public sealed class DailyStorageMaintenanceTests
         Assert.Contains("耗尽", owner.WithMaintenanceStatus(view).Conclusion);
         Assert.Equal("critical", owner.WithMaintenanceStatus(view with { Health = "critical" }).Health);
     }
+
+    [Fact]
+    public async Task DailyDetailIsBoundedAndCapturesFailureWithoutClaimingSuccess()
+    {
+        var path = Database();
+        var now = new DateTimeOffset(2026, 9, 10, 4, 0, 0, TimeSpan.FromHours(8));
+        await using var recorder = Recorder(path);
+        Assert.True(await recorder.RunDailyStorageMaintenanceIfDueAsync(async token =>
+        {
+            await MatchRecorder.RunStorageSlicesAsync(now,
+                [("Audit lifecycle", _ => throw new IOException("private text"))],
+                token, observe: recorder.ObserveStorageSlice);
+        }, now));
+        await using var connection = new SqliteConnection($"Data Source={path}");
+        await connection.OpenAsync();
+        var inspect = connection.CreateCommand();
+        inspect.CommandText = "SELECT detail_json FROM storage_daily_detail;";
+        var detail = (string)(await inspect.ExecuteScalarAsync())!;
+        Assert.Contains("failed", detail);
+        Assert.DoesNotContain("private text", detail);
+        Assert.True(detail.Length < 2048);
+        Assert.True(await recorder.RunDailyStorageMaintenanceIfDueAsync(_ => Task.CompletedTask, now.AddDays(1)));
+        inspect.CommandText = "SELECT COUNT(*) FROM storage_daily_detail;";
+        Assert.Equal(1L, await inspect.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task OperatorRequestChecksVersionExpiryAndPersistsASeparateOneShotCursor()
+    {
+        var path = Database();
+        var now = DateTimeOffset.UtcNow;
+        var release = new string('a',40);
+        var request = release + " " + Guid.NewGuid().ToString("N");
+        var root = "/opt/legion12-releases/" + release + "-stamp/publish";
+        Assert.True(L12RoomManager.ValidAuditRequest(release, root, request, now, now));
+        Assert.False(L12RoomManager.ValidAuditRequest(release, root, request, now.AddMinutes(-45), now));
+        Assert.False(L12RoomManager.ValidAuditRequest(release, root, request, now.AddSeconds(1), now));
+        Assert.False(L12RoomManager.ValidAuditRequest(release, "/opt/test", request, now, now));
+        Assert.False(L12RoomManager.ValidAuditRequest(release, root, "b" + request[1..], now, now));
+        var calls = 0;
+        Task<L12AuditLifecycleResult> Work(long cursor, CancellationToken token)
+        {
+            calls++;
+            Assert.Equal(calls == 1 ? 0 : 123, cursor);
+            return Task.FromResult(new L12AuditLifecycleResult(1, 0, 10, calls == 1 ? 123 : 0));
+        }
+        await using (var first = Recorder(path))
+        {
+            await first.RunAuditCatchUpAsync(request, now, () => true, Work, default);
+            Assert.Equal(0, calls);
+            await first.RunAuditCatchUpAsync(request, now, () => false, Work, default);
+            await first.RunAuditCatchUpAsync(request, now, () => false, Work, default);
+            Assert.Equal(1, calls);
+        }
+        await using var second = Recorder(path);
+        await second.RunAuditCatchUpAsync(request, now.AddMinutes(1), () => false, Work, default);
+        await second.RunAuditCatchUpAsync(request, now.AddMinutes(2), () => false, Work, default);
+        Assert.Equal(2, calls);
+        await using var connection = new SqliteConnection($"Data Source={path}");
+        await connection.OpenAsync();
+        var inspect = connection.CreateCommand();
+        inspect.CommandText = "SELECT outcome || ':' || archived || ':' || scanned FROM storage_audit_catchup";
+        Assert.Equal("completed:2:20", await inspect.ExecuteScalarAsync());
+        inspect.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name='storage_daily_maintenance'";
+        Assert.Equal(0L, await inspect.ExecuteScalarAsync());
+    }
 }

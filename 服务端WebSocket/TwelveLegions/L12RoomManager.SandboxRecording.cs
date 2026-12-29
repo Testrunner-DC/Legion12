@@ -81,6 +81,18 @@ public sealed partial class L12RoomManager
         return result;
     }
 
+    // The replay room sweep has its own five-minute cadence. A pending storage
+    // claim may resume sooner. Keep the same serial owner and foreground guards.
+    internal async Task CheckDailyStorageAsync(CancellationToken token)
+    {
+        if (!TryDeploymentGuard(admission: false, out var guard)) return;
+        using var deployment = guard;
+        var now = _utcNow();
+        await _recorder.RunDailyStorageMaintenanceIfDueAsync(
+            ct => RunScheduledStorageCleanupAsync(now, ct), now, token);
+    }
+
+    private DateOnly? _auditCompleted;
     private async Task<L12SandboxReplayCleanupResult> RunScheduledStorageCleanupAsync(
         DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -94,6 +106,13 @@ public sealed partial class L12RoomManager
                 .Select(room => room.Game!.State.MatchId).ToArray();
             replayCleanup = await _recorder.RunSandboxReplayCleanupIfDueAsync(
                 activeSandboxMatches, now, token, _platform is null ? null : _platform.UnresolvedReplayEvidence);
+            _recorder.ReportStorageProgress("Sandbox", new { replayCleanup.Ran, replayCleanup.Deleted });
+        }
+        async Task Cards(CancellationToken token)
+        {
+            if (retentionEnvironment == "testrun") return;
+            var (compacted, pruned) = await _recorder.RunCardFactStorageMaintenanceIfDueAsync(now, token);
+            _recorder.ReportStorageProgress("Card analytics", new { compacted, pruned });
         }
         async Task PlayerReplay(CancellationToken token)
         {
@@ -108,21 +127,32 @@ public sealed partial class L12RoomManager
                     activeMatchIds: activeMatches, utcNow: now, cancellationToken: token,
                     evidenceProvider: _platform is null ? null : _platform.UnresolvedReplayEvidence);
             else
-                await _recorder.RunPlayerReplayCleanupIfDueAsync(activeMatchIds: activeMatches,
+            {
+                var result = await _recorder.RunPlayerReplayCleanupIfDueAsync(activeMatchIds: activeMatches,
                     utcNow: now, cancellationToken: token,
                     evidenceProvider: _platform is null ? null : _platform.UnresolvedReplayEvidence);
+                _recorder.ReportStorageProgress("Player replay", new
+                {
+                    result.Ran, result.PurgedMatches, result.ClearedPayloadBytes, result.HasMoreEligibleMatches
+                });
+            }
         }
         async Task Audit(CancellationToken token)
         {
-            if (_platform is null) return;
+            var day = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(8)).Date);
+            if (_platform is null || _auditCompleted == day) return;
             var holds = await _recorder.ReadAuditRetentionHoldsAsync(token);
             var active = _rooms.Values.Where(room => room.Game is not null).Select(room => room.Game!.State.MatchId);
-            _platform.RunAuditLifecycle(now, holds.Concat(active).Distinct().ToArray(), token);
+            var audit = _platform.RunAuditLifecycle(now, holds.Concat(active).Distinct().ToArray(), token,
+                _recorder.DeferStorageForGameplay);
+            _recorder.ReportStorageProgress("Audit lifecycle", audit);
+            if (audit.Deferred || audit.NextCursor != 0) _recorder.RequestStorageContinuation();
+            else _auditCompleted = day;
         }
         var pending = await MatchRecorder.RunStorageSlicesAsync(now,
-            [("Sandbox", Sandbox), ("Card analytics", token => retentionEnvironment == "testrun"
-                ? Task.CompletedTask : _recorder.RunCardFactStorageMaintenanceIfDueAsync(now,token)),
-             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken, _recorder.StorageSliceOffset, _recorder.DeferStorageForGameplay);
+            [("Sandbox", Sandbox), ("Card analytics", Cards),
+             ("Player replay", PlayerReplay), ("Audit lifecycle", Audit)], cancellationToken, _recorder.StorageSliceOffset,
+            _recorder.DeferStorageForGameplay, _recorder.ObserveStorageSlice);
         if (pending) _recorder.RequestStorageContinuation();
         return replayCleanup;
     }

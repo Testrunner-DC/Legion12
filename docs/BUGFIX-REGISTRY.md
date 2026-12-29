@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## STORAGE-20261230｜低峰续做间隔与审计归档进度
+
+- 正式 85130c93 自动窗口终态 backlog。对照当日三轮记录，外层检查受沙盒五分钟间隔和完成后计时限制，源审计扫描无续做信号。检查四项消费者、前台争用、取消和 SQLite 回执。无法从原日志追溯单项耗时。
+- L12WebSocketServer、L12RoomManager.SandboxRecording 和 MatchRecorder.StorageMaintenance 分开处理两种间隔，保存最新一次分项证据。L12PlatformStore.AuditLifecycle 在同一把锁内统一更新已提交事件的回退镜像。MatchRecorder.AuditCatchUp 使用独立单例进度与部署守卫。
+- DailyStorageMaintenanceTests、StorageMaintenanceAdmissionTests、ControlPlaneAuditLifecycleTests 覆盖取消、窗口、领取、提交后故障、保护和重启。以真实下一自然窗口的 storage_daily_detail 验收调度，人工追赶不能代替。
+
 ## PLATFORM-20261229-SPLIT｜离线分表排位写入退化
 
 - 状态：local_verified_not_deployed

@@ -5423,7 +5423,9 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                         nextReplayMaintenance = Stopwatch.GetTimestamp()
                             + (long)(_sandboxReplayMaintenanceInterval.TotalSeconds * Stopwatch.Frequency);
                     }
+                    else await _rooms.CheckDailyStorageAsync(cancellationToken);
                     await SendManyAsync(await _rooms.RunInactiveRoomMaintenanceAsync(cancellationToken), cancellationToken);
+                    await _rooms.CheckAuditCatchUpAsync(cancellationToken);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

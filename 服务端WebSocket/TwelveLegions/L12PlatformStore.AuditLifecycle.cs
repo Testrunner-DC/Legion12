@@ -6,7 +6,8 @@ using Microsoft.Data.Sqlite;
 
 namespace TwelveLegions.Server;
 
-internal sealed record L12AuditLifecycleResult(int Archived, int ExpiredSegments, int Scanned);
+internal sealed record L12AuditLifecycleResult(int Archived, int ExpiredSegments, int Scanned,
+    long NextCursor = 0, bool Deferred = false, bool MirrorChanged = false);
 
 public sealed partial class L12PlatformStore
 {
@@ -54,23 +55,34 @@ public sealed partial class L12PlatformStore
     }
 
     internal L12AuditLifecycleResult RunAuditLifecycle(DateTimeOffset now,
-        IReadOnlyCollection<string> protectedMatchIds, CancellationToken cancellationToken = default)
+        IReadOnlyCollection<string> protectedMatchIds, CancellationToken cancellationToken = default,
+        Func<bool>? shouldYield = null, long? catchUpCursor = null)
     {
         IDisposable? deployment;
         try { deployment = EnterDeploymentMutation(); }
-        catch (L12DeploymentBarrierClosedException) { return new(0, 0, 0); }
+        catch (L12DeploymentBarrierClosedException) { return new(0, 0, 0, catchUpCursor ?? 0, Deferred: true); }
         using var deploymentGuard = deployment;
         ArgumentNullException.ThrowIfNull(protectedMatchIds);
         cancellationToken.ThrowIfCancellationRequested();
         // Do not queue a long wait behind a player/admin mutation for background cleanup.
-        if (!Monitor.TryEnter(_gate)) return new(0, 0, 0);
+        if (!Monitor.TryEnter(_gate)) return new(0, 0, 0, catchUpCursor ?? 0, Deferred: true);
         try
         {
             if (!_storageWritable) throw new L12PlatformStorageUnavailableException("审计清理需要可写事务存储");
             using var connection = OpenDatabase(_databasePath, readOnly: false);
             var protects = BuildAuditProtection(protectedMatchIds,cancellationToken);
-            var expired = MaintainAuditLifecycleSegments(connection, now, protects, cancellationToken);
-            expired += ExpireLegacyAuditSegments(connection, now, protects, cancellationToken);
+            // Catch-up cannot expire files or advance the daily cursor.
+            var expired = 0;
+            if (catchUpCursor is null)
+            {
+                expired = MaintainAuditLifecycleSegments(connection, now, protects, cancellationToken);
+                expired += ExpireLegacyAuditSegments(connection, now, protects, cancellationToken);
+            }
+            long cursor = catchUpCursor ?? long.Parse(ReadMeta(connection, "audit_lifecycle_scan_rowid") ?? "0",
+                System.Globalization.CultureInfo.InvariantCulture);
+            var deferred = false;
+            var moved = new HashSet<string>(StringComparer.Ordinal);
+            var mirrorChanged = false;
             var archived = 0;
             var scannedCount = 0;
             try
@@ -78,7 +90,7 @@ public sealed partial class L12PlatformStore
                 for (var batch = 0; batch < 10; batch++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var cursor = ReadMeta(connection, "audit_lifecycle_scan_rowid") ?? "0";
+                    if (shouldYield?.Invoke() == true) { deferred = true; break; }
                     using var query = connection.CreateCommand();
                     query.CommandText = """
                         SELECT rowid,id,created_utc,
@@ -97,7 +109,7 @@ public sealed partial class L12PlatformStore
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             scanned++;
-                            lastRow = reader.GetInt64(0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            lastRow = reader.GetInt64(0);
                             if (reader.IsDBNull(3)) continue; // oversized evidence is not silently discarded
                             var created = DateTimeOffset.Parse(reader.GetString(2));
                             if (created >= now.AddDays(-30)) continue;
@@ -113,28 +125,37 @@ public sealed partial class L12PlatformStore
                         }
                     if (eligible.Count > 0)
                     {
-                        ArchiveAndMoveAuditBatch(connection, eligible.ToArray(), now, cancellationToken);
+                        ArchiveAndMoveAuditBatch(connection, eligible.ToArray(), now, cancellationToken, moved);
                         archived += eligible.Count;
                     }
-                    using var progress = connection.CreateCommand();
-                    progress.CommandText = """
-                        INSERT INTO storage_meta(key,value) VALUES('audit_lifecycle_scan_rowid',$cursor)
-                        ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-                        """;
-                    progress.Parameters.AddWithValue("$cursor", scanned < AuditLifecycleBatch ? "0" : lastRow);
-                    progress.ExecuteNonQuery();
+                    cursor = scanned < AuditLifecycleBatch ? 0 : lastRow;
+                    if (catchUpCursor is null)
+                    {
+                        using var progress = connection.CreateCommand();
+                        progress.CommandText = """
+                            INSERT INTO storage_meta(key,value) VALUES('audit_lifecycle_scan_rowid',$cursor)
+                            ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+                            """;
+                        progress.Parameters.AddWithValue("$cursor", cursor.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        progress.ExecuteNonQuery();
+                    }
                     scannedCount += scanned;
                     if (scanned < AuditLifecycleBatch) break;
                 }
             }
             finally
             {
-                // One mirror write per window, not one full-platform rewrite per source batch.
-                // A crash before this point is fenced by exact migration IDs on load and INSERT.
-                if (archived > 0) Save(false);
+                // Only committed IDs (including a fault immediately after COMMIT).
+                // With _gate held, reconcile once, before releasing the mirror to readers.
+                if (moved.Count != 0 && _data.AdminAudit.RemoveAll(row => moved.Contains(row.Id)) != 0)
+                {
+                    mirrorChanged = true;
+                    _lastCommittedSnapshot = SerializeRollbackState(_data);
+                    Save(false);
+                }
             }
             L12Log.Info("platformstore-auditlifecycle", $"Audit lifecycle: scanned={scannedCount};archived={archived};expiredSegments={expired}");
-            return new(archived, expired, scannedCount);
+            return new(archived, expired, scannedCount, cursor, deferred, mirrorChanged);
         }
         finally { Monitor.Exit(_gate); }
     }
@@ -190,7 +211,7 @@ public sealed partial class L12PlatformStore
     }
 
     private void ArchiveAndMoveAuditBatch(SqliteConnection connection, AuditArchiveEvent[] events,
-        DateTimeOffset now, CancellationToken token)
+        DateTimeOffset now, CancellationToken token, HashSet<string> committed)
     {
         var id = Guid.NewGuid().ToString("N");
         var file = $"lifecycle-{id}.jsonl.gz";
@@ -256,11 +277,7 @@ public sealed partial class L12PlatformStore
             AuditLifecycleFailureInjector?.Invoke("before-source-commit");
             transaction.Commit();
         }
-        var moved = events.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
-        // SQLite can contain older independent events outside the hot audit window.
-        // Rebuild before any post-commit failure only when the in-memory rows changed.
-        if (_data.AdminAudit.RemoveAll(row => moved.Contains(row.Id)) != 0)
-            _lastCommittedSnapshot = SerializeRollbackState(_data);
+        foreach (var item in events) committed.Add(item.Id);
         AuditLifecycleFailureInjector?.Invoke("after-source-commit");
     }
 

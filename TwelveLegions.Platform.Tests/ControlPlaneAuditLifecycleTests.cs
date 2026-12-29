@@ -266,4 +266,50 @@ public sealed class ControlPlaneAuditLifecycleTests
         Assert.Equal(0,f.Count("audit_archive_segments"));
         Assert.Equal(0,f.Count("audit_legacy_expiration_intents"));
     }
+
+    [Fact]
+    public void HotAuditMovesRebuildRollbackOnceAndYieldResumesAtCommittedBoundary()
+    {
+        using var f = new Fixture();
+        f.Seed(Enumerable.Range(0, 240).Select(i => ($"hot-{i}", 42d, "content", "item")).ToArray());
+        var before = Rollback(f.Store);
+        var commits = 0;
+        f.Store.AuditLifecycleFailureInjector = stage =>
+        {
+            if (stage != "after-source-commit") return;
+            commits++;
+            Assert.Same(before, Rollback(f.Store));
+        };
+        var first = f.Store.RunAuditLifecycle(f.Now, [], shouldYield: () => commits >= 2, catchUpCursor: 0);
+        Assert.True(first.Deferred);
+        Assert.True(first.MirrorChanged);
+        Assert.Equal(200, first.Archived);
+        Assert.Equal(2, commits);
+        Assert.True(first.NextCursor > 0);
+        Assert.NotSame(before, Rollback(f.Store));
+        TwelveLegions.Platform.Tests.PlatformRollbackMemoryTests.AssertCompleteCache(f.Store);
+        f.Reload();
+        var next = f.Store.RunAuditLifecycle(f.Now, [], catchUpCursor: first.NextCursor);
+        Assert.Equal(40, next.Archived);
+        Assert.Equal(0, next.NextCursor);
+        Assert.Equal(240, f.Count("admin_audit_migrations"));
+        Assert.Equal(0, f.Count("admin_audit_events"));
+        Assert.Null(f.Scalar("SELECT value FROM storage_meta WHERE key='audit_lifecycle_scan_rowid'"));
+        f.Reload();
+        Assert.Equal(0, f.Store.RunAuditLifecycle(f.Now, [], catchUpCursor: 0).Archived);
+        Assert.Equal(3, f.Count("audit_lifecycle_segments"));
+    }
+
+    [Fact]
+    public void ExplicitPassRespectsHoldsAndNeverExpiresArchives()
+    {
+        using var f = new Fixture();
+        f.Seed(("pinned", 42, "content", "held"), ("move", 42, "content", "free"));
+        Assert.Equal(1, f.Store.RunAuditLifecycle(f.Now, ["held"], catchUpCursor: 0).Archived);
+        var after = f.Store.RunAuditLifecycle(f.Now.AddDays(190), ["held"], catchUpCursor: 0);
+        Assert.Equal(0, after.Archived);
+        Assert.Equal(0, after.ExpiredSegments);
+        Assert.Equal(1, f.Count("audit_lifecycle_segments"));
+        Assert.Equal(1, f.Count("admin_audit_events"));
+    }
 }

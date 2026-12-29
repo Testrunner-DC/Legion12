@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261230-audit-maintenance-internal",
+  "date": "2026-12-30",
+  "audience": "internal",
+  "reason": "内部审计迁出、低峰重试与受控运维追赶，未改玩家功能与保留期限。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AuditLifecycle.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.SandboxRecording.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.StorageMaintenance.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.AuditCatchUp.cs"
+  ]
+}

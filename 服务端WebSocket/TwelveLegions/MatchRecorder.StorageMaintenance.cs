@@ -39,7 +39,8 @@ public sealed partial class MatchRecorder
 
     internal static async Task<bool> RunStorageSlicesAsync(DateTimeOffset now,
         IReadOnlyList<(string Name, Func<CancellationToken,Task> Run)> work,
-        CancellationToken cancellationToken, int offset = 0, Func<bool>? shouldYield = null)
+        CancellationToken cancellationToken, int offset = 0, Func<bool>? shouldYield = null,
+        Action<string, string, long>? observe = null)
     {
         if (work.Count == 0) return false;
         var pending = false;
@@ -48,14 +49,14 @@ public sealed partial class MatchRecorder
         // permanently starve audit expiry (or vice versa). Never parallelize SQLite writers.
         for (var step = 0; step < work.Count; step++)
         {
-            if (cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested || shouldYield?.Invoke() == true)
             {
                 for (int skip = step; skip < work.Count; skip++)
-                    L12Log.Info("matchrecorder-storagemaintenance",
-                        $"Slice {work[(first + skip) % work.Count].Name} not-started");
+                    observe?.Invoke(work[(first + skip) % work.Count].Name,
+                        cancellationToken.IsCancellationRequested ? "not-started" : "yielded", 0);
                 cancellationToken.ThrowIfCancellationRequested();
+                return true;
             }
-            if (shouldYield?.Invoke() == true) return true;
             var item = work[(first + step) % work.Count];
             using var slice = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             slice.CancelAfter(TimeSpan.FromSeconds(3));
@@ -80,11 +81,23 @@ public sealed partial class MatchRecorder
                 pending |= result != "returned";
                 // A successful callback may have no due work. Don't claim that data was purged.
                 var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                observe?.Invoke(item.Name, result, (long)elapsed.TotalMilliseconds);
                 L12Log.Info("matchrecorder-storagemaintenance", $"Slice {item.Name} result={result} elapsedMs={elapsed.TotalMilliseconds:F1}");
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
         return pending;
+    }
+
+    private readonly Dictionary<string, object> _sliceResults = new();
+    private readonly Dictionary<string, object> _sliceProgress = new();
+    private bool _sliceFailed;
+    internal void ReportStorageProgress(string name, object progress) => _sliceProgress[name] = progress;
+
+    internal void ObserveStorageSlice(string name, string result, long elapsedMs)
+    {
+        _sliceResults[name] = new { result, elapsedMs };
+        _sliceFailed |= result == "failed";
     }
 
     private bool _storageBacklog;
@@ -203,6 +216,9 @@ public sealed partial class MatchRecorder
             _yieldedToGameplay = false;
             _storageBacklog = false;
             _storageMismatch = false;
+            _sliceResults.Clear();
+            _sliceProgress.Clear();
+            _sliceFailed = false;
             StorageSliceOffset = (int)(now - start).TotalMinutes;
 
             var outcome = "window-completed";
@@ -213,7 +229,8 @@ public sealed partial class MatchRecorder
                 _inStorageWindow = true;
                 await work(budget.Token);
                 budget.Token.ThrowIfCancellationRequested();
-                if (_storageBacklog) outcome = "backlog";
+                if (_sliceFailed) outcome = "failed";
+                else if (_storageBacklog) outcome = "backlog";
                 else if (_storageMismatch) outcome = "mismatch";
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && budget.IsCancellationRequested)
@@ -228,15 +245,35 @@ public sealed partial class MatchRecorder
             finally
             {
                 _inStorageWindow = false;
-                var finish = connection.CreateCommand();
+                using var transaction = connection.BeginTransaction();
+                using var finish = connection.CreateCommand();
+                finish.Transaction = transaction;
                 finish.CommandText = """
                     UPDATE storage_daily_maintenance SET finished_utc=$now,outcome=$outcome
-                    WHERE singleton_id=1 AND window_utc=$window;
+                    WHERE singleton_id=1 AND window_utc=$window AND started_utc=$started;
                     """;
                 finish.Parameters.AddWithValue("$now", _utcNow().ToUniversalTime().ToString("O"));
                 finish.Parameters.AddWithValue("$outcome", outcome);
                 finish.Parameters.AddWithValue("$window", start.ToString("O"));
-                await finish.ExecuteNonQueryAsync(CancellationToken.None);
+                finish.Parameters.AddWithValue("$started", now.ToString("O"));
+                if (await finish.ExecuteNonQueryAsync(CancellationToken.None) != 1)
+                    throw new InvalidOperationException("Storage claim changed");
+                using var detail = connection.CreateCommand();
+                detail.Transaction = transaction;
+                detail.CommandText = """
+                    CREATE TABLE IF NOT EXISTS storage_daily_detail(
+                        singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1), detail_json TEXT NOT NULL);
+                    INSERT INTO storage_daily_detail(singleton_id,detail_json) VALUES(1,$detail)
+                        ON CONFLICT(singleton_id) DO UPDATE SET detail_json=excluded.detail_json;
+                    """;
+                detail.Parameters.AddWithValue("$detail", System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    started = now, outcome, budgetMs = StorageCleanupBudget.TotalMilliseconds,
+                    yielded = _yieldedToGameplay, mismatch = _storageMismatch, backlog = _storageBacklog,
+                    results = _sliceResults, progress = _sliceProgress
+                }));
+                await detail.ExecuteNonQueryAsync(CancellationToken.None);
+                transaction.Commit();
                 _lastSweep = new(start, outcome);
                 var next = start.AddDays(1);
                 if ((outcome is "backlog" or "budget-exhausted") && now.AddMinutes(1) < start + CleanupStartWindow)
