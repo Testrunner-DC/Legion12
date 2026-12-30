@@ -115,6 +115,101 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
         Assert.All(entries, e => Assert.NotEmpty(e.Model.Keep));
     }
 
+    // Opt-in only. Each test owns a fresh store, recorder and simulated clock.
+    // No production listener, remote database, external credentials or live queue.
+    [Fact]
+    public async Task MeasureIsolatedRooms()
+    {
+        if (Environment.GetEnvironmentVariable("L12_BOT_BENCHMARK") is not { } input) return;
+        int count = int.Parse(input);
+        Assert.Contains(count, new[] { 1, 3, 6 });
+        var directory = Environment.GetEnvironmentVariable("L12_OFFLINE_MODEL_TEST");
+        var pool = Assert.IsType<L12RankedBots>(L12RankedBots.Load(_catalog, directory));
+        _now = new DateTimeOffset(2026, 12, 30, 11, 30, 0, TimeSpan.FromHours(8));
+        Assert.True(pool.Matches(_store.CaptureOperationsPolicy().ForRankedMatch(_now)));
+        await _recorder.InitializeAsync();
+        var manager = new L12RoomManager(_catalog, _recorder, _store, () => _now)
+            { BotPool = pool, RankedBotRoomLimit = count };
+        var origin = _now;
+        var rooms = new List<(string Human, Guid Session, string Match, L12GameEngine Game,
+            L12RankedBots.Entry Brain, L12RankedBotStrategy.Memory Memory)>();
+        var bots = new HashSet<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var human = Human(manager, $"probe{i:D3}");
+            // Queue serially with equal simulated start times. No tick runs until all have paired.
+            _now = origin;
+            await manager.JoinMatchmakingAsync(human.Session, "ranked", null);
+            _now = origin.AddSeconds(501);
+            var match = Match(await manager.PollMatchmakingAsync(human.Session), human.Session);
+            Assert.NotNull(match);
+            var bot = Assert.Single(await _recorder.BotStartsAsync(human.Id, _now));
+            Assert.True(bots.Add(bot));
+            var map = (System.Collections.IEnumerable)typeof(L12RoomManager)
+                .GetField("_rooms", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(manager)!;
+            var game = map.Cast<object>().Select(pair => pair.GetType().GetProperty("Value")!.GetValue(pair)!)
+                .Select(room => (L12GameEngine)room.GetType().GetProperty("Game")!.GetValue(room)!)
+                .Single(g => g.State.MatchId == match);
+            rooms.Add((human.Id, human.Session, match, game, pool.For(bot), new()));
+        }
+
+        var times = new List<double>();
+        int botRevisions = 0, humanRevisions = 0, activeSeconds = 0, humanRejected = 0;
+        var process = System.Diagnostics.Process.GetCurrentProcess();
+        process.Refresh();
+        var cpuStart = process.TotalProcessorTime;
+        var memoryAtStart = process.WorkingSet64;
+        var maxResident = memoryAtStart;
+        var allocated = GC.GetTotalAllocatedBytes(true);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        for (int tick = 0; tick < 120; tick++)
+        {
+            _now = _now.AddSeconds(1);
+            var active = rooms.Where(r => r.Game.State.Phase != L12Phase.GameOver).ToArray();
+            if (active.Length == 0) break;
+            activeSeconds += active.Length;
+            long before = active.Sum(r => (long)r.Game.State.Revision);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            await manager.TickRankedClocksAsync(_now);
+            times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            botRevisions += (int)(active.Sum(r => (long)r.Game.State.Revision) - before);
+            foreach (var room in active)
+            {
+                var s = room.Game.State;
+                if (s.Phase == L12Phase.GameOver) continue;
+                int actor = s.PendingPrompts.FirstOrDefault()?.PlayerIndex ?? s.ResponseWindow?.PriorityPlayer ??
+                    (s.Phase == L12Phase.Mulligan ? (s.Players[1].MulliganDone ? 0 : 1)
+                    : s.PendingDefense is {Stage:L12CombatStage.DefenseChoice} defense ? 1-defense.AttackerPlayer : s.ActivePlayer);
+                if (actor != 1) continue;
+                var snap = room.Game.SnapshotFor(1);
+                var cmd = L12RankedBotStrategy.Decide(_catalog, snap, room.Brain.Model, room.Brain.Weights, room.Memory);
+                room.Memory.Record(cmd, snap);
+                await manager.HandleActionAsync(room.Session, JsonSerializer.SerializeToElement(cmd, Json));
+                if (s.Revision != snap.Revision) humanRevisions++;
+                else humanRejected++;
+            }
+            process.Refresh();
+            maxResident = Math.Max(maxResident, process.WorkingSet64);
+        }
+        process.Refresh();
+        var cpu = (process.TotalProcessorTime - cpuStart).TotalMilliseconds;
+        times.Sort();
+        var result = new { count, ticks = times.Count, activeSeconds, botRevisions, humanRevisions, humanRejected,
+            elapsedMs = elapsed.ElapsedMilliseconds, cpuMs = cpu, residentStart = memoryAtStart, maxResident,
+            allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocated,
+            tickP95 = times[(times.Count - 1) * 95 / 100], tickMax = times[^1] };
+        Assert.True(botRevisions >= count * 3 && humanRevisions >= count * 3);
+        foreach (var room in rooms)
+        {
+            if (room.Game.State.Phase != L12Phase.GameOver)
+                await manager.HandleActionAsync(room.Session, JsonSerializer.SerializeToElement(new { type = "surrender" }));
+            Assert.NotNull(_store.RankedSettlement(room.Match, room.Human));
+            Assert.Contains(room.Match, _store.ReadCommittedStatisticsExclusions().MatchIds);
+        }
+        Console.WriteLine("LOAD " + JsonSerializer.Serialize(result));
+    }
+
     [Fact]
     public async Task HumanPriorityAndDefaultOff()
     {

@@ -116,9 +116,26 @@ public sealed partial class RankedBotTrainingTests
                     }
                 return sum;
             }
-            var w = candidates.MaxBy(candidate => Score(candidate, 12300 + i * 100, 10))!;
+            Weights[] grid = picks[i].Deck.MasterId switch
+            {
+                "S02-01M1" => [.. candidates, new(50,5,0,4), new(50,5,0,6), new(50,5,0,8),
+                    new(45,8,60,5,2000), new(60,8,-60,7,2000), new(40,10,70,8,2000)],
+                "S01-01M2" or "S01-02M3" => [.. candidates, new(45,9,60,2,2000),
+                    new(60,10,-60,2,2000), new(35,4,60,2,4000)],
+                _ => candidates
+            };
+            var w = grid.MaxBy(candidate =>
+            {
+                int score=Score(candidate,12300+i*100,10);
+                output.WriteLine($"grid {picks[i].Deck.MasterId} {candidate} {score}");
+                return score;
+            })!;
             int before = Score(Baseline, 51200 + i * 100, 15);
             int after = Score(w, 51200 + i * 100, 15);
+            // Report once on disjoint seeds after locking the fallback. Never use this to choose weights.
+            int oldFinal=Score(Baseline,81100+i*100,15);
+            int newFinal=Score(after>=before?w:Baseline,81100+i*100,15);
+            output.WriteLine($"final {picks[i].Deck.MasterId} {oldFinal} -> {newFinal}");
             output.WriteLine($"baseline={before} candidate={after} {picks[i].Deck.MasterId}");
             output.WriteLine("PROFILE " + JsonSerializer.Serialize(new
             {
@@ -130,12 +147,12 @@ public sealed partial class RankedBotTrainingTests
                 Baseline,
                 HoldoutGames = 30,
                 Before = before,
-                After = after
+                After = after, oldFinal, newFinal
             }, Json));
         }
         timings.Sort();
         output.WriteLine($"runs={all.Count} commands={all.Sum(r => r.Commands)} plays={all.Sum(r => r.Plays)} attacks={all.Sum(r => r.Attacks)} responses={all.Sum(r => r.Responses)} abilities={all.Sum(r => r.Abilities)} rejected={all.Sum(r => r.Rejected)} p95_ms={timings[timings.Count * 95 / 100]:F4} active={string.Join(',', seen)}");
-        Assert.Equal(720, all.Count);
+        Assert.Equal(1320, all.Count);
         Assert.True(all.Sum(r => r.Attacks) > 0 && all.Sum(r => r.Plays) > 0);
         Assert.True(seen.SetEquals(policy.DisasterCardIds), "Not all season disasters reached active play");
     }

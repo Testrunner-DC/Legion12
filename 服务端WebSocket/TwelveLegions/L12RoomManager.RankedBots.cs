@@ -7,6 +7,7 @@ public sealed partial class L12RoomManager
     // If a restart disables new bot matches, finish admitted rooms using the pinned game deck.
     private static readonly L12RankedBotStrategy.Model RecoveryModel = new([], [], [], [], [], [], 50, 30, 20);
     private static readonly L12RankedBotStrategy.Weights RecoveryWeights = new(50, 5, 0);
+    internal int RankedBotRoomLimit { get; init; } = 2;
     internal L12RankedBots? BotPool { get; set; }
     private sealed class BotTurn
     {
@@ -24,7 +25,7 @@ public sealed partial class L12RoomManager
         var occupied = _sessions.Values.Where(s => s.IsVirtual && L12RankedBots.IsBot(s.AccountId)
             && s.RoomCode is { } code && _rooms.TryGetValue(code, out var room)
             && !room.Closed && room.Game?.State.Phase != L12Phase.GameOver).Select(s => s.AccountId).ToHashSet();
-        if (occupied.Count >= 2) return null;
+        if (occupied.Count >= RankedBotRoomLimit) return null;
         var starts = await _recorder.BotStartsAsync(entry.AccountId, _utcNow());
         if (starts.Count >= 10) return null;
         var id = L12RankedBots.Ids.Where(id => !occupied.Contains(id) && starts.Count(other => other == id) < 2)

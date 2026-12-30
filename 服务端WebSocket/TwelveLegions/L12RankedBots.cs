@@ -21,7 +21,7 @@ internal sealed class L12RankedBots
     private sealed record Selection(L12PresetDeckDefinition Deck);
     private sealed record CandidateFile(string VersionId, Selection Selection, Model Model, Weights Candidate,
         Weights Baseline, int Before, int After);
-    private sealed record SeasonFile(string SeasonId, long Revision, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
+    private sealed record SeasonFile(string SeasonId, long Revision, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt,
         string[] Disasters, L12CardRestrictionConfig[] Restrictions);
     private readonly Entry[] _entries;
     private readonly L12OperationsPolicySnapshot _policy;
@@ -58,7 +58,7 @@ internal sealed class L12RankedBots
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");
         var season = Read<SeasonFile>("season");
-        if (season.Revision <= 0 || season.StartsAt >= season.EndsAt || string.IsNullOrWhiteSpace(season.SeasonId)
+        if (season.Revision <= 0 || season.StartsAt.HasValue != season.EndsAt.HasValue || season.StartsAt >= season.EndsAt || string.IsNullOrWhiteSpace(season.SeasonId)
             || season.Restrictions is null || season.Disasters is not { Length: 10 }
             || season.Disasters.Distinct().Count() != 10 || season.Disasters.Any(id => catalog.Cards[id].CardType != "destruction"))
             throw new InvalidDataException("排位陪练赛季无效");
@@ -75,7 +75,8 @@ internal sealed class L12RankedBots
             if (data.VersionId != $"offline-{season.SeasonId}-{season.Revision}" || data.Selection.Deck.MasterId != master
                 || !L12DeckValidator.TryValidatePreset(catalog, data.Selection.Deck, out _, season.Restrictions)
                 || data.Model is not { Keep: not null, Opening: not null, Combo: not null, Ban: not null, Pick: not null, Response: not null }
-                || data.Baseline is null || data.Candidate is null)
+                || data.Baseline is null || data.Candidate is null
+                || data.Candidate.TransformAt is < 2 or > 8 || data.Baseline.TransformAt is < 2 or > 8)
                 throw new InvalidDataException("排位机器人训练版本或构筑无效");
             return new Entry(data.Selection.Deck, data.Model, data.After >= data.Before ? data.Candidate : data.Baseline);
         }).ToArray());

@@ -3,7 +3,7 @@ namespace TwelveLegions.Server;
 // Consume the same player projection in training and ranked rooms.
 internal static class L12RankedBotStrategy
 {
-    internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias);
+    internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent);
@@ -94,7 +94,7 @@ internal static class L12RankedBotStrategy
         if (view.PendingDefense is L12PendingDefense defense)
         {
             var blocker = !defense.SureHit && defense.Target.Type == "master" && hand.Length >= Math.Max(3, 1 + defense.DefenseExtraDiscardRequired) &&
-                (defense.AttackValue >= 3000 || model.DefensePercent >= 35)
+                (defense.AttackValue >= w.BlockAt || model.DefensePercent >= 35)
                 ? hand.Where(c => c.CardType == "legion" && c.CurrentTroops >= defense.AttackValue)
                     .OrderBy(c => c.CurrentTroops).FirstOrDefault() : null;
             return new("resolveDefense", CardInstanceIds: blocker == null ? [] : [blocker.InstanceId]);
@@ -107,7 +107,7 @@ internal static class L12RankedBotStrategy
         L12CardInstance[] grave = player.Graveyard;
         bool TargetAvailable(string key) => key switch
         {
-            "wukongTransform" => ((object[])player.morale).Length >= 2 && field[0].Contains(null),
+            "wukongTransform" => ((object[])player.morale).Length >= w.TransformAt && field[0].Contains(null),
             "amaterasuKill" or "medjedDebuff" or "kusanagiDebuff" or "S01-0010" or "S01-0011" or "S02-0011" => foes.Length > 0,
             "kusanagiStrong" or "frontBuff" => allies.Length > 0,
             "ankhReady" => allies.Any(c => c.Tapped) && hand.Length > 0,
