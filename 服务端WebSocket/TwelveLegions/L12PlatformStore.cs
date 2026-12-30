@@ -897,7 +897,7 @@ public sealed partial class L12PlatformStore
                 && session.RevokedAt is null && session.ExpiresAt > now).ToArray();
             foreach (var session in sessionsToRevoke) session.RevokedAt = now;
             revokedSessionIds = sessionsToRevoke.Select(session => session.Id).ToArray();
-            Save();
+            SaveAccountChange(AccountWrite.Password);
         }
         NotifySessionsRevoked(revokedSessionIds);
         return (true, revokedSessionIds.Length == 0 ? "密码已修改" : $"密码已修改，已撤销其他 {revokedSessionIds.Length} 个会话");
@@ -1097,7 +1097,7 @@ public sealed partial class L12PlatformStore
             var relation = FindFriendRow(accountId, blockedAccountId);
             if (relation is not null) _data.Friends.Remove(relation);
             _data.BlockedAccounts.Add(new BlockedAccountRow { AccountId = accountId, BlockedAccountId = blockedAccountId });
-            SaveFrom(SaveEntry.Friend);
+            SaveRelationships(blocksChanged: true);
             return (true, "已屏蔽该玩家");
         }
     }
@@ -1111,7 +1111,7 @@ public sealed partial class L12PlatformStore
             foreach (var row in rows) _data.BlockedAccounts.Remove(row);
             _data.Friends.RemoveAll(row => row.Status == "suppressed"
                 && row.RequesterId == blockedAccountId && row.AddresseeId == accountId);
-            SaveFrom(SaveEntry.Friend);
+            SaveRelationships(blocksChanged: true);
             return true;
         }
     }
@@ -1158,7 +1158,7 @@ public sealed partial class L12PlatformStore
             // indistinguishable and bounded to one per pair.
             _data.Friends.Add(new FriendRow { RequesterId = accountId, AddresseeId = targetAccountId,
                 Status = suppressed ? "suppressed" : "pending" });
-            SaveFrom(SaveEntry.Friend);
+            SaveRelationships();
             return (true, "好友申请已发送");
         }
     }
@@ -1179,7 +1179,7 @@ public sealed partial class L12PlatformStore
                 row.UpdatedAt = DateTimeOffset.UtcNow;
             }
             else _data.Friends.Remove(row);
-            SaveFrom(SaveEntry.Friend);
+            SaveRelationships();
             return (true, accept ? "已成为好友" : "已拒绝好友申请");
         }
     }
@@ -1191,7 +1191,7 @@ public sealed partial class L12PlatformStore
             var row = FindFriendRow(accountId, friendId);
             if (row is null) return false;
             _data.Friends.Remove(row);
-            SaveFrom(SaveEntry.Friend);
+            SaveRelationships();
             return true;
         }
     }

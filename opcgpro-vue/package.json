@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --configLoader runner",
+    "verify:guest-cost": "node scripts/check-guest-cost.mjs",
+    "verify:languages": "node scripts/check-site-languages.mjs",
     "verify:season-dual-config": "node scripts/verify-season-dual-config.mjs",
     "verify:site-summary-drawer": "node scripts/verify-site-summary-drawer-consumers.mjs",
     "verify:e1-ranking-states": "node scripts/verify-e1-ranking-states.mjs",

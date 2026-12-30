@@ -364,8 +364,7 @@ public sealed partial class L12GameEngine
                 var targetId = CompositeDeclared(item, "entryCard").SingleOrDefault();
                 var slot = CompositeDeclared(item, "entrySlot").SingleOrDefault();
                 ResolveDeclaredGraveLegionSummons(item, [(targetId ?? string.Empty, slot ?? string.Empty)],
-                    candidate => L12StructuredCardRules.CurrentCostAtMost(candidate, 5)
-                        && L12StructuredCardRules.HasFaction(player, candidate, "asgard"),
+                    candidate => MeetsValkyrieEntryRequirements(player, candidate),
                     CompositeDeclared(item, "entryBattlefield").SingleOrDefault());
                 FinishStackItem(item);
                 return true;

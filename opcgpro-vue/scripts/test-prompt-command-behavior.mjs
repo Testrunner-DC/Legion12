@@ -76,11 +76,14 @@ for (const [label, change] of Object.entries({
   readonly: s => { s.props.readOnly = true },
   pending: s => { s.l12State.pendingAction = true },
   missing: s => { s.props.game.prompts = [] },
+  wrongPrompt: s => { s.props.game.prompts = [{ ...prompt, promptId: 'different' }] },
+  changedDuringRender: s => { s.props.game.prompts = [{ ...prompt, step: 5 }] },
   suspended: s => { s.boardInteractionSuspended.value = true },
   staleStep: s => { s.presentationPrompts.value = [{ ...prompt, step: 5 }] },
   staleRevision: s => { s.presentationPrompts.value = [{ ...prompt, createdRevision: 32 }] },
   narrowVariant: s => { s.props.game.variant = {}; s.variantWide.value = false },
-  teammateResponse: s => { s.props.game.variant = {}; s.props.game.prompts = [{ ...prompt, kind: 'response' }]; s.teammateActing.value = true },
+  changedSource: s => { s.props.game.prompts = [{ ...prompt, sourceInstanceId: 'different' }] },
+  changedController: s => { s.props.game.prompts = [{ ...prompt, controller: 1 }] },
 })) {
   const { state, sent, inline } = fixture()
   change(state)
@@ -89,7 +92,28 @@ for (const [label, change] of Object.entries({
   checks++
 }
 {
+  const { state, sent, inline } = fixture()
+  const response = { ...prompt, kind: 'response' }
+  state.props.game.variant = {}
+  state.props.game.prompts = state.presentationPrompts.value = [response]
+  state.teammateActing.value = true
+  inline.continuePrompt(response)
+  assert.deepEqual(sent, [], 'teammate cannot answer response')
+  state.teammateActing.value = false
+  inline.continuePrompt(response)
+  assert.deepEqual(sent, [{ command: expected({}) }])
+  checks += 2
+}
+{
   const { state, sent, modal } = fixture()
+  state.props.readOnly = true
+  modal.resolveChoice('a')
+  state.props.readOnly = false
+  state.l12State.pendingAction = true
+  modal.resolveChoice('a')
+  state.l12State.pendingAction = false
+  assert.deepEqual(sent, [])
+  checks += 2
   modal.resolveChoice('foreign')
   state.selected.value = ['a','a']
   modal.confirm()

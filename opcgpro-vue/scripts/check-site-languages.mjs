@@ -218,6 +218,36 @@ try{
    await page.keyboard.press('Enter')
    await close.waitFor({state:'detached'})
    await page.evaluate(()=>localStorage.setItem('l12-language-v1','en'))
+   // Fail render, replace an equivalent snapshot, open real feedback, retry,
+   // then change decisions. No player command or server connection is needed.
+   await page.evaluate(async()=>{
+     const vue=performance.getEntriesByType('resource').map(e=>e.name).find(s=>/\/vue\.js(?:\?|$)/.test(s))
+     const {createApp,h,ref}=await import(vue || '/@id/vue')
+     const Boundary=(await import('/src/l12/game/PromptBoundary.vue')).default
+     const game=ref({matchId:'a',you:0,phase:'Main',prompts:[{promptId:'one'}]})
+     const state=window.boundaryTest={attempts:0,fail:true,game}
+     const Panel={render(){
+       state.attempts++
+       if(state.fail)throw Error('synthetic panel failure')
+       return h('button',{id:'recovered'},'OK')
+     }}
+     const mount=document.body.appendChild(document.createElement('div'))
+     createApp({render:()=>h(Boundary,{game:game.value},()=>h(Panel))}).mount(mount)
+   })
+   const recovery=page.locator('.prompt-recovery')
+   await recovery.waitFor()
+   const retry=recovery.getByRole('button',{name:'Retry'})
+   assert.equal(await retry.evaluate(b=>document.activeElement===b),true)
+   await page.evaluate(()=>{const s=window.boundaryTest;s.game.value=JSON.parse(JSON.stringify(s.game.value))})
+   await recovery.getByRole('button',{name:'Feedback'}).click()
+   await page.locator('.bug-feedback-dialog textarea').first().waitFor()
+   await page.locator('.bug-feedback-dialog header button').click()
+   assert.equal(await page.evaluate(()=>window.boundaryTest.attempts),1)
+   await retry.click()
+   await page.waitForFunction(()=>window.boundaryTest.attempts===2)
+   await page.evaluate(()=>{const s=window.boundaryTest;s.fail=false;s.game.value.prompts[0].promptId='two'})
+   await page.locator('#recovered').waitFor({state:'attached'})
+   assert.equal(await recovery.count(),0)
    for(const url of ['/','/battle','/decks','/cards','/me','/news','/battle/tournaments','/battle/rankings','/tutorial/preview']){
      await page.goto(base+url,{waitUntil:'domcontentloaded'})
      await page.waitForFunction(()=>document.documentElement.lang==='en' && document.querySelector('.site-nav a span')?.textContent==='Home')

@@ -7,7 +7,7 @@ public sealed partial class L12PlatformStore
 {
     // This is an explicit contract at the mutation site, never inferred from a
     // metric label. Nested operations only request the outer (full) transaction.
-    private enum AccountWrite { None, Login, LoginDenied, Logout, Preferences }
+    private enum AccountWrite { None, Login, LoginDenied, Logout, Preferences, Password }
 
     private void SaveAccountChange(AccountWrite change)
     {
@@ -17,11 +17,21 @@ public sealed partial class L12PlatformStore
             AccountWrite.LoginDenied => SaveEntry.LoginDenied,
             AccountWrite.Logout => SaveEntry.Logout,
             AccountWrite.Preferences => SaveEntry.Settings,
+            AccountWrite.Password => SaveEntry.Other, // Preserve the historical metrics category.
             _ => throw new ArgumentOutOfRangeException(nameof(change)),
         };
         SaveScopedChange(entry, (db, tx) => SynchronizeAccountChange(db, tx, _data, change),
             businessChange: change != AccountWrite.LoginDenied);
     }
+
+    // Block and unblock also remove accepted or suppressed friendship rows.
+    // Persist both sides atomically without reconciling unrelated object stores.
+    private void SaveRelationships(bool blocksChanged = false) => SaveScopedChange(SaveEntry.Friend,
+        (db, tx) =>
+        {
+            SynchronizeFriendRows(db, tx, _data.Friends);
+            if (blocksChanged) SynchronizeBlockedAccountRows(db, tx, _data.BlockedAccounts);
+        });
 
     private void SaveRegistration(string accountId, int firstPreset)
     {
@@ -108,9 +118,9 @@ public sealed partial class L12PlatformStore
         DataFile data, AccountWrite change)
     {
         // Successful login prunes sessions and clears failed attempts. A rejection
-        // changes only throttles. Preferences live in the core. All four cases
-        // still pass through the common revision, audit and publication barriers.
-        if (change is AccountWrite.Login or AccountWrite.Logout)
+        // changes only throttles. Self-service password changes can revoke sessions.
+        // All changes retain the common revision, audit and publication barriers.
+        if (change is AccountWrite.Login or AccountWrite.Logout or AccountWrite.Password)
             SynchronizeAccountSessionRows(connection, transaction, data.Sessions);
         if (change is AccountWrite.Login or AccountWrite.LoginDenied)
             SynchronizeLoginThrottleRows(connection, transaction, data.LoginThrottles);

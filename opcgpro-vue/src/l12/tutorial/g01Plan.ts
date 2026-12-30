@@ -1,3 +1,4 @@
+import { withPromptBinding } from '../game/board/inlineDecision'
 import type { GameState, TutorialProjection } from '../types'
 
 export const checkpoints = [
@@ -42,9 +43,8 @@ export function nextCommand(t: TutorialProjection, game: GameState): Record<stri
   }
   const prompt = prompts[0]
   if (prompts.length !== 1 || !prompt.promptId || prompt.playerIndex !== game.you) return null
-  const { promptId, activationId, sourceInstanceId, sourceCardId, step, createdRevision, controller, validChoices } = prompt
-  const command = { type: 'resolvePrompt', promptId, activationId, sourceInstanceId, sourceCardId,
-    step, createdRevision, controller }
+  const { validChoices } = prompt
+  const command = withPromptBinding(prompt)
   let choice: string | null | undefined
   switch (t.stepId) {
     case 'response-search-cost': choice = focus.costCardInstanceId; break

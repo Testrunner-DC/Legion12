@@ -690,6 +690,11 @@ internal static partial class L12CompositeEffectPlans
 
 public sealed partial class L12GameEngine
 {
+    // Re-evaluate cost and effective faction at each stage. Slot and zone rules depend on the stage.
+    private static bool MeetsValkyrieEntryRequirements(L12PlayerState player, L12CardInstance card)
+        => L12StructuredCardRules.CurrentCostAtMost(card, 5)
+            && L12StructuredCardRules.HasFaction(player, card, "asgard");
+
     private const string CompositePlanChoicePrefix = "composite-plan:";
     private const string CompositeSegmentDeclarationAbility = "composite-segment-declaration";
 
@@ -851,8 +856,7 @@ public sealed partial class L12GameEngine
 
             case "S01-0318":
                 steps.Add(CompositeStep("grave-card", "entryCard", "女武神的召唤：预先选择费用不高于5的【阿斯加德】军团",
-                    player.Graveyard.Where(card => card.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(card, 5)
-                            && L12StructuredCardRules.HasFaction(player, card, "asgard")
+                    player.Graveyard.Where(card => card.CardType == "legion" && MeetsValkyrieEntryRequirements(player, card)
                             && EffectEntryBattlefieldChoices(player.PlayerIndex, card).Any())
                         .Select(card => card.InstanceId), 1));
                 steps.Add(CompositeStep("effect-entry-battlefield", "entryBattlefield", "女武神的召唤：选择登场战场",
@@ -1288,8 +1292,7 @@ public sealed partial class L12GameEngine
                     && (recover == "mode:none" || Grave("recoverTarget", target => target.CardId != card.CardId
                         && L12StructuredCardRules.HasFaction(player, target, "taiyangcheng") && CanEnterHandOrLibrary(target)))),
             "S01-0318" => (effectOnlyRepeat || declared.GetValueOrDefault("masterDamageCost", []).SingleOrDefault() == "cost:master-damage")
-                && Grave("entryCard", target => target.CardType == "legion" && L12StructuredCardRules.CurrentCostAtMost(target, 5)
-                    && L12StructuredCardRules.HasFaction(player, target, "asgard")
+                && Grave("entryCard", target => target.CardType == "legion" && MeetsValkyrieEntryRequirements(player, target)
                     && IsDeclaredEntrySlotLegal(player, target, declared.GetValueOrDefault("entryBattlefield", []).SingleOrDefault(),
                         declared.GetValueOrDefault("entrySlot", []).SingleOrDefault())),
             "S01-0319" => ValidateHuntingMomentGraveEffect(player, declared)

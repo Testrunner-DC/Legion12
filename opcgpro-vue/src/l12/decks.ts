@@ -1130,7 +1130,7 @@ export async function loadOfficialPresetDecks(): Promise<OfficialL12PresetDeck[]
   return request
 }
 
-export async function ensureOfficialPrebuiltDecks() {
+export async function ensureOfficialPrebuiltDecks(loadPolicy = getEffectiveOperationsPolicy) {
   const context = captureDeckStorageContext()
   try {
     let decks = await syncSavedDecksFromAccount()
@@ -1156,7 +1156,7 @@ export async function ensureOfficialPrebuiltDecks() {
     }
     const presets = await loadOfficialPresetDecks()
     if (!isCurrentDeckStorageContext(context)) return loadSavedDecks()
-    const configuredMasterIds = await getEffectiveOperationsPolicy().then(policy => new Set(policy.defaultPresetDeckIds)).catch(() => null)
+    const configuredMasterIds = await loadPolicy().then(policy => new Set(policy.defaultPresetDeckIds)).catch(() => null)
     if (!isCurrentDeckStorageContext(context)) return loadSavedDecks()
     const defaults = configuredMasterIds?.size ? presets.filter(preset => configuredMasterIds.has(preset.masterId)) : presets
     return await withGuestDeckMutation(context, () => {

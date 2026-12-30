@@ -7,7 +7,8 @@ import ts from 'typescript'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
 import * as Vue from 'vue'
-import { decisionKey, promptBindingFields } from '../src/l12/game/board/inlineDecision.ts'
+import { watchPromptDraft } from '../src/l12/game/board/promptDraft.ts'
+import { decisionKey, withPromptBinding } from '../src/l12/game/board/inlineDecision.ts'
 
 // Source-derived reactive integration probe. Native template fragments execute
 // with Vue's in-memory renderer; this is NOT browser geometry/hit-test evidence.
@@ -282,7 +283,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     get suppressedPromptIds() { return board.activeBoardPromptIds.value }, suppressedPromptId: null, mobileLayout: mobile,
     get suppressDefenseWait() { return Boolean(board.combat.value) } })
   const sent = []
-  const overlay = { decisionKey, promptBindingFields, computed, ref, watch, sideOf, opposingSeat, props: overlayProps, l12State, document: { querySelector: () => null },
+  const overlay = { decisionKey, withPromptBinding, computed, ref, watch, sideOf, opposingSeat, props: overlayProps, l12State, document: { querySelector: () => null },
     nextTick: Vue.nextTick, emit(type, value) {
       if (type === 'autoFocusCard') board.promptAutoFocusCard.value = value
       if (type === 'focusCard') board.focusCard.value = value
@@ -300,7 +301,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     overlay[name] = value('overlay', name, overlay)
   for (const name of ['isInternalChoiceValue', 'naturalChoiceLabel', 'isDeclineChoiceForPrompt', 'isDeclineChoice',
     'currentValidSelection', 'isActivationCancellationSelection', 'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable',
-    'withPromptBinding', 'resolveChoice', 'toggle', 'confirm', 'focusChoice', 'promptCovered', 'expandPrompt'])
+    'resolveChoice', 'toggle', 'confirm', 'focusChoice', 'promptCovered', 'expandPrompt'])
     overlay[name] = actualFunction('overlay', name, overlay)
   overlay.activeSelected = computed(() => overlay.currentValidSelection())
   const pendingReservations = new Set()
@@ -312,7 +313,7 @@ function fixture({ owner = 0, mobile = false, initial = frame(1, [], owner) } = 
     run(watchCall('board', 'if (!promptId) return'), board)
     run(watchCall('board', 'boardControlMinimized.value = false; inlinePromptInfoOpen.value = false'), board)
     run(watchCall('overlay', "props.game.revision}`"), overlay)
-    run(watchCall('overlay', 'placementOrder.value ='), overlay)
+    watchPromptDraft(overlay.props, overlay.prompt, overlay.me, overlay)
     run(watchCall('overlay', "emit('minimizedChange', value)"), overlay)
     watch(board.modalPresentationPaused, zoneCallback)
   })

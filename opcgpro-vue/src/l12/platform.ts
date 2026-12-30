@@ -1614,10 +1614,6 @@ export async function submitBug(input: { title: string; description: string; pag
   return platformRequest<BugReport>('/api/bugs', { method: 'POST', body: JSON.stringify(input) })
 }
 
-export async function getPublicContent(key: string) {
-  return platformRequest<{ key: string; value: string; observedAt?: string; nextRuleTransitionAt?: string | null }>(`/api/content/${encodeURIComponent(key)}`)
-}
-
 export async function getPublicContentBatch(keys: string[]) {
   const params = new URLSearchParams()
   keys.forEach(key => params.append('key', key))

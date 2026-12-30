@@ -91,20 +91,6 @@ export function newArticleTextBlock(type: ArticleTextBlockType = 'paragraph', te
   return { id: articleBlockId(), type, text, marks: [], align: 'left' }
 }
 
-export function newArticleImageBlock(): ArticleImageBlock {
-  return { id: articleBlockId(), type: 'image', mediaAssetId: '', alt: '', caption: '' }
-}
-
-export function newArticleDividerBlock(): ArticleDividerBlock { return { id: articleBlockId(), type: 'divider' } }
-export function newArticleCardBlock(cardId: string, caption = '', alternateArtId = ''): ArticleCardBlock {
-  const cleanCaption = cleanArticleCardCaption(caption)
-  const artId = cleanArticleAlternateArtId(alternateArtId)
-  return { id: articleBlockId(), type: 'card', cardId: cleanArticleCardId(cardId), ...(artId ? { alternateArtId: artId } : {}), ...(cleanCaption ? { caption: cleanCaption } : {}) }
-}
-export function newArticlePublicDeckBlock(reference: string): ArticlePublicDeckBlock {
-  return { id: articleBlockId(), type: 'publicDeck', reference: articlePublicDeckReference(reference) }
-}
-
 export function isArticleSeasonBlock(block: ArticleBlock): block is ArticleSeasonBlock {
   return block.type === 'seasonDisasters' || block.type === 'seasonRestrictions'
 }

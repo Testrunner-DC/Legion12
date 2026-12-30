@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "20261230-maintainability",
+  "date": "2026-12-30",
+  "audience": "players",
+  "title": "对局操作与回放",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/PromptOverlay.vue",
+        "opcgpro-vue/src/l12/game/PromptBoundary.vue",
+        "opcgpro-vue/src/l12/game/board/inlineDecision.ts",
+        "opcgpro-vue/src/l12/game/board/promptDraft.ts",
+        "opcgpro-vue/src/l12/i18n/interface.json"
+      ],
+      "text": "对局选牌面板打开失败时，可以直接重试、刷新或提交问题反馈。"
+    },
+    {
+      "category": "replays",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+      ],
+      "text": "修复〈杨戬〉选择手牌放回牌库时，对手的回放记录可能包含该手牌标识的问题。"
+    }
+  ]
+}

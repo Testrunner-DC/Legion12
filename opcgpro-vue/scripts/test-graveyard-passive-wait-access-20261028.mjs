@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import ts from 'typescript'
-import { decisionKey } from '../src/l12/game/board/inlineDecision.ts'
+import { watchPromptDraft } from '../src/l12/game/board/promptDraft.ts'
 import { parse } from '@vue/compiler-sfc'
 import { computed, effectScope, nextTick, proxyRefs, reactive, ref, watch } from 'vue'
 
@@ -37,7 +37,7 @@ function actualFunction(kind, name, env) {
 }
 function actualWatch(kind, marker, env) {
   const nodes = trees[kind].statements.filter(node => ts.isExpressionStatement(node)
-    && ts.isCallExpression(node.expression) && node.expression.expression.getText(trees[kind]) === 'watch'
+    && ts.isCallExpression(node.expression) && ['watch','watchPromptDraft'].includes(node.expression.expression.getText(trees[kind]))
     && node.getText(trees[kind]).includes(marker))
   assert.equal(nodes.length, 1, `${kind} watcher ${marker}`)
   run(nodes[0].getText(trees[kind]), env)
@@ -88,13 +88,13 @@ function fixture(owner, mode) {
     board.graveyardInspectionAllowed = value('board', 'graveyardInspectionAllowed', board)
   board.clearOrdinaryInteractionState = actualFunction('board', 'clearOrdinaryInteractionState', board)
   const overlay = { computed, watch, props: { get game() { return props.game }, suppressedPromptIds: [] }, l12State,
-    decisionKey, selected: ref([]), hoveredChoice: ref(null), minimized: ref(false), placementTop: ref([]), placementBottom: ref([]),
+    watchPromptDraft, selected: ref([]), hoveredChoice: ref(null), minimized: ref(false), placementTop: ref([]), placementBottom: ref([]),
     placementSelected: ref(null), draggedChoice: ref(null), placementOrder: ref([]),
     emit(type, value) { if (type === 'minimizedChange') board.promptMinimized.value = value } }
   for (const name of ['prompt', 'sandboxActorIndex', 'me']) overlay[name] = value('overlay', name, overlay)
   scope.run(() => {
     actualWatch('board', 'watch(blockingPromptIdentity', board)
-    actualWatch('overlay', 'placementOrder.value =', overlay)
+    actualWatch('overlay', 'watchPromptDraft(', overlay)
     actualWatch('overlay', "emit('minimizedChange', value)", overlay)
   })
   overlay.minimized.value = mode === 'own-minimized'

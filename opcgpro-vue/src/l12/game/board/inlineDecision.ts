@@ -1,7 +1,7 @@
 import type { Prompt } from '../../types'
 
 // Copy only the server-provided transaction identity. Callers own selection, eligibility and routing.
-export function promptBindingFields(prompt: Prompt) {
+function promptBindingFields(prompt: Prompt) {
   return {
     activationId: prompt.activationId,
     sourceInstanceId: prompt.sourceInstanceId,
@@ -12,9 +12,28 @@ export function promptBindingFields(prompt: Prompt) {
   }
 }
 
+export function withPromptBinding(p: Prompt, command: Record<string, unknown> = {}) {
+  return {
+    ...command,
+    type: 'resolvePrompt',
+    promptId: p.promptId,
+    ...promptBindingFields(p),
+  }
+}
+export function orderedAnswer(p: Prompt | null, order: readonly string[], destination: 'top' | 'bottom') {
+  if (!p || !order.length || order.length !== p.validChoices.length
+    || new Set(order).size !== p.validChoices.length
+    || !order.every(id => p.validChoices.includes(id))
+    || (destination === 'top' && p.data.placementMode !== 'all-top-bottom')) return
+  return withPromptBinding(p, {
+    topCardInstanceIds: destination === 'top' ? [...order] : [],
+    bottomCardInstanceIds: destination === 'bottom' ? [...order] : [],
+  })
+}
 export function decisionKey(prompt?: Prompt | null) {
   return prompt ? JSON.stringify([prompt.promptId, prompt.activationId, prompt.step,
-    prompt.createdRevision, prompt.playerIndex, prompt.kind, prompt.data?.choiceMode]) : ''
+    prompt.createdRevision, prompt.playerIndex, prompt.controller, prompt.sourceInstanceId,
+    prompt.sourceCardId, prompt.kind, prompt.data?.choiceMode]) : ''
 }
 
 export function lockedIds(prompt: Prompt) {

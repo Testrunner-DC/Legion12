@@ -27,7 +27,7 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         using var connection = new SqliteConnection($"Data Source={_path}");
         SqliteConnection.ClearPool(connection);
         foreach (var suffix in new[] { "", "-wal", "-shm" })
-            await TestInfrastructure.TestStorageIsolationTests.DeleteFixtureAsync(() => File.Delete(_path + suffix));
+            await TestInfrastructure.TestStorageIsolationTests.DeleteFixtureAsync(() => File.Delete(_path + suffix), waitForMatchDatabase: true);
     }
 
     private static L12GameEngine Game(string id, string roomCode) => new(Catalog, id, roomCode, 83125,
@@ -461,7 +461,7 @@ public sealed class RoomWorkIsolationTests : IAsyncLifetime
         Assert.True(end.Accepted);
         await _recorder.AppendAsync(game, 129, 0, JsonSerializer.Serialize(command), end, "end");
         await _recorder.CompleteAsync(game);
-        await using var connection = new SqliteConnection($"Data Source={_path}");
+        await using var connection = new SqliteConnection($"Data Source={_path};Pooling=False");
         await connection.OpenAsync();
 
         async Task<(List<string> Digests, long Repeated)> Read(bool aligned)

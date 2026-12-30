@@ -9,6 +9,9 @@ import './test-placement-draft.mjs'
 import './test-combat-selection.mjs'
 import './test-payment-selection.mjs'
 import './check-module-graph.mjs'
+import './test-library-placement-recovery.mjs'
+import './check-test-reads.mjs'
+import './test-prompt-translation.mjs'
 import './test-platform-site-content-reads.mjs'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
@@ -55,6 +58,8 @@ await import('./test-admin-command-server-pages.mjs')
 await import('./test-tournament-ruling-policy.mjs')
 await import('./test-activation-cancellation-selection.mjs')
 await import('./test-prompt-command-behavior.mjs')
+await import('./test-graveyard-passive-wait-access-20261028.mjs')
+await import('./test-response-target-highlights.mjs')
 await import('./test-trial-ability-snapshot.mjs')
 await import('./test-deck-image-preview.mjs')
 for (const [key, before] of queryFixtureGlobals) {
@@ -1565,7 +1570,7 @@ const contracts = [
     && !blockingPromptTransactionSource.includes('props.game.revision')
     && board.includes('if (hasBlockingPrompt.value) clearOrdinaryInteractionState()')
     && board.includes('function freeCommand(') && board.includes('if (hasBlockingPrompt.value || freeActionBusy.value) return')
-    && board.includes('if (!props.game.prompts?.some(candidate => candidate.promptId === prompt.promptId)) return')
+    // Missing, replaced and stale live prompts are exercised by test-prompt-command-behavior.
     && board.includes("if (defenseDecisionContinuation.value) {\n    if (hasBlockingPrompt.value) return")
     // Both command paths and every binding field are exercised in test-prompt-command-behavior.
     && board.includes('blocked: hasBlockingPrompt.value')

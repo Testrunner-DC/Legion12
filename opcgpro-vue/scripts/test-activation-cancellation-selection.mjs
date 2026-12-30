@@ -109,11 +109,10 @@ for (const [name, value, selection, expected] of matrix)
 // decline sends only the sentinel, even after an incomplete or complete selection.
 const discardHarness = `
 import { validChoicesInOrder, toggleDraft } from '${new URL('../src/l12/game/board/promptSelection.ts', import.meta.url).href}'
-import { promptBindingFields } from '${new URL('../src/l12/game/board/inlineDecision.ts', import.meta.url).href}'
+import { withPromptBinding } from '${new URL('../src/l12/game/board/inlineDecision.ts', import.meta.url).href}'
 const naturalChoiceLabel = (value, fallback) => value || fallback
 ${['declineChoices', 'isDeclineChoiceForPrompt', 'isDeclineChoice', 'isActivationCancellationSelection',
-   'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm',
-   'withPromptBinding'].map(declarationText).join('\n')}
+   'conflictsWithSelectedName', 'sashQuotaFull', 'isPromptSelectionSubmittable', 'currentValidSelection', 'toggle', 'resolveChoice', 'confirm'].map(declarationText).join('\n')}
 const prompt = { value: null }
 const isPureEffectDecision = { value: false }
 const selected = { value: [] }

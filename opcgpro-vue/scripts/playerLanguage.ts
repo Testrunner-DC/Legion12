@@ -11,6 +11,13 @@ const componentTextProps = new Set([
   'CardImage:alt', 'MobileDeferredCardImage:alt', 'MasterMatchupMatrix:empty-text',
   'MobileFilterSheet:title', 'router-link:title',
 ])
+// Literal props are also inputs. A component may use a string as an ID or command.
+const literalTextProps = new Set([...componentTextProps,
+  'CardChoiceField:label', 'CardChoiceField:placeholder', 'CardChoiceField:hint',
+  'BattleSessionDialog:title', 'CardImage:aria-label', 'SingleCardPicker:title',
+  'PagedCollection:label', 'AnalyticsSort:label', 'AnalyticsDeck:label',
+  'ScopedDisasterAnalytics:title', 'component:aria-label',
+])
 const safeKeys = /^(?:item|tab|entry|action|mode|stage|phase|group|option|choice|topicItem|field|filter|button|step|setting)\.label$/
 const gameKeys = /^(?:label\(choice\)|label|promptTitle|prompt\.presentation\.title|combatStageLabel|handInstruction|handConsequence|handAlternative|mobileTurn\.label|mobileTurn\.title|combat\.attacker\.name|combat\.targetName|mobileTrialAbilityCard\.name|inlinePromptRange\(\w+\)|decisionTitle\(\w+\)|promptSituationCopy\(\w+\)|promptSubmissionCopy\(\w+\))$/
 const fields: Record<string, string[]> = {
@@ -127,6 +134,7 @@ export function playerLanguage(): Plugin {
             p.type === 6 ? p.name === 'value' : p.name === 'bind' && p.arg?.type === 4 && p.arg.content === 'value')
           for (const p of node.props) {
             if (p.type === 6 && textAttrs.has(p.name) && p.value && han.test(p.value.content)) {
+              if (node.tagType !== 0 && !literalTextProps.has(node.tag + ':' + p.name)) continue
               const arg = literal(p.value.content).replaceAll("'",'\\u0027')
               helpers.add('l12UiText')
               changes.push([p.loc.start.offset, p.loc.end.offset, ':' + p.name + "='l12UiText(" + arg + ")'"])

@@ -358,12 +358,16 @@ onMounted(async () => {
   await summaryRead
   if (libraryDisposed || !libraryContextCurrent(context, false)) return
   try {
+    // One policy per mount. The guest seed may need it first, or skip it entirely.
+    // Never share a pending response with another account or navigation.
+    let policyRead: ReturnType<typeof getEffectiveOperationsPolicy> | undefined
+    const loadPolicy = () => policyRead ??= getEffectiveOperationsPolicy()
     const [, decks, arts] = await Promise.all([
       loadDeckCatalog().then(cards => {
         if (!libraryDisposed && libraryContextCurrent(context, false)) catalog.value = cards
         return cards
       }),
-      (platformState.account ? loadMineDirectory().then(() => null) : ensureOfficialPrebuiltDecks()).catch(error => {
+      (platformState.account ? loadMineDirectory().then(() => null) : ensureOfficialPrebuiltDecks(loadPolicy)).catch(error => {
         if (libraryContextCurrent(context, false) && deckErrorBelongsToCurrentAccount(error))
           notify('error', error instanceof Error ? error.message : '本机牌库暂不可读取')
         return null
@@ -373,7 +377,7 @@ onMounted(async () => {
     if (libraryDisposed || !libraryContextCurrent(context, false)) return
     if (decks) saved.value = decks
     ownedAlternateArts.value = arts
-    const policy = await getEffectiveOperationsPolicy().catch(() => null)
+    const policy = await loadPolicy().catch(() => null)
     if (libraryDisposed || !libraryContextCurrent(context, false)) return
     operationsPolicy.value = policy
     void loadOwnReferences()

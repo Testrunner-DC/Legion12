@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
-import ts from 'typescript'
-import { decisionKey } from '../src/l12/game/board/inlineDecision.ts'
+import { computed, effectScope, nextTick, reactive, ref } from 'vue'
+import { orderedAnswer } from '../src/l12/game/board/inlineDecision.ts'
+import { watchPromptDraft } from '../src/l12/game/board/promptDraft.ts'
 
-// Execute the real component watcher and submit function, with reactive Vue state.
-const source = readFileSync(new URL('../src/l12/game/PromptOverlay.vue', import.meta.url), 'utf8')
-const start = source.indexOf('watch(() => JSON.stringify([')
-const end = source.indexOf('watch(minimized,', start)
-assert(start >= 0 && end > start)
-const submitStart = source.indexOf('function confirmAllPlacement(')
-const submitEnd = source.indexOf('const isInfoConfirm', submitStart)
-const code = ts.transpileModule(source.slice(start, end) + source.slice(submitStart, submitEnd)
-  + '\nreturn confirmAllPlacement', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 let passed = 0
 for (const mode of ['all-top-bottom', 'all-bottom']) {
   const scope = effectScope()
@@ -22,13 +12,15 @@ for (const mode of ['all-top-bottom', 'all-bottom']) {
   const states = Array.from({ length: 8 }, () => ref([]))
   const [selected, hoveredChoice, minimized, placementTop, placementBottom, placementSelected, draggedChoice, placementOrder] = states
   const sent = []
-  const submit = scope.run(() => new Function('decisionKey', 'watch', 'prompt', 'props', 'me', 'selected', 'hoveredChoice', 'minimized',
-    'placementTop', 'placementBottom', 'placementSelected', 'draggedChoice', 'placementOrder', 'sendAction', 'withPromptBinding', code)(
-    decisionKey, watch, prompt, props, me, selected, hoveredChoice, minimized, placementTop, placementBottom, placementSelected,
-    draggedChoice, placementOrder, command => sent.push(command), (p, command) => ({ promptId: p.promptId, ...command })))
+  scope.run(() => watchPromptDraft(props, prompt, me,
+    { selected, hoveredChoice, minimized, placementTop, placementBottom, placementSelected, draggedChoice, placementOrder }))
+  const submit = destination => {
+    const answer = orderedAnswer(prompt.value, placementOrder.value, destination)
+    if (answer) sent.push(answer)
+  }
   assert.deepEqual(placementOrder.value, ['a', 'b'], 'Already-open prompt must initialize on mount/reconnect')
   submit('bottom')
-  assert.deepEqual(sent.pop(), { promptId: 'restored-order', topCardInstanceIds: [], bottomCardInstanceIds: ['a', 'b'] })
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.pop())), { type: 'resolvePrompt', promptId: 'restored-order', topCardInstanceIds: [], bottomCardInstanceIds: ['a', 'b'] })
   placementOrder.value = ['b', 'a']
   prompt.value = JSON.parse(JSON.stringify(prompt.value))
   await nextTick()

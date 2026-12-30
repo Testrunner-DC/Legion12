@@ -26,7 +26,8 @@ import { librarySelection } from './librarySearch'
 import TopCardReveal from './TopCardReveal.vue'
 import { validChoicesInOrder, toggleDraft } from './board/promptSelection'
 import { usePlacementDraft } from './board/placementDraft'
-import { decisionKey, promptBindingFields } from './board/inlineDecision'
+import { watchPromptDraft } from './board/promptDraft'
+import { decisionKey, orderedAnswer, withPromptBinding } from './board/inlineDecision'
 import PromptCardCandidate from './PromptCardCandidate.vue'
 import PassiveWaitNotice from './PassiveWaitNotice.vue'
 import SetupDecisionClock from './SetupDecisionClock.vue'
@@ -467,26 +468,9 @@ onMounted(() => {
   document.addEventListener('keydown', onPromptKeydown)
 })
 
-watch(() => JSON.stringify([
-  props.game.phase === 'DisasterPreparation'
-    ? [props.game.waitingPrompt?.kind, props.game.waitingPrompt?.playerIndex] : null,
-  // Preserve a draft across equivalent snapshots, never across owners or sources.
-  props.game.matchId, props.game.you, props.readOnly,
-  decisionKey(prompt.value), prompt.value?.controller, prompt.value?.sourceInstanceId,
-  prompt.value?.sourceCardId, prompt.value?.data?.placementMode,
-  prompt.value?.validChoices ?? [],
-  props.game.phase,
-  me.value.mulliganDone,
-]), () => {
-  selected.value = []
-  hoveredChoice.value = null
-  minimized.value = false
-  placementTop.value = []
-  placementBottom.value = []
-  placementSelected.value = null
-  draggedChoice.value = null
-  placementOrder.value = (prompt.value?.validChoices ?? []).filter(id => id !== 'skip')
-}, { immediate: true })
+watchPromptDraft(props, prompt, me, {
+  selected, hoveredChoice, minimized, placementTop, placementBottom, placementSelected, draggedChoice, placementOrder,
+})
 watch(minimized, value => emit('minimizedChange', value), { immediate: true })
 const responseTargetIds = computed(() => {
   if (!visible.value || !prompt.value) return []
@@ -513,7 +497,7 @@ watch(responseTargetIds, ids => emit('responseTargetsChange', ids), { immediate:
 onBeforeUnmount(() => emit('responseTargetsChange', []))
 
 function sendAction(command: Record<string, unknown>, actingPlayerIndex = prompt.value?.playerIndex ?? sandboxActorIndex.value) {
-  if (props.busy) return
+  if (props.readOnly || props.busy || l12State.pendingAction) return
   if (l12State.gmEnabled) sandboxAction(actingPlayerIndex, command)
   else gameAction(command)
 }
@@ -568,14 +552,6 @@ function isInternalChoiceValue(value: string) {
     || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(normalized)
 }
 
-function withPromptBinding(p: Prompt, command: Record<string, unknown> = {}) {
-  return {
-    ...command,
-    type: 'resolvePrompt',
-    promptId: p.promptId,
-    ...promptBindingFields(p),
-  }
-}
 function safeChoiceFallback(id: string) {
   if (id === 'skip' || id === 'mode:none' || id === 'no') return '不发动'
   if (id === 'cancel') return '取消'
@@ -1332,14 +1308,9 @@ function confirmSplitPlacement() {
 }
 function confirmAllPlacement(destination: 'top' | 'bottom') {
   const p = prompt.value
-  if (!p || !placementOrder.value.length || placementOrder.value.length !== p.validChoices.length
-    || new Set(placementOrder.value).size !== p.validChoices.length
-    || !placementOrder.value.every(id => p.validChoices.includes(id))
-    || (destination === 'top' && p.data.placementMode !== 'all-top-bottom')) return
-  sendAction(withPromptBinding(p, {
-    topCardInstanceIds: destination === 'top' ? [...placementOrder.value] : [],
-    bottomCardInstanceIds: destination === 'bottom' ? [...placementOrder.value] : [],
-  }), p.playerIndex)
+  if (!p) return
+  const answer = orderedAnswer(p, placementOrder.value, destination)
+  if (answer) sendAction(answer, p.playerIndex)
 }
 const isInfoConfirm = computed(() => ['disaster-reveal', 'disaster-trigger'].includes(prompt.value?.kind ?? ''))
 const stackedDefenseDiscard = computed(() =>

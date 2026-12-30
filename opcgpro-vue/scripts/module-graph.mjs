@@ -31,7 +31,7 @@ export function cyclicEdges(edges) {
   return result.sort()
 }
 
-export function references(name, text) {
+export function references(name, text, answers = []) {
   const blocks = []
   if (name.endsWith('.vue')) {
     const { descriptor, errors } = parse(text, { filename: name, sourceMap: false })
@@ -46,6 +46,8 @@ export function references(name, text) {
       /\.[jt]sx$/.test(name) ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     if (ast.parseDiagnostics.length) throw Error(name + ': ' + ast.parseDiagnostics[0].messageText)
     function visit(node) {
+      if (ts.isPropertyAssignment(node) && node.name.text === 'type'
+          && ts.isStringLiteralLike(node.initializer) && node.initializer.text === 'resolvePrompt') answers.push(name)
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
         const clause = node.importClause
         if (node.isTypeOnly || clause?.isTypeOnly) return
@@ -69,6 +71,7 @@ export function references(name, text) {
 }
 
 export function inventory(files, load) {
+  const answers = []
   const nodes = new Set(files.filter(file => file.startsWith(prefix) && isCode(file) || file.endsWith('.csproj')))
   const edges = [], computed = [], unresolved = []
   for (const from of nodes) {
@@ -80,7 +83,7 @@ export function inventory(files, load) {
       }
       continue
     }
-    for (const [kind, specifier] of references(from, load(from))) {
+    for (const [kind, specifier] of references(from, load(from), answers)) {
       if (specifier === null) { computed.push(from); continue }
       if (!/^(\.|@\/|\/src\/)/.test(specifier) || specifier.includes('?')) continue
       const target = specifier.startsWith('.') ? path.join(path.dirname(from), specifier)
@@ -93,7 +96,7 @@ export function inventory(files, load) {
     }
   }
   const eager = cyclicEdges(edges.filter(([, , kind]) => kind !== 'dynamic'))
-  return { nodes: [...nodes], edges, computed, unresolved, eager, includingLazy: cyclicEdges(edges) }
+  return { nodes: [...nodes], answers, edges, computed, unresolved, eager, includingLazy: cyclicEdges(edges) }
 }
 
 // Canonical builds copy the frontend without .git or backend projects. The

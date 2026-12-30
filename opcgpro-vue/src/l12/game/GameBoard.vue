@@ -20,7 +20,7 @@ import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
 import { attackOrder, selectTargetId, supportCandidates } from './board/combatSelection'
 import { usePaymentSelection } from './board/paymentSelection'
 import { activeMoraleCount, isBlackLotusMorale, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
-import { damagePreview, decisionKey, handDecision, lockedIds, promptBindingFields, reconcileSelection, selectionReady } from './board/inlineDecision'
+import { damagePreview, decisionKey, handDecision, lockedIds, withPromptBinding, reconcileSelection, selectionReady } from './board/inlineDecision'
 import { battleRank, battleTierLabel, identityLabel, type BattleIdentityBadge } from './board/battleIdentity'
 import { disasterSlotState, isCurrentTrial, isVisibleDisasterCard } from './board/disasterState'
 import { useMobileTrialAbility } from './board/trialAbility'
@@ -70,6 +70,7 @@ import { providePassiveWaitClock } from './board/passiveWaitClock'
 import OperationDeadlineNotice from './OperationDeadlineNotice.vue'
 import BattlePlayerIdentity from './BattlePlayerIdentity.vue'
 import PhasePlayback from './PhasePlayback.vue'
+import PromptBoundary from './PromptBoundary.vue'
 import PromptOverlay from './PromptOverlay.vue'
 import { battlefieldSlotLabel, battlefieldTargetLabel, canShowCardFace, createInspectorResolver, findBattlefieldTarget } from './battlefieldTargetPresentation'
 import { battleActionActorPresentation, battleActionDirectSubmitStatus, battleActionSelectionRange, battleActionSelectionStatus } from './battleActionPresentation'
@@ -2053,12 +2054,6 @@ onBeforeUnmount(() => {
   emit('replayPresentationChange', false)
 })
 
-function withPromptBinding(extra: Record<string, unknown>) {
-  const promptId = typeof extra.promptId === 'string' ? extra.promptId : ''
-  const prompt = props.game.prompts?.find(candidate => candidate.promptId === promptId)
-  if (!prompt) return extra
-  return { ...extra, ...promptBindingFields(prompt) }
-}
 function dispatchCommand(type: string, extra: Record<string, unknown> = {}) {
   if (props.readOnly) return
   if (l12State.pendingAction) return
@@ -2078,9 +2073,11 @@ function freeCommand(type: string, extra: Record<string, unknown> = {}) {
   dispatchCommand(type, extra)
 }
 function continuePrompt(prompt: Prompt, extra: Record<string, unknown> = {}) {
-  if (!props.game.prompts?.some(candidate => candidate.promptId === prompt.promptId)) return
+  const live = props.game.prompts?.find(candidate => candidate.promptId === prompt.promptId)
+  if (!live || decisionKey(live) !== decisionKey(prompt)) return
   if (boardInteractionSuspended.value || !presentationPrompts.value.some(candidate => decisionKey(candidate) === decisionKey(prompt))) return
-  dispatchCommand('resolvePrompt', withPromptBinding({ ...extra, promptId:prompt.promptId }))
+  const { type, ...payload } = withPromptBinding(live, extra)
+  dispatchCommand(type, payload)
 }
 const defenseDecisionContinuation = computed(() => Boolean(props.game.phase === 'Defense'
   && props.game.pendingDefense?.stage === 'DefenseChoice'
@@ -3172,9 +3169,11 @@ function statusTexts(card: Card) {
       <BattleDockPortal lane="context"><button v-if="mobileLandscapeViewport && boardControlMinimized && (gmPlacement || boardTargetPrompt || boardSlotPrompt || resourceSelectionPrompt || handPrompt)" class="board-control-restore" type="button"
         :data-tutorial-prompt-id="inlineInfoPrompt?.promptId" :data-tutorial-action="resourceSelectionPrompt ? 'restore-payment' : 'restore-prompt'"
         :aria-label="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" :title="gmPlacement ? '恢复 GM 登场位置选择' : minimizedBoardTask" @click="boardControlMinimized = false">{{ gmPlacement ? '恢复 GM 选择' : minimizedBoardTask }}</button></BattleDockPortal>
+      <PromptBoundary :game="promptGame">
       <PromptOverlay v-if="replayPromptOverlayMounted" :game="promptGame" :read-only="readOnly" :suppressed-prompt-id="activeBoardPromptId" :suppressed-prompt-ids="activeBoardPromptIds" :source-busy="!!decisionSourceCard && presentationVisualOwnerKeys.has(decisionSourceCard.instanceId)" :suppress-defense-wait="Boolean(combat)" :mulligan-selected-ids="mulliganIds" :busy="decisionLocked" :inspector-visible="modalInspectorVisible" :mobile-layout="mobileLandscapeViewport" :passive-wait-target="passiveWaitTarget"
         ref="promptOverlayRef" @inspect-response="focusCard = $event; mobileInspectorOpen = true" :dock-host="recordPanel" :dock-scale="scale"
         @focus-card="focusCard = $event" @auto-focus-card="promptAutoFocusCard = $event" @mulligan-toggle="toggle(mulliganIds, $event)" @mulligan-confirm="freeCommand('mulligan')" @mulligan-keep-all="keepAllMulligan" @minimized-change="promptMinimized = $event" @response-targets-change="responseTargetIds = $event" />
+      </PromptBoundary>
     </div>
   </div>
   <SingleCardPicker v-if="customDisasterSlot !== null" title="更换自定天灾（第四槽湮灭固定）" :allowed-types="['destruction']" @select="replaceCustomDisaster" @close="customDisasterSlot = null"/>

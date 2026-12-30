@@ -114,7 +114,9 @@ check('G03 stops at the memory limit until cleared', () => {
 })
 
 const planFile = path.join(front, 'src/l12/tutorial/g01Plan.ts')
-const { checkpoints, nextCommand } = await import(toModule(planFile))
+const { checkpoints, nextCommand } = await import(toModule(planFile, [
+  ["'../game/board/inlineDecision'", JSON.stringify(toModule(path.join(front, 'src/l12/game/board/inlineDecision.ts')))],
+]))
 check('G01 follows only the bound recipe and never guesses a choice or reuses tapped morale', () => {
   const plan = (stepId, state, extra = {}) => nextCommand({ stepId, lessonId: 'response',
     version: 2, recipeId: 'public-response-v1', status: 'active', focus, ...extra }, state)

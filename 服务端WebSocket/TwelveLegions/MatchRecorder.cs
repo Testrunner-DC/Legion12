@@ -893,8 +893,10 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         pending.Remove("DeclaredBlockIds");
     }
 
-    private static readonly string[] PrivateLibraryKeys =
+    private static readonly string[] PrivateCardSelectionKeys =
     [
+        // The first half of a two-step return still refers to a card in hand.
+        "return-card",
         "prometheus-top", "telemachusTop", "shanhe-top", "reorder-cards", "reorder-order",
         "oiran-cards", "festival-cards", "camp-top", "faction-search-top", "rune-power-top",
     ];
@@ -908,7 +910,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             data.Remove("blockIds");
             // Preserve public reveals in events, never use the private work list as a public fact.
             if (viewer < 0 || item["Controller"]?.GetValue<int>() != viewer)
-                foreach (var key in PrivateLibraryKeys) data.Remove(key);
+                foreach (var key in PrivateCardSelectionKeys) data.Remove(key);
             if (data["eventType"]?.GetValue<string>() != "effect-hand-add") continue;
             item["SourceInstanceId"] = string.Empty;
             item["SourceCardId"] = string.Empty;

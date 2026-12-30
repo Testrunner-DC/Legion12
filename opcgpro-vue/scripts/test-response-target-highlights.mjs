@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { decisionKey } from '../src/l12/game/board/inlineDecision.ts'
+import { watchPromptDraft } from '../src/l12/game/board/promptDraft.ts'
+import { battlefieldTargetIds } from '../src/l12/game/battlefieldTargetPresentation.ts'
 import { computed, ref, reactive, watch, nextTick, effectScope } from 'vue'
 
 // Execute the actual component's reactive selection/reset/presentation code, not a duplicate implementation.
 const source = readFileSync(new URL('../src/l12/game/PromptOverlay.vue', import.meta.url), 'utf8')
-const start = source.indexOf('watch(() => JSON.stringify([')
+const start = source.indexOf('watchPromptDraft(props,')
 const end = source.indexOf('\nfunction sendAction', start)
 assert.ok(start > 0 && end > start)
 const code = ts.transpile(source.slice(start, end), { target: ts.ScriptTarget.ES2022 })
-const targetProjectionSource = readFileSync(new URL('../src/l12/game/battlefieldTargetPresentation.ts', import.meta.url), 'utf8')
-const targetProjectionJavascript = ts.transpileModule(targetProjectionSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText
-const { battlefieldTargetIds } = await import(`data:text/javascript;base64,${Buffer.from(targetProjectionJavascript).toString('base64')}`)
 const prompt = ref(null), selected = ref([]), minimized = ref(false)
 const props = reactive({ game: { phase: 'Main', players: [{ field: [[
   { instanceId: 'same-a', name: '同名军团', hidden: false },
@@ -29,9 +25,9 @@ const activeSelected = computed(() => {
   const valid = new Set(prompt.value?.validChoices ?? [])
   return selected.value.filter((choice, index) => valid.has(choice) && selected.value.indexOf(choice) === index)
 })
-scope.run(() => new Function('decisionKey', 'computed', 'watch', 'onBeforeUnmount', 'prompt', 'props', 'me', 'selected', 'activeSelected', 'minimized', 'visible', 'emit', 'battlefieldTargetIds',
+scope.run(() => new Function('watchPromptDraft', 'computed', 'watch', 'onBeforeUnmount', 'prompt', 'props', 'me', 'selected', 'activeSelected', 'minimized', 'visible', 'emit', 'battlefieldTargetIds',
   'hoveredChoice', 'placementTop', 'placementBottom', 'placementSelected', 'draggedChoice', 'placementOrder', code)(
-  decisionKey, computed, watch, fn => unmount.push(fn), prompt, props, ref({ mulliganDone: true }), selected, activeSelected, minimized, computed(() => !!prompt.value),
+  watchPromptDraft, computed, watch, fn => unmount.push(fn), prompt, props, ref({ mulliganDone: true }), selected, activeSelected, minimized, computed(() => !!prompt.value),
   (event, value) => events.push([event, value]), battlefieldTargetIds, ...Array.from({ length: 6 }, () => ref(null))))
 const highlights = () => events.filter(([event]) => event === 'responseTargetsChange').at(-1)?.[1]
 const next = async () => { await nextTick(); await nextTick() }

@@ -55,7 +55,30 @@ assert.throws(() => stagedGraph(staged, { [staged[0]]: 'export {}' }), /Changed 
 assert.ok(stagedGraph(staged, { [release]: 'import "./absent"' }).unresolved.some(([name]) => name === release))
 
 
+// Runtime dependencies only. Type-only imports are checked against Vite above.
+const feature = 'opcgpro-vue/src/l12/'
+const forbidden = [
+  [/^i18n\//, /^(game\/|site\/|net\.|platform|decks\.)/],
+  [/^game\/board\//, /^(net\.|platform|site\/|game\/(GameBoard|PromptOverlay)\.vue)/],
+  [/^game\/(GraveyardSelectionPanel|LibraryOrder|LibrarySearch)\.vue$/, /^(net\.|platform)/],
+  [/^platform[^/]*\.ts$/, /^(site\/|game\/|GamePage\.vue$)/],
+]
+function violations(graph) {
+  return graph.edges.filter(([from, to]) => from.startsWith(feature) && to.startsWith(feature)
+    && forbidden.some(([a,b]) => a.test(from.slice(feature.length)) && b.test(to.slice(feature.length))))
+}
+const forbiddenFixture = {
+  [feature + 'game/board/choice.ts']: "export * from '../../net'; import('@/l12/platform'); import type { T } from '../../site/T'",
+  [feature + 'site/T.ts']: 'export type T = string',
+  [feature + 'net.ts']: '', [feature + 'platform.ts']: '',
+  [feature + 'game/Bad.vue']: '<script setup>send({type:"resolvePrompt"})</script>',
+}
+const negative = inventory(Object.keys(forbiddenFixture), file => forbiddenFixture[file])
+assert.equal(violations(negative).length, 2)
+assert.deepEqual(negative.answers, [feature + 'game/Bad.vue'])
 const graph = projectInventory()
+assert.deepEqual(violations(graph), [], 'Move the operation to the owner of state or transport')
+assert.deepEqual(graph.answers, [feature + 'game/board/inlineDecision.ts'], 'Use withPromptBinding to answer a prompt')
 assert.ok(graph.nodes.some(node => node.endsWith('/GameBoard.vue')))
 assert.ok(graph.edges.some(([, , kind]) => kind === 'project'))
 assert.deepEqual(graph.unresolved, [], 'Check local module resolution or a missing project reference')
