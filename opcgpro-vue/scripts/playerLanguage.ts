@@ -5,6 +5,12 @@ import type { Plugin } from 'vite'
 // runtime traversal, event argument rewrite, or changes to model/option values.
 const han = /[\u3400-\u9fff]/
 const textAttrs = new Set(['placeholder', 'title', 'aria-label', 'alt', 'hint', 'label', 'empty-text'])
+// Vue component bindings are typed inputs, even when named like HTML text
+// attributes. Only opt in verified display props, never arbitrary callbacks.
+const componentTextProps = new Set([
+  'CardImage:alt', 'MobileDeferredCardImage:alt', 'MasterMatchupMatrix:empty-text',
+  'MobileFilterSheet:title', 'router-link:title',
+])
 const safeKeys = /^(?:item|tab|entry|action|mode|stage|phase|group|option|choice|topicItem|field|filter|button|step|setting)\.label$/
 const gameKeys = /^(?:label\(choice\)|label|promptTitle|prompt\.presentation\.title|combatStageLabel|handInstruction|handConsequence|handAlternative|mobileTurn\.label|mobileTurn\.title|combat\.attacker\.name|combat\.targetName|mobileTrialAbilityCard\.name|inlinePromptRange\(\w+\)|decisionTitle\(\w+\)|promptSituationCopy\(\w+\)|promptSubmissionCopy\(\w+\))$/
 const fields: Record<string, string[]> = {
@@ -36,6 +42,7 @@ const fields: Record<string, string[]> = {
   BattleEventLog: ['row.result', 'item.value', 'row.side', 'row.effectText', 'detail.effectText', 'display(part.text)', 'row.attacker.name', 'row.defender.name'],
 }
 function visibleExpression(s: string, file: string) {
+  if (file === 'GraveyardSelectionPanel' && s === 'label(id)') return 'l12BattleText'
   if (file === 'BattleEventLog' && (fields.BattleEventLog.includes(s) || s.startsWith('row.round ?') || s.startsWith('teamTurns?.get('))) return 'l12BattleText'
   if (file === 'RuleCenterPage' && (fields.RuleCenterPage.includes(s) || safeKeys.test(s))) return 'l12RuleText'
   if (file === 'SiteShell' && s === 'item.label') return 'l12NavText'
@@ -82,6 +89,7 @@ export function playerLanguage(): Plugin {
               helpers.add('l12UiText')
               changes.push([p.loc.start.offset, p.loc.end.offset, ':' + p.name + "='l12UiText(" + arg + ")'"])
             } else if (p.type === 7 && p.name === 'bind' && p.arg?.type === 4 && textAttrs.has(p.arg.content) && p.exp?.type === 4) {
+              if (!p.arg.isStatic || (node.tagType !== 0 && !componentTextProps.has(node.tag + ':' + p.arg.content))) continue
               const fn = visibleExpression(p.exp.content.trim(), file)
               if (fn) {
                 helpers.add(fn)

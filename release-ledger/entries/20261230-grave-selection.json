@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20261230-grave-selection",
+  "date": "2026-12-30",
+  "audience": "players",
+  "title": "墓地选牌",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": ["opcgpro-vue/scripts/playerLanguage.ts"],
+      "text": "修复〈黄金圣甲虫〉主动休整、〈希波吕忒〉和〈黄泉之门〉等效果从墓地选牌时，画面变暗却无法继续操作的问题。"
+    }
+  ]
+}

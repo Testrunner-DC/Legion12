@@ -36,6 +36,19 @@ try{
  const keys=new Set([...Object.keys(read('labels')),...Object.keys(read('interface')),
   ...Object.values(read('cards')).map(card=>card.zh[0])])
  const compiler=server.config.plugins.find(p=>p.name==='l12-player-language')
+ // Text-shaped prop names can carry functions. Check actual component boundaries
+ // and a second, unrelated receiver so a card-specific exception cannot pass.
+ const compile=(file,source=fs.readFileSync(path.join(src,file),'utf8'))=>{
+   const code=compiler.transform(source,path.join(src,file))?.code??source
+   return parse(code).descriptor.template.content
+ }
+ const overlay=compile('game/PromptOverlay.vue')
+ assert.match(overlay,/<GraveyardSelectionPanel\b[^>]*:label="label"/)
+ assert.match(compile('game/GraveyardSelectionPanel.vue'),/l12BattleText\(label\(id\)\)/)
+ const sample=compile('game/GameBoard.vue','<script setup lang="ts">const label = (id:string)=>id</script><template><OtherPanel :label="label" :title="label" /><button :title="label(choice)">{{ label(choice) }}</button><CardImage :alt="card.nameZh" /></template>')
+ assert.match(sample,/<OtherPanel :label="label" :title="label"/)
+ assert.match(sample,/<button :title="l12BattleText\(label\(choice\)\)"/)
+ assert.match(sample,/:alt="l12UiText\(card.nameZh\)"/)
  let components=0,phrases=0
  for(const name of fs.readdirSync(src,{recursive:true}).filter(file=>file.endsWith('.vue'))){
    const id=path.join(src,name)

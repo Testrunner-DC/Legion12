@@ -1006,7 +1006,24 @@ try {
       await stage.waitFor()
       return ids
     }
+    // A single legal scarab still requires explicit choice. Restoring this
+    // prompt must not coerce the label callback or auto-pay the rest cost.
     let ids = await setup()
+    await page.evaluate(id => {
+      const prompt = window.__l12State.game.prompts[0]
+      prompt.validChoices = [id, 'skip']
+      prompt.choiceLabels = {skip:'不发动'}
+      prompt.data.displayCardIds = id
+      prompt.activationId = 'scarab-active'
+      prompt.text = '黄金圣甲虫：选择墓地1张〈增殖的甲虫〉'
+      window.__l12State.game.revision++
+    }, ids[0])
+    await stage.getByRole('button',{name:'不发动',exact:true}).click()
+    assert(!await sentChoice(page))
+    await confirm.click()
+    assert.deepEqual((await sentChoice(page))?.cardInstanceIds,['skip'])
+    passed++
+    ids = await setup()
     assert.equal(await cards.count(),size)
     assert(await cards.nth(1).isDisabled(),'unavailable cards keep their positions')
     assert(await confirm.isDisabled(),'preview does not select a card')
