@@ -1,6 +1,8 @@
 export interface RuleRulingOrderValue {
   id: string
   recordedAt: string
+  main?: string
+  scope?: string
   cardIds: readonly string[]
 }
 
@@ -11,8 +13,9 @@ export function compareCardNumbers(left: string, right: string) {
 }
 
 export function rulingCardSortKey(item: RuleRulingOrderValue, resolveCardNumber: ResolveCardNumber) {
-  return item.cardIds.map(resolveCardNumber).filter((value): value is string => Boolean(value))
-    .sort(compareCardNumbers).at(-1) || ''
+  const primary = item.main && item.cardIds.includes(item.main) ? resolveCardNumber(item.main) : undefined
+  return primary || item.cardIds.map(resolveCardNumber).filter((value): value is string => Boolean(value))
+    .sort(compareCardNumbers)[0] || ''
 }
 
 export function compareCardRulingsByNumber(
@@ -25,7 +28,8 @@ export function compareCardRulingsByNumber(
   const leftGroup = leftCard ? 0 : left.cardIds.length ? 1 : 2
   const rightGroup = rightCard ? 0 : right.cardIds.length ? 1 : 2
   return leftGroup - rightGroup
-    || (leftCard && rightCard ? compareCardNumbers(rightCard, leftCard) : 0)
+    || (leftCard && rightCard ? compareCardNumbers(leftCard, rightCard) : 0)
+    || Number(right.scope === 'errata') - Number(left.scope === 'errata')
     || right.recordedAt.localeCompare(left.recordedAt)
     || compareCardNumbers(left.id, right.id)
 }

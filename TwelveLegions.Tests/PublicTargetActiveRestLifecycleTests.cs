@@ -187,7 +187,7 @@ public sealed class PublicTargetActiveRestLifecycleTests
 
     [Fact]
     [Trait("L12Evidence", "ability:palaceExchange")]
-    public void PalaceHiddenKillTargetFailsWithoutRefundingRestOrReturnedMorale()
+    public void PalaceHiddenKillTargetKeepsRestButReturnsNoMorale()
     {
         var game = Create(91504, "S01-01D1");
         var player = game.State.Players[0];
@@ -198,16 +198,51 @@ public sealed class PublicTargetActiveRestLifecycleTests
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
             Ability: "palaceExchange")).Accepted);
-        if (Assert.Single(game.State.PendingPrompts).ValidChoices.Contains("mode:none"))
-            Choose(game, "mode:none");
         Choose(game, target.InstanceId);
         target.Hidden = true;
 
         PassResponses(game);
 
         Assert.True(player.MasterTapped);
-        Assert.Equal(target.CurrentCost, player.ReturnedMoraleThisTurn);
+        Assert.Equal(0, player.ReturnedMoraleThisTurn);
         Assert.Same(target, game.State.Players[1].Field[0][0]);
         Assert.Equal("failed", Result(game, "master-0").EffectResultStatus);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void PalaceChecksLiveResourcesAndOnlyReturnsOnActualKill(bool immortal, bool costIncreased)
+    {
+        var game = Create(91505, "S01-01D1");
+        var player = game.State.Players[0];
+        var enemy = game.State.Players[1];
+        var target = Card("S01-0003", "palace-recheck");
+        enemy.Field[0][0] = target;
+        AddReadyMorale(player, target.CurrentCost);
+        HoldResponse(game, "palace-response");
+        Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
+            Ability: "palaceExchange")).Accepted);
+        Choose(game, target.InstanceId);
+        Assert.Equal(0, player.ReturnedMoraleThisTurn);
+        if (immortal)
+        {
+            target.ImmortalUses = 1;
+            target.ImmortalUntilTurn = game.State.TurnSerial;
+        }
+        else target.CostModifier = costIncreased ? 1 : -1;
+        PassResponses(game);
+        Assert.True(player.MasterTapped);
+        if (immortal || costIncreased)
+        {
+            Assert.Same(target, enemy.Field[0][0]);
+            Assert.Equal(0, player.ReturnedMoraleThisTurn);
+        }
+        else
+        {
+            Assert.Contains(target, enemy.Graveyard);
+            Assert.Equal(2, player.ReturnedMoraleThisTurn);
+        }
     }
 }

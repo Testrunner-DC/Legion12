@@ -330,9 +330,9 @@ internal static partial class L12CompositeEffectPlans
             [
                 new("palace-exchange-kill", "凌霄宝殿：击杀已声明的对方军团",
                     PublicTargetKeys: ["enemyTarget"]),
-                new("palace-exchange-revive", "凌霄宝殿：随后令已声明的【天廷】军团活跃登场",
+                new("palace-exchange-revive", "凌霄宝殿：返还后选择【天廷】军团活跃登场",
                     "mode:revive", PublicTargetKeys: ["entryCard", "entrySlot"],
-                    RequiredDeclarationKey: "reviveMode"),
+                    RequiredDeclarationKey: "reviveMode", DeclareAtSegmentStart: true, RequiresPreviousSuccess: true),
             ],
             ["active:S01-0215:ankhReady"] =
             [
@@ -1564,6 +1564,20 @@ public sealed partial class L12GameEngine
         steps = [];
         var player = State.Players[controller];
         var opponent = State.Players[OpposingLeader(controller)];
+        if (segment.Flow == "palace-exchange-revive")
+        {
+            var choices = PalaceEntryCandidates(controller, PalaceReturnedMorale(item))
+                .Select(card => card.InstanceId).ToArray();
+            if (choices.Length == 0) return false;
+            steps.Add(CompositeStep("grave-card", "entryCard", "凌霄宝殿：选择墓地中符合条件的【天廷】军团",
+                choices, 1));
+            steps.Add(CompositeStep("effect-entry-battlefield", "entryBattlefield", "凌霄宝殿：选择登场战场",
+                ["dynamic"], 1, referenceKey: "entryCard"));
+            steps.Add(CompositeStep("effect-entry-slot", "entrySlot", "凌霄宝殿：选择活跃登场位置",
+                ["dynamic"], 1, referenceKey: "entryCard"));
+            foreach (var step in steps) step.CancellationPolicy = L12ActivationCancellationPolicy.NotAllowed;
+            return true;
+        }
         var targetKey = segment.PublicTargetKeys?.SingleOrDefault();
         switch (segment.Flow)
         {
@@ -2143,7 +2157,12 @@ public sealed partial class L12GameEngine
             // FAQ 34：再次发动只复制天灾调整。原战术不在结算区，不能另开声明、响应或跳过记录。
             if (next.Flow == "black-lotus-morale" && item.Data.GetValueOrDefault("repeatedEffectOnly") == "true")
                 continue;
-            if (next.RequiresPreviousSuccess
+            // 已支付旧检查点已声明复活段，保持存档当时的结算约定。
+            var legacyPalace = next.Flow == "palace-exchange-revive" && !item.Data.ContainsKey("compositePalaceReturn");
+            // 未完成返还时没有登场声明，不能为不存在的分支生成第二条结算结果。
+            if (next.Flow == "palace-exchange-revive" && !legacyPalace && CompositeSegmentAlreadyDeclaredAsDisabled(next, item))
+                continue;
+            if (next.RequiresPreviousSuccess && !legacyPalace
                 && item.Data.GetValueOrDefault("effectResultStatus") is { Length: > 0 } priorStatus
                 && !priorStatus.Equals("resolved", StringComparison.OrdinalIgnoreCase))
             {
@@ -2151,7 +2170,7 @@ public sealed partial class L12GameEngine
                     $"〈{source.Name}〉的前一效果段未成功结算；不执行“{next.Text}”",
                     "前一段未能完成，因此跳过本段");
             }
-            if (next.DeclareAtSegmentStart)
+            if (next.DeclareAtSegmentStart && !legacyPalace)
             {
                 // 有些后续段的分支要在前段揭示/结算后才能确定。若前段已经明确写入
                 // 不匹配分支（例如乾坤·阴未命中），不要再建立一个永远不应出现的
@@ -2390,7 +2409,7 @@ public sealed partial class L12GameEngine
             "palace-exchange-revive" => CompositeDeclared(item, "entryCard").SingleOrDefault() is { } palaceCard
                 && State.Players[controller].Graveyard.Any(card => card.InstanceId == palaceCard
                     && card.CardType == "legion" && L12StructuredCardRules.HasFaction(State.Players[controller], card, "tianting")
-                    && L12StructuredCardRules.CurrentCostAtMost(card, int.TryParse(item.Data.GetValueOrDefault("paid"), out var paid) ? paid : 0)
+                    && L12StructuredCardRules.CurrentCostAtMost(card, PalaceReturnedMorale(item))
                     && IsDeclaredEntrySlotLegal(State.Players[controller], card,
                         CompositeDeclared(item, "entryBattlefield").SingleOrDefault(),
                         CompositeDeclared(item, "entrySlot").SingleOrDefault())),

@@ -616,7 +616,7 @@ public sealed class AtomicReviewBatch6KARegressionTests
     [Fact]
     [Trait("L12Evidence", "card:S01-01D1")]
     [Trait("L12Evidence", "ability:palaceExchange")]
-    public void PalaceExchangeReviveSurvivesItsIndependentKillSegmentBeingNegated()
+    public void PalaceExchangeNegatedKillKeepsRestAndStopsBeforeReturningMoraleOrReviving()
     {
         var game = Create(8108, "S01-01D1");
         var player = game.State.Players[0];
@@ -629,18 +629,16 @@ public sealed class AtomicReviewBatch6KARegressionTests
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
             Ability: "palaceExchange")).Accepted);
-        Resolve(game, revive.InstanceId);
-        Resolve(game, "1:2");
         Resolve(game, victim.InstanceId);
-
         var kill = Assert.Single(game.State.EffectStack);
         Assert.Equal("palace-exchange-kill", kill.Data["atomicFlow"]);
+        Assert.Equal(0, player.ReturnedMoraleThisTurn);
         kill.Negated = true;
-        var reviveSegment = PassUntilFlow(game, "palace-exchange-revive");
-        Assert.Equal("palace-exchange-revive", reviveSegment.Data["atomicFlow"]);
-        Assert.Contains(victim, enemy.Field.SelectMany(row => row));
         PassResponses(game);
-        Assert.Same(revive, player.Field[1][2]);
+        Assert.True(player.MasterTapped);
+        Assert.Equal(0, player.ReturnedMoraleThisTurn);
+        Assert.Contains(revive, player.Graveyard);
+        Assert.Empty(game.State.PendingPrompts);
         Assert.Contains(victim, enemy.Field.SelectMany(row => row));
     }
 

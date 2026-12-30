@@ -708,6 +708,8 @@ public sealed partial class L12GameEngine
             foreach (var pair in CompositeFirstSegmentData(compositePlan, declared)) data[pair.Key] = pair.Value;
             publicTargets = CompositeFirstSegmentTargets(compositePlan, declared);
         }
+        // 无视消耗不免除宣告本身带来的限制。
+        if (source.CardId == "S02-03M1" && ability == "thorCharge") player.MasterCannotHeal = true;
         PushEffect(playerIndex, source, "active", "由〈信仰狂热者〉无视消耗触发的主宰效果",
             publicTargets, data);
         AddEvent("effect", playerIndex, $"〈信仰狂热者〉无视全部消耗触发〈{source.Name}〉的主宰效果，且不计入使用次数", source);

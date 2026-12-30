@@ -61,7 +61,7 @@
 | S01-0119 观星 | 1 | 顶5身份和排序仅结算时私密可见；追加活跃士气模式入栈前声明并作为独立段。 | `L12CompositeEffectPlans`、`L12CardEffects` | `AtomicReviewBatch6CRegressionTests` | 通过 |
 | S01-0120 空城计 | 1 | 返1是冒号前费用；抵挡与条件可选抽牌分别响应，抽牌模式预声明，拒绝/条件失效不造空段或退款。 | `L12PublicResponseEffectPlans`、`L12CompositeEffectPlans`、`L12S1ExtendedEffects` | `AtomicReviewBatch6KARegressionTests`、`AtomicReviewBatch5RegressionTests` | 明确错误→已修复 |
 | S01-01C1 士气·天廷 | 2 | 两项均各自回合1次；消耗2追加活跃士气与士气归零追加2休整士气使用不同次数键，同一归零事件幂等。 | `L12ActiveAbilities`、`L12PublicTriggerEffectPlans` | `AtomicReviewBatch1RegressionTests`、`AtomicReviewBatch6JBRegressionTests` | 通过 |
-| S01-01D1 凌霄宝殿 | 2 | 奖励的追加士气/随后抽牌分段；交换在入栈前休整来源并按目标费用返还士气，击杀与随后复活分段，前段/目标失效不退款不吞后段。 | `L12PublicActiveEffectPlans`、`L12S1FactionEffects`、`L12CompositeEffectPlans` | `AtomicReviewBatch6KARegressionTests`、`AtomicReviewBatch2RegressionTests` | 明确错误→已修复 |
+| S01-01D1 凌霄宝殿 | 2 | 奖励的追加士气/随后抽牌分段；2026-12-30 交换改为先休整、声明对方军团，发动与击杀前均须足额。实际击杀后按击杀前费用返还，再从当前合法墓地军团中必选一张活跃登场。旧预付及无效后继续复活的口径已被覆盖。 | `L12PublicActiveEffectPlans`、`L12S1FactionEffects`、`L12CompositeEffectPlans` | `AtomicReviewBatch6KARegressionTests`、`AtomicReviewBatch2RegressionTests` | 明确错误→已修复 |
 | S01-01M1 杨戬 | 4 | 两个主宰能力分别回合1次；抽牌与随后私密回牌分段，回牌身份延迟；返4非致命；哮天犬登场/阵亡为独立触发。 | `L12ActiveAbilities`、`L12CompositeEffectPlans`、`L12S2FactionEffects` | `AtomicReviewBatch6KARegressionTests`、`Bq20260830RegressionTests`、`S2FactionRegressionTests` | 明确错误→已修复 |
 | S01-01M2 孟婆 | 1 | 主能力回合1次且模式前置；返1/公开军团或私密弃牌费用在入栈前完成，抽牌条件在结算重验。 | `L12PublicActiveEffectPlans`、`L12S1FactionEffects` | `AtomicReviewBatch3RegressionTests`、`RuleKernelTests` | 通过 |
 

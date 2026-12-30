@@ -7,6 +7,7 @@ interface Resources {
   cards: Record<string, Copy>
   labels: Lexicon
   text: Map<string, string[]>
+  editions: Record<string, Lexicon>
   rules: Map<string, string[]>
 }
 const storageKey = 'l12-language-v1'
@@ -24,13 +25,14 @@ let owner: string | undefined
 let guest: Language = 'zh'
 
 async function loadResources(): Promise<Resources> {
-  const { cards, labels, ui, handbook, rulings } = await import('./editionResources')
+  const { cards, labels, ui, handbook, rulings, editions, ruleLabels } = await import('./editionResources')
   const text = new Map<string, string[]>(Object.entries(labels))
   for (const row of Object.values(cards)) text.set(row.zh[0], [row.en[0], row.ja[0]])
   for (const [key, value] of Object.entries(ui)) text.set(key, value)
   const rules = new Map<string, string[]>(Object.entries(handbook))
   for (const [key, value] of Object.entries(rulings)) rules.set(key, value)
-  return { cards: cards, labels: labels, text, rules }
+  for (const [key, value] of Object.entries(ruleLabels)) rules.set(key, value)
+  return { cards, labels, text, rules, editions }
 }
 
 // Commit the whole edition at once. A slow load must never override a later choice.
@@ -108,6 +110,15 @@ export function ruleText(value?: string) {
   if (preferred.value === 'zh' || !resources.value) return key
   const translated = resources.value.rules.get(key.replace(/\r\n/g, '\n'))?.[preferred.value === 'ja' ? 1 : 0]
   return translated ?? ui(key)
+}
+
+// An edited field must never inherit the translation of an earlier ruling with the same ID.
+export function ruleField(id: string, field: string, source = '') {
+  const pack = resources.value
+  if (preferred.value === 'zh' || !pack) return source
+  const row = pack.editions[id]?.[field]
+  if (!row) return ruleText(source)
+  return row[0] === source.replace(/\r\n/g, '\n') ? row[preferred.value === 'en' ? 1 : 2] : source
 }
 
 export function distinctHeading(eyebrow: string, title: string) {

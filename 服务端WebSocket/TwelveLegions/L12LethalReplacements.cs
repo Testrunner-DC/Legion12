@@ -390,6 +390,8 @@ public sealed partial class L12GameEngine
 
     private void ResolveAttachedCardLethalKillSources(L12Prompt prompt, string defeatedInstanceId)
     {
+        if (prompt.Data.GetValueOrDefault("effectKillContinuation") == "palace-after-kill")
+            prompt.Data["defeatedEffectTarget"] = defeatedInstanceId;
         var count = int.TryParse(prompt.Data.GetValueOrDefault("lethalKillSourceCount"), out var parsed)
             ? parsed : 0;
         for (var index = 0; index < count; index++)

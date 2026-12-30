@@ -142,8 +142,8 @@ const adminViewports = [
 const expectedProductOrder = ['第2季|典藏版', '第2季|伟大试炼', '第1季|典藏版', '第1季|天御·再临', '第1季|天御']
 const suffix = viewport => `${viewport.width}x${viewport.height}`
 const expectedCardRulingOrder = [
-  'RULING-20260922-FENIAN-REPEAT',
   'RULING-20260922-SIWA-KABA',
+  'RULING-20260922-FENIAN-REPEAT',
   'RULING-20260917-LIVE-COST',
   'RULING-20260902-FAITH-ZEALOT',
   'RULING-20260902-HELEN',
@@ -281,7 +281,7 @@ try {
     assert.equal(imageRequests.length, 0, `collapsed card Q&A eagerly loaded card images at ${suffix(viewport)}`)
     await page.getByText('S02-06S5·芬尼亚传奇·裁定', { exact: true }).waitFor()
     assert.deepEqual(await visibleRulingIds(page), expectedCardRulingOrder,
-      `card rulings are not in complete descending card-number order at ${suffix(viewport)}`)
+      `card rulings are not in complete primary card order at ${suffix(viewport)}`)
     const products = page.locator('.product-grid button')
     assert.deepEqual(await products.locator('b').allTextContents(), expectedProductOrder.slice(0, 4),
       `collapsed products are not newest-first at ${suffix(viewport)}`)
@@ -335,7 +335,7 @@ try {
   await directCard.goto(base + '?tab=faq&mode=card')
   await directCard.getByText('S02-06S5·芬尼亚传奇·裁定', { exact: true }).waitFor()
   assert.deepEqual(await visibleRulingIds(directCard), expectedCardRulingOrder,
-    'direct card FAQ entry is not in complete descending card-number order')
+    'direct card FAQ entry is not in complete primary card order')
   assertSingleCatalogLoad('direct card FAQ entry')
   assert.equal(directImageRequests.length, 0, 'direct card FAQ entry eagerly loaded card images')
   await directCard.locator('.faq-search-row input').fill('待审核草稿')
@@ -353,7 +353,7 @@ try {
   await directCard.reload()
   await directCard.getByText('S02-06S5·芬尼亚传奇·裁定', { exact: true }).waitFor()
   assert.deepEqual(await visibleRulingIds(directCard), expectedCardRulingOrder,
-    'refreshed card FAQ entry is not in complete descending card-number order')
+    'refreshed card FAQ entry is not in complete primary card order')
   assertSingleCatalogLoad('refreshed card FAQ entry')
   assert.equal(directImageRequests.length, 0, 'refreshed card FAQ entry eagerly loaded card images')
   await directCard.locator('.faq-search-row input').fill('芬尼亚传奇')

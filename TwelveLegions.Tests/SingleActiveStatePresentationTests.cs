@@ -294,10 +294,12 @@ public sealed class SingleActiveStatePresentationTests
         Assert.True(game.Handle(0,
             new L12Command("activateAbility", "master-0", Ability: "thorCharge")).Accepted);
         Assert.All(player.Morale, morale => Assert.True(morale.Tapped));
+        Assert.True(player.MasterCannotHeal);
         Assert.Single(game.State.EffectStack).Negated = true;
         PassResponses(game);
 
-        Assert.False(player.MasterCannotHeal);
+        Assert.True(player.MasterCannotHeal);
+        Assert.DoesNotContain($"s2-thor-charge:{game.State.TurnSerial}", player.UsedAbilities);
         Assert.All(player.Morale, morale => Assert.True(morale.Tapped));
         Assert.Equal("negated", Result(game, "S02-03M1").EffectResultStatus);
     }

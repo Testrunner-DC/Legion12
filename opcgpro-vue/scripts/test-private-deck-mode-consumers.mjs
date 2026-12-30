@@ -1,3 +1,4 @@
+import { effectsUrl } from './current-card-effects-fixture.mjs'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -136,6 +137,7 @@ async function loadProductionDeckModule() {
   normalOpeningHandCopies,
 } from './openingHandEligibility'`
   const executable = read(sources.decks)
+    .replace("from './data/currentCardEffects'", "from '" + effectsUrl + "'")
     .replace("from './deckCacheDatabase'", `from '${databaseUrl}'`)
     .replace("from './site/deckEditorDraft'", `from '${draftUrl}'`)
     .replace("from './browserStorage'", "from '" + moduleUrl(read('src/l12/browserStorage.ts')) + "'")

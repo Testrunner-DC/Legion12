@@ -276,9 +276,13 @@ public sealed class ResponseSettlementBoundaryTests
             {
                 Player(enemy).Field[0][0] = Card("S01-0003", "victim", enemy);
                 Send(actor, new("activateAbility", $"master-{actor}", Ability: ability));
+                Choose("victim");
+                PassResponses();
                 if (mode == "no-ring")
                 {
-                    Assert.DoesNotContain("spy", Prompt.ValidChoices);
+                    Assert.Empty(_game.State.PendingPrompts);
+                    Assert.Contains(Player(actor).Graveyard, card => card.InstanceId == spy.InstanceId);
+                    Assert.Equal(3, Player(actor).ReturnedMoraleThisTurn);
                     return;
                 }
             }
@@ -294,7 +298,6 @@ public sealed class ResponseSettlementBoundaryTests
         Assert.Equal(enemy.ToString(), Prompt.Data.GetValueOrDefault("targetPlayerIndex"));
         if (mode == "front-only") Assert.DoesNotContain(Prompt.ValidChoices, s => s.StartsWith("1:"));
         Choose("0:1");
-        if (ability == "palaceExchange") Choose("victim");
         PassResponses();
         var entered = Player(enemy).Field[0][1];
         Assert.Equal("spy", entered?.InstanceId);

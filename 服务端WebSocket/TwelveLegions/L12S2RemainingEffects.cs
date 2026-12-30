@@ -199,6 +199,8 @@ public sealed partial class L12GameEngine
             }
             case "thorCharge" when source.CardId == "S02-03M1":
                 if (player.Hp > 3 || !TryConsumeMorale(player, 2)) return CommandResult.Reject("需要主宰血量不高于3且消耗2士气");
+                // 禁疗随合法发动生效，赋予冲锋仍须成功结算。
+                player.MasterCannotHeal = true;
                 RecordLimitedActiveAbilityUse(player, source, ability);
                 PushEffect(playerIndex, source, "active", "主宰效果", data: new Dictionary<string, string> { ["ability"] = ability });
                 return CommandResult.Ok();
@@ -392,7 +394,6 @@ public sealed partial class L12GameEngine
                 FinishStackItem(item); return true;
             }
             case "thorCharge" when source?.CardId == "S02-03M1":
-                player.MasterCannotHeal = true;
                 player.UsedAbilities.Add($"s2-thor-charge:{State.TurnSerial}");
                 AddEvent("effect", item.Controller, "本回合我方【阿斯加德】军团登场时获得冲锋；主宰本局无法因效果增加血量", source);
                 FinishStackItem(item); return true;

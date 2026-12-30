@@ -316,13 +316,13 @@ export function ruleCenterTemplateContract(sources) {
   const linkedButton = linkedLoop && unique(renderedChildren(linkedLoop), node => node.tag === 'button'
     && exactSurface(node, ['aria-label'], ['click'], { name: 'if', expected: 'linked.card' })
     && staticAttribute(node, 'type', 'button')
-    && exactDirective(node, 'bind', 'aria-label', '`查看${linked.card.nameZh}卡牌详情`')
+    && exactDirective(node, 'bind', 'aria-label', 'cardDetailLabel(linked.card.nameZh)')
     && exactDirective(node, 'on', 'click', 'detailCard = linked.card'))
   const linkedImage = linkedButton && unique(renderedChildren(linkedButton), node => componentTag(node, 'CardImage', 'card-image')
     && exactSurface(node, ['card-id', 'legacy-url', 'alt'], [])
     && exactDirective(node, 'bind', 'card-id', 'linked.card.id')
     && exactDirective(node, 'bind', 'legacy-url', 'linked.card.imageUrl')
-    && exactDirective(node, 'bind', 'alt', 'linked.card.nameZh')
+    && exactDirective(node, 'bind', 'alt', 'ruleText(linked.card.nameZh)')
     && staticAttribute(node, 'intent', 'thumb'))
 
   const adminRoot = unique(admin.nodes, node => node.tag === 'section' && hasClass(node, 'ruling-admin')

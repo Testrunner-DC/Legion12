@@ -114,7 +114,7 @@ const slow = lang.setLanguage('ja')
 await drain()
 state.account = account('b', .15)
 state.token = 'b2'
-release({cards:{},labels:{},ui:{},handbook:{},rulings:{}})
+release({cards:{},labels:{},ui:{},handbook:{},rulings:{},editions:{},ruleLabels:{}})
 await slow
 assert.equal(lang.preferred.value, 'zh')
 await fire()

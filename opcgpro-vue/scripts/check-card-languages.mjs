@@ -170,6 +170,10 @@ try {
       await search.fill(term)
       assert.equal(await tiles.first().textContent(),name)
     }
+    await search.fill(({ zh:'按击杀前的实际费用返还等量士气', ja:'撃破直前のコストと同じ枚数', en:'Only if you kill it' })[lang])
+    assert.equal(await tiles.first().textContent(),db['S01-01D1'][lang][0],lang+' current effect search')
+    await search.fill('刘邦')
+    assert.equal(await tiles.first().textContent(),db['ST01-06'][lang][0],lang+' history alias')
     await search.fill('')
     await page.locator('#archive-gallery-tab').click()
     await tiles.first().waitFor()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { cardTitle } from './i18n/useCardText'
-import { preferred, ui } from './i18n/language'
+import { cardEffect, cardTitle } from './i18n/useCardText'
+import { preferred, ruleText, ui } from './i18n/language'
 import { matchesCardLookup } from './cardLookup'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPresentation'
@@ -232,9 +232,16 @@ function archiveLabel(card: CatalogCard) {
   return cardTitle(card) + ui('，按回车打开详情')
 }
 
+const catalogAliases: Record<string, string[]> = {
+  'S02-0013': ['神圣枷锁'], 'ST01-10': ['暗度陳倉', '陳倉をひそかに渡る'],
+  'ST04-10': ['侵掠如火'], 'ST01-06': ['刘邦', '劉邦'], 'S01-0416': ['小松姫'],
+}
+
 function matchesFilters(card: CatalogCard, keyword: string) {
   const matchesQuery = matchesCardLookup(card, keyword, displayCardNumber(card))
-    || (preferred.value !== 'zh' && cardTitle(card).toLocaleLowerCase(preferred.value).includes(keyword))
+    || Boolean(catalogAliases[card.id]?.some(alias => alias.includes(keyword)))
+    || (preferred.value !== 'zh' && (cardTitle(card).toLocaleLowerCase(preferred.value).includes(keyword)
+      || cardEffect(card)?.toLocaleLowerCase(preferred.value).includes(keyword)))
   return matchesQuery
     && (type.value === 'all' || cardTypeFilterKey(card.cardType) === type.value)
     && (faction.value === 'all' || card.faction === faction.value)
@@ -507,7 +514,7 @@ function resetFilters() {
             <section v-if="selectedErrata.length" class="archive-effect archive-errata" data-card-errata>
               <b>勘误记录</b>
               <article v-for="entry in selectedErrata" :key="entry.id">
-                <p class="l12-effect-body">{{ entry.previousEffect }}</p>
+                <p class="l12-effect-body">{{ ruleText(entry.previousEffect) }}</p>
               </article>
             </section>
           </template>
@@ -529,7 +536,7 @@ function resetFilters() {
               <section v-if="modalErrata.length" class="archive-effect archive-errata" data-card-errata>
                 <b>勘误记录</b>
                 <article v-for="entry in modalErrata" :key="entry.id">
-                  <p class="l12-effect-body">{{ entry.previousEffect }}</p>
+                  <p class="l12-effect-body">{{ ruleText(entry.previousEffect) }}</p>
                 </article>
               </section>
             </template>

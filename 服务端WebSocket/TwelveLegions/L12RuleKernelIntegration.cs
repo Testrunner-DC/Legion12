@@ -1764,25 +1764,75 @@ public sealed partial class L12GameEngine
     {
         var target = ResolveDeclaredEnemyLegionTarget(item, item.Data.GetValueOrDefault("target"),
             predicate: null, "仍为对方公开军团");
-        if (target is not null) KillTarget(item, target.InstanceId, "被凌霄宝殿击杀");
+        if (!item.Data.ContainsKey("compositePalaceReturn"))
+        {
+            if (target is null || KillTarget(item, target.InstanceId, "被凌霄宝殿击杀")) FinishStackItem(item);
+            return;
+        }
+        if (target is null) { FinishStackItem(item); return; }
+        var cost = target.CurrentCost;
+        if (!target.HasPrintedCost || cost < 0 || !CanReturnMorale(State.Players[item.Controller], cost))
+        {
+            RecordTargetSettlementFailure(item, target.InstanceId, "击杀前士气不足，凌霄宝殿不执行击杀、返还或登场");
+            FinishStackItem(item);
+            return;
+        }
+        item.Data["compositePalaceCost"] = cost.ToString();
+        if (!TryFinishEffectKill(item, target.InstanceId, "被凌霄宝殿击杀", out var defeated))
+        {
+            OverrideEffectKillContinuation(item, "palace-after-kill");
+            return;
+        }
+        ContinuePalaceExchange(item, defeated);
+    }
+
+    private void ContinuePalaceExchange(L12StackItem item, bool defeated)
+    {
+        if (!defeated || State.Phase == L12Phase.GameOver)
+        {
+            FinishStackItem(item);
+            return;
+        }
+        var cost = int.Parse(item.Data["compositePalaceCost"]);
+        if (cost == 0) CompletePalaceReturn(item);
+        else if (!BeginEffectMoraleReturn(item, cost, "palace-choose-entry")) FinishStackItem(item);
+    }
+
+    private void CompletePalaceReturn(L12StackItem item)
+    {
+        item.Data["compositePalaceReturn"] = item.Data["compositePalaceCost"];
+        item.Data["declared:reviveMode"] = "mode:revive";
         FinishStackItem(item);
+    }
+
+    private static int PalaceReturnedMorale(L12StackItem item)
+        => int.TryParse(item.Data.GetValueOrDefault("compositePalaceReturn")
+            ?? item.Data.GetValueOrDefault("paid"), out var count) ? count : -1;
+
+    private IEnumerable<L12CardInstance> PalaceEntryCandidates(int controller, int returned)
+    {
+        var player = State.Players[controller];
+        return player.Graveyard.Where(card => card.CardType == "legion"
+            && L12StructuredCardRules.HasFaction(player, card, "tianting")
+            && L12StructuredCardRules.CurrentCostAtMost(card, returned)
+            && EffectEntryBattlefieldChoices(controller, card).Any());
     }
 
     private void ResolveDeclaredPalaceExchangeRevive(L12StackItem item)
     {
         var player = State.Players[item.Controller];
-        var paid = int.TryParse(item.Data.GetValueOrDefault("paid"), out var parsed) ? parsed : 0;
-        var reviveId = item.Data.GetValueOrDefault("entryCard");
-        var battlefield = DeclaredEntryBattlefield(item.Controller, item.Data.GetValueOrDefault("entryBattlefield"));
-        var slotChoice = item.Data.GetValueOrDefault("entrySlot");
-        var revive = player.Graveyard.FirstOrDefault(card => card.InstanceId == reviveId
-            && card.CardType == "legion" && L12StructuredCardRules.HasFaction(player, card, "tianting")
-            && L12StructuredCardRules.CurrentCostAtMost(card, paid));
+        string? Entry(string key) => CompositeDeclared(item, key).SingleOrDefault() ?? item.Data.GetValueOrDefault(key);
+        var reviveId = Entry("entryCard");
+        var entryField = Entry("entryBattlefield");
+        var battlefield = DeclaredEntryBattlefield(item.Controller, entryField);
+        var slotChoice = Entry("entrySlot");
+        var revive = PalaceEntryCandidates(item.Controller, PalaceReturnedMorale(item))
+            .FirstOrDefault(card => card.InstanceId == reviveId);
         if (revive is null)
             RecordTargetSettlementFailure(item, reviveId,
                 "所选【天廷】军团已离开墓地、当前费用超过已返还士气数或失去有效【天廷】特征；主动休整与已返还士气不恢复");
         else if (battlefield is null || string.IsNullOrWhiteSpace(slotChoice)
-                 || !IsDeclaredEntrySlotLegal(player, revive, item.Data.GetValueOrDefault("entryBattlefield"), slotChoice))
+                 || !IsDeclaredEntrySlotLegal(player, revive, entryField, slotChoice))
             RecordTargetSettlementFailure(item, slotChoice,
                 "已声明的活跃登场位置失效；主动休整与已返还士气不恢复");
         else if (!TrySummonFromAnyPrivateZone(player, battlefield.Value, revive.InstanceId,
@@ -2191,6 +2241,8 @@ public sealed partial class L12GameEngine
 
     private void AdvanceTriggerBatches()
     {
+        // 已承诺的后段正在选择目标，返还士气等触发须等这一段提交，不能同时询问两次。
+        if (State.PendingActivations.Any(a => a.Ability == CompositeSegmentDeclarationAbility)) return;
         if (State.PendingPrompts.Any(prompt => prompt.Continuation == "trigger-batch-order")) return;
         var continuation = FindActiveRamsesContinuationEnd();
         var held = continuation is { } end ? HeldRamsesIds(end.Marker, RamsesHeldPendingCandidateIds) : null;

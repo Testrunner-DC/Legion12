@@ -208,7 +208,11 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
     const presentation = ts.createSourceFile('cardPresentation.ts', readFileSync(new URL('../src/l12/cardPresentation.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
     const normalizeType = presentation.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'normalizeLookupCardType')
     assert.ok(normalizeType)
+    const effects = readFileSync(new URL('../src/l12/data/currentCardEffects.ts', import.meta.url), 'utf8')
+      .replace(/^import amendments .*$/m, 'const amendments = ' + JSON.stringify(readJson('../src/l12/data/currentCardEffects.json')))
+      .replace('export function currentCardEffect', 'function currentCardEffect')
     const realSupport = [
+      effects,
       'const deploymentPath = value => value',
       'const normalizeFactionKey = value => value',
       'const isOfficialFaction = value => true',
@@ -235,9 +239,12 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
     for (const asset of data.cardArchiveAssetsData.cards)
       if (expectedArchive.has(asset.baseCardId) || expectedPlayable.includes(asset.baseCardId)) expectedArchive.add(asset.id)
     assert.deepEqual([...archived.map(card => card.id)].sort(), [...expectedArchive].sort(), '实际图鉴展示版本全量保留')
+    const revisions = readJson('../src/l12/data/currentCardEffects.json')
     for (const original of [...s1, ...st, ...data.thirdSeason, ...data.ex02]) {
       const found = playable.find(card => card.id === original.id)
-      assert.equal(found.effect, original.effect, `${original.id}卡效文本不得变化`)
+      const revision = revisions[original.id]
+      if (revision) assert.deepEqual(revision.slice(0,2), [original.nameZh, original.effect])
+      assert.equal(found.effect, revision?.[2] ?? original.effect, original.id + ' 仅采用与印刷原文匹配的勘误')
     }
     for (const identity of data.moraleIdentityData) {
       for (const id of [...identity.versionCardIds, identity.godPowerCardId].filter(Boolean)) {

@@ -145,27 +145,14 @@ public sealed partial class L12GameEngine
             case ("S01-01D1", "palaceExchange"):
             {
                 if (source.Tapped) return CommandResult.Reject("凌霄宝殿必须为活跃状态");
-                var reviveChoices = new List<string> { "mode:none" };
-                reviveChoices.AddRange(player.Graveyard.Where(card => card.CardType == "legion"
-                        && L12StructuredCardRules.HasFaction(player, card, "tianting")
-                        && EffectEntryBattlefieldChoices(playerIndex, card).Any())
-                    .Select(card => card.InstanceId));
-                if (!PublicLegions(enemy).Any(card => card.HasPrintedCost && card.CurrentCost >= 0
-                        && player.Morale.Count >= card.CurrentCost))
-                    return CommandResult.Reject("没有士气足以返还其费用的合法敌方军团");
+                var targets = PublicLegions(enemy).Where(card => card.HasPrintedCost
+                    && card.CurrentCost >= 0 && CanReturnMorale(player, card.CurrentCost))
+                    .Select(card => card.InstanceId).ToArray();
+                if (targets.Length == 0) return CommandResult.Reject("没有士气足以返还其费用的合法敌方军团");
                 return BeginPendingActivationSequence(playerIndex, source, ability,
                 [
-                    PublicActiveStep("optional-card", "entryCard",
-                        "凌霄宝殿：预先声明要活跃登场的墓地【天廷】军团，或不登场", reviveChoices),
-                    PublicActiveStep("effect-entry-battlefield", "entryBattlefield",
-                        "凌霄宝殿：预先选择军团登场的战场", ["dynamic"], referenceKey: "entryCard",
-                        skipWhenReferenceIsNone: true),
-                    PublicActiveStep("effect-entry-slot", "entrySlot",
-                        "凌霄宝殿：预先选择军团活跃登场的位置", ["dynamic"], referenceKey: "entryCard",
-                        skipWhenReferenceIsNone: true),
-                    PublicActiveStep("public-palace-enemy", "enemyTarget",
-                        "凌霄宝殿：预先选择要击杀并按费用返还士气的敌方军团", ["dynamic"],
-                        referenceKey: "entryCard"),
+                    PublicActiveStep("enemy-legion", "enemyTarget",
+                        "凌霄宝殿：选择要击杀的对方军团，击杀成功后按其费用返还士气", targets),
                 ]);
             }
             case ("S01-04D1", "yomiSweep"):

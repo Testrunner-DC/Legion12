@@ -58,7 +58,7 @@ for (const token of ['cardArchiveProducts', 'canonicalProductRanks', 'compareCar
   assert(player.includes(token), `dense product browsing missing ${token}`)
 assert(player.includes('width:min(100%,1680px)'), 'rule center content must remain bounded on ultra-wide screens')
 assert(player.includes('compareCardRulingsByNumber(left, right') && player.includes('compareRulingsByScoreAndDate(left, right'),
-  'card rulings must remain ordered by descending canonical card number')
+  'card rulings must remain ordered by ascending primary card number')
 assert(/watch\(\[tab, faqMode\],[\s\S]*?ensureCardCatalog\(\)[\s\S]*?\}, \{ immediate: true \}\)/.test(player),
   'direct card FAQ entry must initialize card title metadata immediately')
 for (const token of ['coreTableOfContents', 'scrollToCoreChapter', 'rule-block-image', 'block.image.mobileUrl'])

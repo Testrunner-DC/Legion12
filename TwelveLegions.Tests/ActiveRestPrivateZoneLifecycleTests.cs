@@ -249,7 +249,7 @@ public sealed class ActiveRestPrivateZoneLifecycleTests
     [Fact]
     [Trait("L12Evidence", "ability:palaceExchange")]
     [Trait("L12Evidence", "entry:independent-private-revive-failure-keeps-active-rest-cost")]
-    public void PalaceReviveTargetInvalidationFailsOnlyThatSegmentAndKeepsAllCosts()
+    public void PalaceRequiresReviveFromCurrentGraveyardAndRechecksItsTarget()
     {
         var game = Create(9105, "S01-01D1");
         var player = game.State.Players[0];
@@ -263,11 +263,16 @@ public sealed class ActiveRestPrivateZoneLifecycleTests
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
             Ability: "palaceExchange")).Accepted);
-        Resolve(game, chosen.InstanceId);
-        Resolve(game, "0:1");
+        player.Graveyard.Remove(other);
         Resolve(game, victim.InstanceId);
         Assert.True(player.MasterTapped);
+        Assert.Equal(0, player.ReturnedMoraleThisTurn);
+        player.Graveyard.Add(other);
+        PassResponses(game);
         Assert.Equal(victim.CurrentCost, player.ReturnedMoraleThisTurn);
+        Assert.Contains(other.InstanceId, Assert.Single(game.State.PendingPrompts).ValidChoices);
+        Resolve(game, chosen.InstanceId);
+        Resolve(game, "0:1");
         player.Graveyard.Remove(chosen);
         player.Removed.Add(chosen);
         PassResponses(game);

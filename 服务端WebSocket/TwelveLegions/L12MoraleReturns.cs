@@ -53,8 +53,6 @@ public sealed partial class L12GameEngine
             "xishiExchange" when source.CardId == "S01-0116" => 1,
             "mengpoSilence" when source.CardId == "S01-01M2" => 1,
             "shennongReset" when source.CardId == "S02-0104" => 1,
-            "palaceExchange" when source.CardId == "S01-01D1"
-                => DeclaredEnemyTarget(player.PlayerIndex, PublicDeclaredEnemyId(target))?.CurrentCost ?? 0,
             _ => 0,
         };
 
@@ -74,11 +72,6 @@ public sealed partial class L12GameEngine
                 => "山河社稷图必须为活跃状态",
             "xishiExchange" when source.CardId == "S01-0116" && !IsValidXishiDeclaration(player, source, target)
                 => "声明的手牌目标、战场或位置不再合法",
-            "palaceExchange" when source.CardId == "S01-01D1" && source.Tapped
-                => "凌霄宝殿必须为活跃状态",
-            "palaceExchange" when source.CardId == "S01-01D1"
-                && DeclaredEnemyTarget(playerIndex, PublicDeclaredEnemyId(target)) is null
-                => "目标不再合法",
             "mengpoSilence" when source.CardId == "S01-01M2" && !string.IsNullOrWhiteSpace(target)
                 && DeclaredEnemyTarget(playerIndex, target) is null
                 => "目标不再合法",
@@ -155,6 +148,9 @@ public sealed partial class L12GameEngine
         var source = FindSource(item);
         switch (afterReturn)
         {
+            case "palace-choose-entry":
+                CompletePalaceReturn(item);
+                break;
             case "lubu-kill":
             case "jingke-kill":
                 if (data.GetValueOrDefault("target") is { Length: > 0 } killTarget)

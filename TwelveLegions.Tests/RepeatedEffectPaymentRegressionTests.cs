@@ -359,7 +359,7 @@ public sealed class RepeatedEffectPaymentRegressionTests
         var g = Create(actor, "S01-01D1");
         g.State.Players[1 - actor].Field[0][0] = Card("S02-0201", "beetle", 1 - actor);
         Send(ref g, actor, new("activateAbility", $"master-{actor}", Ability: "palaceExchange"), true);
-        Drain(ref g, "mode:none", "beetle");
+        Drain(ref g, "beetle");
         Assert.Null(g.State.Players[1 - actor].Field[0][0]);
         Assert.True(g.State.Players[actor].MasterTapped);
         Assert.Equal(0, g.State.Players[actor].ReturnedMoraleThisTurn);

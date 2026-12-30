@@ -237,7 +237,7 @@ public sealed class ActiveUsageLimitTests
         Assert.True(game.Handle(0, activate).Accepted);
         Assert.Single(game.State.EffectStack).Negated = negateFirst;
         PassResponses(game);
-        Assert.Equal(!negateFirst, game.State.Players[0].MasterCannotHeal);
+        Assert.True(game.State.Players[0].MasterCannotHeal);
         Assert.Equal(2, game.State.Players[0].Morale.Count(card => card.Tapped));
         Assert.DoesNotContain("active:master-0:thorCharge", game.State.Players[0].UsedAbilities);
         game.State.Players[0].UsedAbilities.Add("active:master-0:thorCharge"); // Legacy erroneous marker.

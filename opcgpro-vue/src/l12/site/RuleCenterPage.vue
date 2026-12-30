@@ -14,7 +14,8 @@ import UiButton from './UiButton.vue'
 import UiNotice from './UiNotice.vue'
 import { compareCardNumbers, compareCardRulingsByNumber, compareRulingsByScoreAndDate } from './ruleRulingOrdering'
 
-import { ruleText, searchFields } from '../i18n/language'
+import { reference, matchesReference, ruleImageAlt } from '../data/ruleReferences'
+import { preferred, ruleField, ruleText, searchFields } from '../i18n/language'
 
 type MainTab = 'home' | 'core' | 'quick-start' | 'terms' | 'faq' | 'construction' | 'tournament' | 'versions'
 type FaqMode = 'general' | 'card'
@@ -70,13 +71,26 @@ const popularKeywords = computed(() => faqMode.value === 'general'
   ? ['登场', '响应', '费用', '进攻', '兵力', '天灾']
   : ['登场效果', '无效', '区域', '费用', '响应', '替代'])
 const coreTopics = computed(() => [...new Set(ruleCenter.value.coreBlocks.map(block => block.topic).filter(Boolean))] as string[])
+const newest = ref(false)
 const allRulings = computed(() => mergedRulings(dynamicRulings.value).filter(item => item.status === 'published')
   .map(item => item.scope === 'card' || item.scope === 'errata'
-    ? { ...item, productIds: cardProductsForIds(item.cardIds) }
+    ? { ...item, main: reference(item.id).main, productIds: cardProductsForIds(item.cardIds) }
     : item))
+const publishedById = computed(() => new Map(allRulings.value.map(item => [item.id, item])))
+function related(id: string, kind: 'group' | 'see') {
+  return (reference(id)[kind] || []).flatMap(key => {
+    const item = publishedById.value.get(key)
+    return item ? [item] : []
+  })
+}
+function openRuling(id: string) {
+  void router.push({ query: { entry: id } })
+}
+const eligibility = computed(() => allRulings.value.find(item => reference(item.id).number === 'Q-241'))
 const generalRulings = computed(() => allRulings.value.filter(item => item.scope === 'general'))
 const cardRulings = computed(() => allRulings.value.filter(item => item.scope === 'card' || item.scope === 'errata'))
-const constructionRulings = computed(() => allRulings.value.filter(item => item.scope === 'construction'))
+const constructionRulings = computed(() => allRulings.value.filter(item => item.scope === 'construction')
+  .sort((a,b) => (reference(a.id).rank ?? Infinity) - (reference(b.id).rank ?? Infinity)))
 const tournamentRulings = computed(() => allRulings.value.filter(item => item.scope === 'tournament'))
 const modeRulings = computed(() => faqMode.value === 'general' ? generalRulings.value : cardRulings.value)
 const cardById = computed(() => new Map(cardCatalog.value.map(card => [card.id.toLowerCase(), card])))
@@ -104,17 +118,25 @@ const visibleProductOptions = computed(() => {
   if (selectedProduct.value && !visible.includes(selectedProduct.value)) visible.push(selectedProduct.value)
   return visible
 })
+function productCount(product: string) {
+  const count = cardRulings.value.filter(item => item.productIds.includes(product)).length
+  if (preferred.value === 'en') return count + (count === 1 ? ' question' : ' questions')
+  return count + ruleText('条问答')
+}
 const hiddenProductCount = computed(() => productOptions.value.length - visibleProductOptions.value.length)
+function cardDetailLabel(name: string) {
+  return preferred.value === 'zh' ? '查看' + name + '卡牌详情' : ruleText('卡牌详情') + ' · ' + ruleText(name)
+}
 const activeFaqFilters = computed(() => {
   const filters: string[] = []
   const trimmedQuery = query.value.trim()
-  if (trimmedQuery) filters.push(`关键词：${trimmedQuery}`)
+  if (trimmedQuery) filters.push(ruleText('关键词') + (preferred.value === 'en' ? ': ' : '：') + trimmedQuery)
   for (const topicId of selectedTopics.value) {
     const topic = RULE_TOPIC_DEFINITIONS.find(item => item.id === topicId)
-    if (topic) filters.push(`主题：${topic.label}`)
+    if (topic) filters.push(ruleText('主题') + (preferred.value === 'en' ? ': ' : '：') + ruleText(topic.label))
   }
-  if (selectedCategory.value) filters.push(`分类：${selectedCategory.value}`)
-  if (selectedProduct.value) filters.push(`产品：${selectedProduct.value}`)
+  if (selectedCategory.value) filters.push(ruleText('分类') + (preferred.value === 'en' ? ': ' : '：') + ruleText(selectedCategory.value))
+  if (selectedProduct.value) filters.push(ruleText('产品') + (preferred.value === 'en' ? ': ' : '：') + ruleText(selectedProduct.value))
   return filters
 })
 
@@ -135,12 +157,13 @@ function linkedCards(item: RuleRuling) {
 }
 function rulingHeading(item: RuleRuling) {
   if (item.scope !== 'card' && item.scope !== 'errata') return ruleText(item.category)
-  const cards = linkedCards(item)
+  const main = reference(item.id).main
+  const cards = linkedCards(item).sort((a,b) => Number(b.id === main) - Number(a.id === main))
   if (!cards.length) return ruleText('待补关联·裁定')
   return `${cards.map(({ id, card }) => card ? `${displayCardNumber(card)}·${ruleText(card.nameZh)}` : `${id}·${ruleText("待识别卡牌")}`).join(' / ')}·${ruleText("裁定")}`
 }
-function displayRuleText(text: string) {
-  const local = ruleText(text)
+function displayRuleText(text: string, id: string) {
+  const local = ruleField(id, 'text', text)
   if (local !== text) return local
   return text.split('\n').map(line => line.replace(/（?\s*P\.[^\s\n）]*\s*）?/gi, '').replace(/[.。]{2,}\s*\d+\s*$/, '').trimEnd())
     .filter(line => line.trim()).join('\n')
@@ -148,19 +171,25 @@ function displayRuleText(text: string) {
 function searchScore(item: RuleRuling, queryText: string) {
   const term = queryText.trim().toLowerCase()
   if (!term) return 0
-  const cards = item.cardIds.flatMap(id => {
+  const ref = reference(item.id)
+  if (matchesReference(item.id, term) || item.supersedes.some(id => matchesReference(id, term))) return 6
+  const cards = [...item.cardIds, ...(ref.examples || [])].flatMap(id => {
     const card = cardById.value.get(id.toLowerCase())
-    return [id, card?.number || '', card?.nameZh || '', ruleText(card?.nameZh)]
-  }).map(value => value.toLowerCase())
-  if ([item.id, ...cards].some(value => value === term)) return 4
-  if (cards.some(value => value.startsWith(term))) return 3
-  if ([item.question, ruleText(item.question), ...cards].some(value => value.toLowerCase().includes(term))) return 2
-  return (rulingText(item) + ' ' + searchFields(item.question, item.answer, item.category, ...item.tags)).toLowerCase().includes(term) ? 1 : -1
+    const names = [id, card?.number, card?.nameZh, ruleText(card?.nameZh)]
+    return names.map(name => ({ id, name: name?.toLowerCase() || '' }))
+  })
+  if (cards.some(x => x.name === term && ref.main === x.id)) return 5
+  if (cards.some(x => x.name === term)) return 4
+  if (cards.some(x => x.name.startsWith(term))) return 3
+  if ([item.question, ruleField(item.id, 'question', item.question), ...cards.map(x => x.name)]
+    .some(value => value.toLowerCase().includes(term))) return 2
+  return [rulingText(item), ruleField(item.id, 'answer', item.answer), searchFields(item.category, ...item.tags, ...item.productIds)]
+    .join(' ').toLowerCase().includes(term) ? 1 : -1
 }
 
 const ruleResults = computed(() => ruleCenter.value.coreBlocks.filter(block => block.topic !== '目录'
   && (coreTopic.value === 'all' || block.topic === coreTopic.value)
-  && textSearch([block.id, block.topic, block.chapter, displayRuleText(block.text), searchFields(block.topic, block.chapter, block.text)].filter(Boolean).join(' '), query.value.trim())))
+  && textSearch([block.id, block.topic, block.chapter, displayRuleText(block.text, block.id), block.text, block.chapter, ruleField(block.id, 'chapter', block.chapter), searchFields(block.topic)].filter(Boolean).join(' '), query.value.trim())))
 const coreTableOfContents = computed(() => {
   const chapters = new Map<string, { chapter: string; firstId: string; count: number }>()
   for (const block of ruleResults.value) {
@@ -173,17 +202,28 @@ const coreTableOfContents = computed(() => {
 })
 const filteredEntries = computed(() => {
   const entries: RuleCenterEntry[] = tab.value === 'quick-start' ? ruleCenter.value.quickStart : ruleCenter.value.terms
-  return entries.filter(item => textSearch([item.id, item.title, item.body, item.tags.join(' '), searchFields(item.title, item.body, ...item.tags)].join(' '), query.value.trim()))
+  return entries.filter(item => textSearch([item.id, item.title, item.body, item.tags.join(' '), ruleField(item.id, 'title', item.title), ruleField(item.id, 'body', item.body), searchFields(...item.tags)].join(' '), query.value.trim()))
+})
+const scores = computed(() => new Map(allRulings.value.map(item => [item.id, searchScore(item, query.value)])))
+const extraResults = computed(() => {
+  if (!query.value.trim()) return []
+  const local = new Set(modeRulings.value.map(item => item.id))
+  return allRulings.value.filter(item => !local.has(item.id) && (scores.value.get(item.id) ?? -1) >= 4)
 })
 const faqResults = computed(() => modeRulings.value.filter(item => {
   const topicMatch = !selectedTopics.value.length || selectedTopics.value.some(topic => item.topics.includes(topic))
   const categoryMatch = !selectedCategory.value || item.category === selectedCategory.value
   const productMatch = faqMode.value === 'general' || !selectedProduct.value || item.productIds.includes(selectedProduct.value)
-  return topicMatch && categoryMatch && productMatch && searchScore(item, query.value) >= 0
+  return topicMatch && categoryMatch && productMatch && (scores.value.get(item.id) ?? -1) >= 0
 }).sort((left, right) => {
+  const a = scores.value.get(left.id) || 0
+  const b = scores.value.get(right.id) || 0
+  if (newest.value) return compareRulingsByScoreAndDate(left, right, 0, 0)
+  if (a !== b) return b - a
   if (faqMode.value === 'card') return compareCardRulingsByNumber(left, right,
-    cardId => { const card = cardById.value.get(cardId.toLowerCase()); return card ? displayCardNumber(card) : undefined })
-  return compareRulingsByScoreAndDate(left, right, searchScore(left, query.value), searchScore(right, query.value))
+    cardId => { const card = cardById.value.get(cardId.toLowerCase()); return card ? displayCardNumber(card) : cardId.match(/^(S|ST|EX)\d+-/i) ? cardId : undefined })
+  return (reference(left.id).rank ?? Infinity) - (reference(right.id).rank ?? Infinity)
+    || compareRulingsByScoreAndDate(left, right, a, b)
 }))
 
 function scheduleTransition(value?: string | null) {
@@ -269,7 +309,7 @@ function resetCoreFilters() { coreTopic.value = 'all' }
 function resetFaqFilters() { selectedTopics.value = []; selectedCategory.value = ''; selectedProduct.value = ''; productsExpanded.value = false }
 function clearFaqSearch() { query.value = ''; resetFaqFilters() }
 function firstQuery(value: unknown) { return Array.isArray(value) ? String(value[0] || '') : typeof value === 'string' ? value : '' }
-function replacementFor(entry: string) { return allRulings.value.find(item => item.supersedes.includes(entry))?.id || entry }
+function replacementFor(entry: string) { return allRulings.value.find(item => item.supersedes.some(id => matchesReference(id, entry)) || matchesReference(item.id, entry))?.id || entry }
 function tabForEntry(entry: string): MainTab | undefined {
   if (ruleCenter.value.coreBlocks.some(item => item.id === entry)) return 'core'
   if (ruleCenter.value.quickStart.some(item => item.id === entry)) return 'quick-start'
@@ -296,7 +336,7 @@ async function revealRouteEntry() {
     if (!filteredEntries.value.some(item => item.id === entry)) query.value = ''
   }
   const ruling = allRulings.value.find(item => item.id === entry)
-  if (inferredTab && (tab.value === 'home' || !firstQuery(route.query.tab))) {
+  if (inferredTab && (tab.value === 'home' || !firstQuery(route.query.tab) || (ruling && (tab.value !== inferredTab || (tab.value === 'faq' && cardRulings.value.includes(ruling) !== (faqMode.value === 'card')))))) {
     applyingRoute = true
     tab.value = inferredTab
     if (inferredTab === 'faq' && ruling) faqMode.value = ruling.scope === 'card' || ruling.scope === 'errata' ? 'card' : 'general'
@@ -325,8 +365,8 @@ function applyRoute() {
 }
 function syncQuery() {
   if (applyingRoute) return
-  const entry = [...openIds.value][0]
-  void router.replace({ query: {
+  const entry = openIds.value.size === 1 ? [...openIds.value][0] : undefined
+  const location = { query: {
     tab: tab.value === 'home' ? undefined : tab.value,
     mode: tab.value === 'faq' && faqMode.value === 'card' ? 'card' : undefined,
     q: query.value.trim() || undefined,
@@ -334,8 +374,14 @@ function syncQuery() {
     category: tab.value === 'faq' && selectedCategory.value ? selectedCategory.value : undefined,
     product: tab.value === 'faq' && faqMode.value === 'card' && selectedProduct.value ? selectedProduct.value : undefined,
     entry: entry || undefined,
-  } })
+  } }
+  // Reflect our own edits without interpreting the first open panel as the whole set.
+  const path = router.resolve(location).fullPath
+  if (route.fullPath === path) return
+  syncedPath = path
+  void router.replace(location).finally(() => { if (syncedPath === path) syncedPath = '' })
 }
+let syncedPath = ''
 function onRulesResource() { void loadRulesContent() }
 async function scrollToCoreChapter(firstId: string) {
   openIds.value = new Set([firstId])
@@ -346,7 +392,7 @@ function onVisibility() {
   if (document.visibilityState === 'visible' && nextRuleTransitionAt.value && new Date(nextRuleTransitionAt.value).getTime() <= Date.now()) void loadRulesContent()
 }
 
-watch(() => route.query, applyRoute, { immediate: true })
+watch(() => route.query, () => { if (!syncedPath || route.fullPath !== syncedPath) applyRoute() }, { immediate: true })
 watch([tab, faqMode, query, selectedTopics, selectedCategory, selectedProduct, openIds], syncQuery, { deep: true })
 watch([tab, faqMode], () => {
   if (tab.value === 'construction' || (tab.value === 'faq' && faqMode.value === 'card')) void ensureCardCatalog()
@@ -367,7 +413,7 @@ onBeforeUnmount(() => {
   <div class="rules-page ui-state-scope">
     <header class="rules-head" :class="{ 'rules-home-lead': tab === 'home' }"><div><small>RULES CENTER</small><h1>规则中心</h1><p v-if="tab !== 'home'">按分类、产品或关键词查找规则。</p></div></header>
     <aside v-if="ruleNotice" class="admin-rule-notice"><b>规则公告</b><span>{{ ruleNotice }}</span></aside>
-    <aside v-if="contentError || (tab === 'construction' && policyError)" class="load-error"><span>{{ contentError || policyError }}</span><button :disabled="loading" @click="loadDynamicContent">{{ loading ? '重试中…' : '重试' }}</button></aside>
+    <aside v-if="contentError || (tab === 'construction' && policyError)" class="load-error"><span>{{ ruleText(contentError || policyError) }}</span><button :disabled="loading" @click="loadDynamicContent">{{ loading ? '重试中…' : '重试' }}</button></aside>
     <nav v-if="tab !== 'home'" class="rules-breadcrumb" aria-label="规则资料位置"><button @click="switchTab('home')">规则资料首页</button><span aria-hidden="true">/</span><b>{{ tabLabels[tab] }}</b></nav>
 
     <template v-if="tab === 'home'">
@@ -386,20 +432,20 @@ onBeforeUnmount(() => {
       <section class="rule-tools">
         <input v-model="query" type="search" placeholder="搜索规则章节或关键词">
         <MobileFilterSheet v-model="coreFiltersOpen" title="规则章节筛选" :active-count="coreTopic === 'all' ? 0 : 1" @reset="resetCoreFilters">
-          <div class="rule-filter-fields"><label><span>章节</span><select v-model="coreTopic"><option value="all">全部章节</option><option v-for="value in coreTopics" :key="value" :value="value">{{ value }}</option></select></label></div>
+          <div class="rule-filter-fields"><label><span>章节</span><select v-model="coreTopic"><option value="all">全部章节</option><option v-for="value in coreTopics" :key="value" :value="value">{{ ruleText(value) }}</option></select></label></div>
           <template #apply-label>查看 {{ ruleResults.length }} 项结果</template>
         </MobileFilterSheet>
-        <select v-model="coreTopic" class="rule-desktop-filter" aria-label="按章节筛选"><option value="all">全部章节</option><option v-for="value in coreTopics" :key="value" :value="value">{{ value }}</option></select>
+        <select v-model="coreTopic" class="rule-desktop-filter" aria-label="按章节筛选"><option value="all">全部章节</option><option v-for="value in coreTopics" :key="value" :value="value">{{ ruleText(value) }}</option></select>
       </section>
-      <div class="rule-layout"><aside><b>规则手册</b><span>{{ ruleResults.length }} / {{ ruleCenter.coreBlocks.length }} 个规则内容块</span><nav v-if="coreTableOfContents.length" v-horizontal-scroll-arrows="'规则章节'" aria-label="规则手册章节目录"><button v-for="chapter in coreTableOfContents" :key="chapter.chapter" type="button" @click="scrollToCoreChapter(chapter.firstId)"><span>{{ ruleText(chapter.chapter) }}</span><small>{{ chapter.count }} 节</small></button></nav></aside><main><article v-for="block in ruleResults" :id="`rule-entry-${block.id}`" :key="block.id"><header><span v-if="block.topic">{{ ruleText(block.topic) }}</span><b v-if="block.chapter">{{ ruleText(block.chapter) }}</b></header><picture v-if="block.image" class="rule-block-image"><source media="(max-width: 700px)" :srcset="block.image.mobileUrl"><img :src="block.image.desktopUrl" :alt="block.image.altText"></picture><p>{{ displayRuleText(block.text) }}</p></article><UiNotice v-if="!ruleCenter.coreBlocks.length" kind="empty">核心规则资料尚未发布</UiNotice><UiNotice v-else-if="!ruleResults.length" kind="empty">没有匹配的规则内容</UiNotice></main></div>
+      <div class="rule-layout"><aside><b>规则手册</b><span>{{ ruleResults.length }} / {{ ruleCenter.coreBlocks.length }} 个规则内容块</span><nav v-if="coreTableOfContents.length" v-horizontal-scroll-arrows="'规则章节'" aria-label="规则手册章节目录"><button v-for="chapter in coreTableOfContents" :key="chapter.chapter" type="button" @click="scrollToCoreChapter(chapter.firstId)"><span>{{ ruleField(chapter.firstId, 'chapter', chapter.chapter) }}</span><small>{{ chapter.count }} 节</small></button></nav></aside><main><article v-for="block in ruleResults" :id="`rule-entry-${block.id}`" :key="block.id"><header><span v-if="block.topic">{{ ruleText(block.topic) }}</span><b v-if="block.chapter">{{ ruleField(block.id, 'chapter', block.chapter) }}</b></header><picture v-if="block.image" class="rule-block-image"><source media="(max-width: 700px)" :srcset="block.image.mobileUrl"><img :src="block.image.desktopUrl" :alt="ruleField(block.id, 'alt', ruleImageAlt(block.image))"></picture><p>{{ displayRuleText(block.text, block.id) }}</p></article><UiNotice v-if="!ruleCenter.coreBlocks.length" kind="empty">核心规则资料尚未发布</UiNotice><UiNotice v-else-if="!ruleResults.length" kind="empty">没有匹配的规则内容</UiNotice></main></div>
     </template>
 
     <template v-else-if="tab === 'quick-start' || tab === 'terms'">
       <section class="section-lead"><small>{{ tab === 'quick-start' ? 'QUICK START' : 'GLOSSARY' }}</small><h2>{{ tab === 'quick-start' ? '快速入门' : '术语' }}</h2><p>{{ tab === 'quick-start' ? '从胜利条件、对局准备、回合与进攻开始阅读。具体争议以现行裁定为准。' : '术语采用《十二军团》规则书的本地用语。' }}</p><input v-model="query" :placeholder="tab === 'quick-start' ? '搜索入门主题' : '搜索术语'"></section>
       <section class="entry-grid">
         <article v-for="item in filteredEntries" :id="`rule-entry-${item.id}`" :key="item.id" :data-status="item.status">
-          <h3>{{ ruleText(item.title) }}</h3><p>{{ ruleText(item.body) }}</p>
-          <div><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
+          <h3>{{ ruleField(item.id, 'title', item.title) }}</h3><p>{{ ruleField(item.id, 'body', item.body) }}</p>
+          <div><span v-for="tag in item.tags" :key="tag">{{ ruleText(tag) }}</span></div>
           <router-link v-if="ruleExercise(item.id)" class="rule-practice"
             :to="{ path: '/battle/tutorial', query: { from: 'rules', entry: item.id, q: query.trim() || undefined } }">
             练习 · {{ ruleExercise(item.id) }}　→
@@ -411,28 +457,44 @@ onBeforeUnmount(() => {
 
     <template v-else-if="tab === 'faq'">
       <nav class="faq-mode-tabs" aria-label="裁定问答类型"><button :class="{ active: faqMode === 'general' }" :aria-pressed="faqMode === 'general'" @click="switchFaqMode('general')"><b>常见问题</b><span>主题、子分类与通用裁定</span></button><button :class="{ active: faqMode === 'card' }" :aria-pressed="faqMode === 'card'" @click="switchFaqMode('card')"><b>单卡问答</b><span>产品系列、卡号与卡名</span></button></nav>
-      <section class="faq-search-panel"><div><small>{{ faqMode === 'general' ? 'COMMON QUESTIONS' : 'CARD Q&A' }}</small><h2>{{ faqMode === 'general' ? '从通用规则裁定中查找' : '从单卡裁定中查找' }}</h2><p>{{ faqMode === 'general' ? '先选规则主题，再用从属分类和关键词缩小范围。' : '可先浏览产品系列，也可直接输入官方卡号、卡名或关键词。' }}</p></div><div class="faq-search-row"><input v-model="query" type="search" :placeholder="faqMode === 'general' ? '输入规则关键词' : '输入官方卡名、卡号或关键词'"><MobileFilterSheet v-model="faqFiltersOpen" :title="faqMode === 'general' ? '常见问题筛选' : '单卡问答筛选'" :active-count="selectedTopics.length + (selectedCategory ? 1 : 0) + (selectedProduct ? 1 : 0)" @reset="resetFaqFilters"><div class="rule-filter-fields"><div v-if="faqMode === 'general'" class="topic-checks"><button v-for="topicItem in topicCards" :key="topicItem.id" type="button" :class="{ active: selectedTopics.includes(topicItem.id) }" :aria-pressed="selectedTopics.includes(topicItem.id)" @click="toggleTopic(topicItem.id)">{{ topicItem.label }}（{{ topicItem.count }}）</button></div><label v-if="faqMode === 'general'"><span>从属分类</span><select v-model="selectedCategory"><option value="">全部分类</option><option v-for="value in categoryOptions" :key="value" :value="value">{{ value }}</option></select></label><div v-else class="product-checks"><button v-for="product in productOptions" :key="product" type="button" :class="{ active: selectedProduct === product }" :aria-pressed="selectedProduct === product" @click="selectedProduct = selectedProduct === product ? '' : product">{{ product }}</button></div><div class="popular-keywords mobile-popular-keywords"><span>常用关键词</span><button v-for="keyword in popularKeywords" :key="keyword" @click="selectKeyword(keyword); faqFiltersOpen = false">{{ keyword }}</button></div></div><template #apply-label>查看 {{ faqResults.length }} 项结果</template></MobileFilterSheet><span v-if="faqMode === 'card' && catalogState === 'loading'" class="catalog-state l12-waiting" role="status">正在载入官方卡名…</span><button v-else-if="faqMode === 'card' && catalogState === 'error'" class="catalog-retry" @click="ensureCardCatalog">卡名读取失败，重试</button></div><div class="popular-keywords desktop-popular-keywords"><span>常用关键词</span><button v-for="keyword in popularKeywords" :key="keyword" @click="selectKeyword(keyword)">{{ keyword }}</button></div></section>
-      <section v-if="faqMode === 'general'" class="faq-category-section"><header><div><small>MAIN CATEGORY</small><h2>先选择规则主题</h2></div><span>可组合主题，再选择从属分类。</span></header><div class="faq-category-grid"><button v-for="topicItem in topicCards" :key="topicItem.id" :class="{ active: selectedTopics.includes(topicItem.id) }" :aria-pressed="selectedTopics.includes(topicItem.id)" @click="toggleTopic(topicItem.id)"><small>{{ topicItem.count }} 条</small><b>{{ topicItem.label }}</b></button></div><label class="subcategory-select"><span>从属分类</span><select v-model="selectedCategory"><option value="">全部分类</option><option v-for="value in categoryOptions" :key="value" :value="value">{{ value }}</option></select></label></section>
-      <section v-else class="faq-product-section"><header><div><small>PRODUCT SERIES</small><h2>按产品系列浏览</h2></div><button v-if="selectedProduct" @click="selectedProduct = ''">查看全部产品</button></header><div class="product-grid"><button v-for="product in visibleProductOptions" :key="product" :class="{ active: selectedProduct === product }" :aria-pressed="selectedProduct === product" @click="selectedProduct = selectedProduct === product ? '' : product"><b>{{ product }}</b><span>{{ cardRulings.filter(item => item.productIds.includes(product)).length }} 条问答</span></button><p v-if="!productOptions.length">已发布裁定尚未标注产品系列，可直接使用卡号、卡名或关键词搜索。</p></div><button v-if="productsExpanded || hiddenProductCount" type="button" class="product-more" :aria-expanded="productsExpanded" @click="productsExpanded = !productsExpanded">{{ productsExpanded ? '收起产品' : `展开更多产品（${hiddenProductCount}）` }}</button></section>
+      <section class="faq-search-panel"><div><small>{{ faqMode === 'general' ? 'COMMON QUESTIONS' : 'CARD Q&A' }}</small><h2>{{ faqMode === 'general' ? '从通用规则裁定中查找' : '从单卡裁定中查找' }}</h2><p>{{ faqMode === 'general' ? '先选规则主题，再用从属分类和关键词缩小范围。' : '可先浏览产品系列，也可直接输入官方卡号、卡名或关键词。' }}</p></div><div class="faq-search-row"><input v-model="query" type="search" :placeholder="faqMode === 'general' ? '输入规则关键词' : '输入官方卡名、卡号或关键词'"><MobileFilterSheet v-model="faqFiltersOpen" :title="faqMode === 'general' ? '常见问题筛选' : '单卡问答筛选'" :active-count="selectedTopics.length + (selectedCategory ? 1 : 0) + (selectedProduct ? 1 : 0)" @reset="resetFaqFilters"><div class="rule-filter-fields"><div v-if="faqMode === 'general'" class="topic-checks"><button v-for="topicItem in topicCards" :key="topicItem.id" type="button" :class="{ active: selectedTopics.includes(topicItem.id) }" :aria-pressed="selectedTopics.includes(topicItem.id)" @click="toggleTopic(topicItem.id)">{{ ruleText(topicItem.label) }}（{{ topicItem.count }}）</button></div><label v-if="faqMode === 'general'"><span>从属分类</span><select v-model="selectedCategory"><option value="">全部分类</option><option v-for="value in categoryOptions" :key="value" :value="value">{{ ruleText(value) }}</option></select></label><div v-else class="product-checks"><button v-for="product in productOptions" :key="product" type="button" :class="{ active: selectedProduct === product }" :aria-pressed="selectedProduct === product" @click="selectedProduct = selectedProduct === product ? '' : product">{{ ruleText(product) }}</button></div><div class="popular-keywords mobile-popular-keywords"><span>常用关键词</span><button v-for="keyword in popularKeywords" :key="keyword" @click="selectKeyword(keyword); faqFiltersOpen = false">{{ keyword }}</button></div></div><template #apply-label>查看 {{ faqResults.length }} 项结果</template></MobileFilterSheet><span v-if="faqMode === 'card' && catalogState === 'loading'" class="catalog-state l12-waiting" role="status">正在载入官方卡名…</span><button v-else-if="faqMode === 'card' && catalogState === 'error'" class="catalog-retry" @click="ensureCardCatalog">卡名读取失败，重试</button></div><div class="popular-keywords desktop-popular-keywords"><span>常用关键词</span><button v-for="keyword in popularKeywords" :key="keyword" @click="selectKeyword(keyword)">{{ keyword }}</button></div></section>
+      <section v-if="faqMode === 'general'" class="faq-category-section"><header><div><small>MAIN CATEGORY</small><h2>先选择规则主题</h2></div><span>可组合主题，再选择从属分类。</span></header><div class="faq-category-grid"><button v-for="topicItem in topicCards" :key="topicItem.id" :class="{ active: selectedTopics.includes(topicItem.id) }" :aria-pressed="selectedTopics.includes(topicItem.id)" @click="toggleTopic(topicItem.id)"><small>{{ topicItem.count }} 条</small><b>{{ ruleText(topicItem.label) }}</b></button></div><label class="subcategory-select"><span>从属分类</span><select v-model="selectedCategory"><option value="">全部分类</option><option v-for="value in categoryOptions" :key="value" :value="value">{{ ruleText(value) }}</option></select></label></section>
+      <section v-else class="faq-product-section"><header><div><small>PRODUCT SERIES</small><h2>按产品系列浏览</h2></div><button v-if="selectedProduct" @click="selectedProduct = ''">查看全部产品</button></header><div class="product-grid"><button v-for="product in visibleProductOptions" :key="product" :class="{ active: selectedProduct === product }" :aria-pressed="selectedProduct === product" @click="selectedProduct = selectedProduct === product ? '' : product"><b>{{ ruleText(product) }}</b><span>{{ productCount(product) }}</span></button><p v-if="!productOptions.length">已发布裁定尚未标注产品系列，可直接使用卡号、卡名或关键词搜索。</p></div><button v-if="productsExpanded || hiddenProductCount" type="button" class="product-more" :aria-expanded="productsExpanded" @click="productsExpanded = !productsExpanded">{{ productsExpanded ? ruleText('收起产品') : ruleText('展开更多产品') + ' (' + hiddenProductCount + ')' }}</button></section>
       <div v-if="activeFaqFilters.length" class="active-filters" aria-live="polite"><span>当前筛选</span><div><b v-for="filter in activeFaqFilters" :key="filter">{{ filter }}</b></div><button type="button" @click="clearFaqSearch">清除筛选</button></div>
-      <div class="faq-result-bar"><b>{{ faqResults.length }} 条现行裁定</b><div><UiButton @click="setAllExpanded(faqResults, false)">全部收起</UiButton><UiButton @click="setAllExpanded(faqResults, true)">全部展开</UiButton></div></div>
-      <div class="faq-list"><article v-for="item in faqResults" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">问</span><span class="faq-title"><small>{{ rulingHeading(item) }}</small><b>{{ ruleText(item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleText(item.answer) }}</p><div class="ruling-meta"><span>记录：{{ item.recordedAt }}</span><span v-if="item.effectiveAt">生效：{{ new Date(item.effectiveAt).toLocaleString('zh-CN') }}</span><span v-for="product in item.productIds" :key="product">产品：{{ product }}</span></div><div v-if="item.cardIds.length" class="ruling-cards"><template v-for="linked in linkedCards(item)" :key="linked.id"><button v-if="linked.card" type="button" :aria-label="`查看${linked.card.nameZh}卡牌详情`" @click="detailCard = linked.card"><CardImage :card-id="linked.card.id" :legacy-url="linked.card.imageUrl" :alt="linked.card.nameZh" intent="thumb"/><span>{{ displayCardNumber(linked.card) }}·{{ linked.card.nameZh }}</span></button><span v-else class="missing-card">{{ linked.id }}·待识别卡牌</span></template></div><div v-else-if="item.scope === 'card' || item.scope === 'errata'" class="ruling-link-warning">待补关联：请以后台补齐的规范卡牌为准。</div><div v-if="item.tags.length" class="ruling-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div></div></div></article><UiNotice v-if="!faqResults.length" kind="empty">当前没有符合条件的已确认裁定</UiNotice></div>
+      <nav v-if="extraResults.length" class="ruling-links"><b>其他分类</b>
+        <button v-for="entry in extraResults" :key="entry.id" @click="openRuling(entry.id)">{{ reference(entry.id).number }} · {{ ruleField(entry.id, 'question', entry.question) }}</button>
+      </nav>
+      <div class="faq-result-bar"><b>{{ faqResults.length }} 条现行裁定</b><div>
+        <select v-model="newest" aria-label="排序"><option :value="false">推荐顺序</option><option :value="true">最新记录</option></select><UiButton @click="setAllExpanded(faqResults, false)">全部收起</UiButton><UiButton @click="setAllExpanded(faqResults, true)">全部展开</UiButton></div></div>
+      <div class="faq-list"><article v-for="item in faqResults" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">{{ reference(item.id).number || ruleText('问') }}</span><span class="faq-title"><small>{{ rulingHeading(item) }}</small><b>{{ ruleField(item.id, 'question', item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleField(item.id, 'answer', item.answer) }}</p>
+        <section v-if="openIds.size === 1 && related(item.id, 'group').length" class="ruling-links">
+          <b>同一情形</b>
+          <div v-for="entry in related(item.id, 'group')" :key="entry.id">
+            <button @click="openRuling(entry.id)">{{ reference(entry.id).number }} · {{ ruleField(entry.id, 'question', entry.question) }}</button>
+            <p>{{ ruleField(entry.id, 'answer', entry.answer) }}</p>
+          </div>
+        </section>
+        <nav v-if="openIds.size === 1 && related(item.id, 'see').length" class="ruling-links"><b>关联裁定</b>
+          <button v-for="entry in related(item.id, 'see')" :key="entry.id" @click="openRuling(entry.id)">{{ reference(entry.id).number }} · {{ ruleField(entry.id, 'question', entry.question) }}</button>
+        </nav>
+        <div class="ruling-meta"><span>记录：{{ item.recordedAt }}</span><span v-if="item.effectiveAt">生效：{{ new Date(item.effectiveAt).toLocaleString('zh-CN') }}</span><span v-for="product in item.productIds" :key="product">产品：{{ ruleText(product) }}</span></div><div v-if="item.cardIds.length" class="ruling-cards"><template v-for="linked in linkedCards(item)" :key="linked.id"><button v-if="linked.card" type="button" :aria-label="cardDetailLabel(linked.card.nameZh)" @click="detailCard = linked.card"><CardImage :card-id="linked.card.id" :legacy-url="linked.card.imageUrl" :alt="ruleText(linked.card.nameZh)" intent="thumb"/><span>{{ displayCardNumber(linked.card) }}·{{ ruleText(linked.card.nameZh) }}</span></button><span v-else class="missing-card">{{ linked.id }}·待识别卡牌</span></template></div><div v-else-if="item.scope === 'card' || item.scope === 'errata'" class="ruling-link-warning">待补关联：请以后台补齐的规范卡牌为准。</div><div v-if="item.tags.length" class="ruling-tags"><span v-for="tag in item.tags" :key="tag">{{ ruleText(tag) }}</span></div></div></div></article><UiNotice v-if="!faqResults.length" kind="empty">当前没有符合条件的已确认裁定</UiNotice></div>
     </template>
 
     <template v-else-if="tab === 'construction'">
       <section class="section-lead"><small>DECK CONSTRUCTION</small><h2>构筑与限制</h2><p>查看当前生效的构筑规则与卡牌限制。</p></section>
-      <section v-if="policy" class="policy-grid"><article><small>规则版本</small><h3>运营规则 #{{ policy.version }}</h3><p>{{ policy.season.name }} · {{ policy.season.status }}</p></article><article><small>默认对局</small><h3>{{ policy.defaultRoomConfig.matchModeId }}</h3><p>天灾模式：{{ policy.defaultRoomConfig.disasterMode }}</p></article><article class="policy-restrictions"><RulesCardSummary :cards="cardCatalog" :disaster-card-ids="policy.disasterCardIds" :card-restrictions="policy.cardRestrictions" disaster-mode="season" disaster-title="当前赛季天灾" restriction-title="当前卡牌限制"/></article></section><div v-else class="empty compact" role="status"><span :class="{ 'l12-waiting': !policyError }">{{ policyError || '正在读取当前运营限制…' }}</span></div>
-      <section v-if="constructionRulings.length" class="supplemental-qa"><div class="faq-result-bar"><b>构筑裁定 · {{ constructionRulings.length }} 条</b><div><UiButton @click="setAllExpanded(constructionRulings, false)">全部收起</UiButton><UiButton @click="setAllExpanded(constructionRulings, true)">全部展开</UiButton></div></div><div class="faq-list"><article v-for="item in constructionRulings" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">问</span><span class="faq-title"><small>{{ ruleText(item.category) }}</small><b>{{ ruleText(item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleText(item.answer) }}</p></div></div></article></div></section>
+      <section v-if="policy" class="policy-grid"><article><small>规则版本</small><h3>运营规则 #{{ policy.version }}</h3><p>{{ policy.season.name }} · {{ policy.season.status }}</p></article><article><small>默认对局</small><h3>{{ policy.defaultRoomConfig.matchModeId }}</h3><p>天灾模式：{{ policy.defaultRoomConfig.disasterMode }}</p></article><article class="policy-restrictions"><RulesCardSummary :cards="cardCatalog" :disaster-card-ids="policy.disasterCardIds" :card-restrictions="policy.cardRestrictions" disaster-mode="season" disaster-title="当前赛季天灾" restriction-title="当前卡牌限制"/></article></section><div v-else class="empty compact" role="status"><span :class="{ 'l12-waiting': !policyError }">{{ ruleText(policyError || '正在读取当前运营限制…') }}</span></div>
+      <nav v-if="eligibility" class="ruling-links"><button @click="openRuling(eligibility.id)">Q-241 · {{ ruleField(eligibility.id, 'question', eligibility.question) }}</button></nav>
+      <section v-if="constructionRulings.length" class="supplemental-qa"><div class="faq-result-bar"><b>构筑裁定 · {{ constructionRulings.length }} 条</b><div><UiButton @click="setAllExpanded(constructionRulings, false)">全部收起</UiButton><UiButton @click="setAllExpanded(constructionRulings, true)">全部展开</UiButton></div></div><div class="faq-list"><article v-for="item in constructionRulings" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">{{ reference(item.id).number || ruleText('问') }}</span><span class="faq-title"><small>{{ ruleText(item.category) }}</small><b>{{ ruleField(item.id, 'question', item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleField(item.id, 'answer', item.answer) }}</p></div></div></article></div></section>
     </template>
 
     <template v-else-if="tab === 'tournament'">
       <section class="section-lead"><small>TOURNAMENT RULES</small><h2>赛事规则</h2><p>查看当前赛事采用的赛制、时限、裁判与申诉规则。</p></section>
-      <section class="entry-grid"><article v-for="item in ruleCenter.tournament" :id="`rule-entry-${item.id}`" :key="item.id"><h3>{{ ruleText(item.title) }}</h3><p>{{ ruleText(item.body) }}</p></article><div v-if="!ruleCenter.tournament.length && !tournamentRulings.length" class="empty">赛事规则尚未发布</div></section>
-      <section v-if="tournamentRulings.length" class="supplemental-qa"><div class="faq-result-bar"><b>赛事裁定 · {{ tournamentRulings.length }} 条</b><div><UiButton @click="setAllExpanded(tournamentRulings, false)">全部收起</UiButton><UiButton @click="setAllExpanded(tournamentRulings, true)">全部展开</UiButton></div></div><div class="faq-list"><article v-for="item in tournamentRulings" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">问</span><span class="faq-title"><small>{{ ruleText(item.category) }}</small><b>{{ ruleText(item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleText(item.answer) }}</p></div></div></article></div></section>
+      <section class="entry-grid"><article v-for="item in ruleCenter.tournament" :id="`rule-entry-${item.id}`" :key="item.id"><h3>{{ ruleField(item.id, 'title', item.title) }}</h3><p>{{ ruleField(item.id, 'body', item.body) }}</p></article><div v-if="!ruleCenter.tournament.length && !tournamentRulings.length" class="empty">赛事规则尚未发布</div></section>
+      <section v-if="tournamentRulings.length" class="supplemental-qa"><div class="faq-result-bar"><b>赛事裁定 · {{ tournamentRulings.length }} 条</b><div><UiButton @click="setAllExpanded(tournamentRulings, false)">全部收起</UiButton><UiButton @click="setAllExpanded(tournamentRulings, true)">全部展开</UiButton></div></div><div class="faq-list"><article v-for="item in tournamentRulings" :id="`rule-entry-${item.id}`" :key="item.id" :class="{ open: openIds.has(item.id) }"><button class="faq-question" :aria-expanded="openIds.has(item.id)" @click="toggleEntry(item)"><span class="faq-number">{{ reference(item.id).number || ruleText('问') }}</span><span class="faq-title"><small>{{ ruleText(item.category) }}</small><b>{{ ruleField(item.id, 'question', item.question) }}</b></span><span class="faq-toggle" aria-hidden="true">{{ openIds.has(item.id) ? '−' : '+' }}</span></button><div v-if="openIds.has(item.id)" class="faq-answer"><strong>答</strong><div><p>{{ ruleField(item.id, 'answer', item.answer) }}</p></div></div></article></div></section>
     </template>
 
     <template v-else>
-      <section class="section-lead"><small>VERSION HISTORY</small><h2>版本记录</h2><p>查看现行规则的版本记录与生效日期。</p></section><section class="version-list"><article v-for="item in ruleCenter.versions" :id="`rule-entry-${item.id}`" :key="item.id"><div><small>{{ item.kind }} · 已发布</small><h3>{{ ruleText(item.title) }}<span v-if="item.version">{{ item.version }}</span></h3><p>{{ ruleText(item.summary) }}</p></div><aside><span v-if="item.recordedAt">记录：{{ item.recordedAt }}</span><span v-if="item.effectiveAt">生效：{{ item.effectiveAt }}</span></aside></article><div v-if="!ruleCenter.versions.length" class="empty">版本记录尚未发布</div></section>
+      <section class="section-lead"><small>VERSION HISTORY</small><h2>版本记录</h2><p>查看现行规则的版本记录与生效日期。</p></section><section class="version-list"><article v-for="item in ruleCenter.versions" :id="`rule-entry-${item.id}`" :key="item.id"><div><small>{{ item.kind }} · 已发布</small><h3>{{ ruleField(item.id, 'title', item.title) }}<span v-if="item.version">{{ item.version }}</span></h3><p>{{ ruleText(item.summary) }}</p></div><aside><span v-if="item.recordedAt">记录：{{ item.recordedAt }}</span><span v-if="item.effectiveAt">生效：{{ item.effectiveAt }}</span></aside></article><div v-if="!ruleCenter.versions.length" class="empty">版本记录尚未发布</div></section>
     </template>
     <CatalogCardDetails v-if="detailCard" :card="detailCard" @close="detailCard = null"/>
   </div>
@@ -516,4 +578,22 @@ onBeforeUnmount(() => {
     grid-row:1/3;
   }
 }
+
+.faq-list .faq-question{grid-template-columns:54px minmax(0,1fr) 30px}
+.faq-list .faq-answer{grid-template-columns:54px minmax(0,1fr)}
+.faq-list .faq-number{width:54px;font-size:12px;font-variant-numeric:tabular-nums}
+.faq-list .faq-answer>strong{width:54px}
+.faq-result-bar>div{flex-wrap:wrap}
+.faq-result-bar select{background:#101820;color:#e0ce9d;border:1px solid #665837;padding:6px;min-height:40px}
+.ruling-links{display:grid;gap:6px;padding-block:12px;border-top:1px solid #34424a;margin-top:12px;color:#cfbd91;font-size:13px}
+.ruling-links button{background:none;border:0;text-align:left;min-height:40px;color:#8dd7d8;cursor:pointer;padding:4px 0;overflow-wrap:anywhere}
+.ruling-links button:hover{text-decoration:underline}
+@media(max-width:520px){
+  .faq-result-bar>div{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:6px}
+  .faq-result-bar select{grid-column:1/-1;min-height:44px}
+  .faq-result-bar>div button{min-height:44px}
+  .faq-list .faq-answer{grid-template-columns:26px minmax(0,1fr)}
+  .faq-list .faq-answer>strong{width:26px}
+}
+.faq-title,.faq-answer>div,.rule-layout article,.entry-grid article{min-width:0;overflow-wrap:anywhere}
 </style>

@@ -1,3 +1,4 @@
+import { effectsUrl } from './current-card-effects-fixture.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
@@ -68,6 +69,7 @@ const storageUrl = productionModuleUrl(readFileSync(new URL('../src/l12/deckCach
 const cacheStorage = await import(storageUrl)
 
 const executableSource = "const normalizeFactionKey = value => value; const isOfficialFaction = () => true; const factionLabel = value => value;\n" + deckSource
+  .replace("from './data/currentCardEffects'", "from '" + effectsUrl + "'")
   .replace("from './deckCacheDatabase'", `from '${databaseUrl}'`)
   .replace("from './site/deckEditorDraft'", `from '${draftUrl}'`)
   .replace("from './browserStorage'", "from '" + productionModuleUrl(readFileSync(new URL('../src/l12/browserStorage.ts', import.meta.url), 'utf8')) + "'")

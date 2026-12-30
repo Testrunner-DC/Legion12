@@ -487,8 +487,10 @@ public sealed class FaithZealotMasterAuditRegressionTests
         Assert.False(game.State.IsResolvingStack);
     }
 
-    [Fact]
-    public void DuplicateFaithChoiceCannotCreateASecondFreeEffectOrChargeResources()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DuplicateFaithChoiceCannotCreateASecondFreeEffectOrChargeResources(bool negate)
     {
         var game = Create(25309);
         var player = game.State.Players[0];
@@ -497,6 +499,8 @@ public sealed class FaithZealotMasterAuditRegressionTests
         var faith = OpenFaithChoice(game, "S02-03M1");
 
         Resolve(game, faith, "thorCharge");
+        Assert.True(player.MasterCannotHeal);
+        if (negate) Assert.Single(game.State.EffectStack, item => item.Data.GetValueOrDefault("ability") == "thorCharge").Negated = true;
         var duplicate = game.Handle(0,
             new L12Command("resolvePrompt", PromptId: faith.PromptId, Choice: "thorCharge"));
         Assert.False(duplicate.Accepted);

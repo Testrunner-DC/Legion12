@@ -176,7 +176,12 @@ public sealed partial class L12GameEngine
     /// 调用方必须暂停当前效果段，并在替代弹框完成后从持久化续程点恢复。
     /// </summary>
     private bool KillTarget(L12StackItem sourceItem, string instanceId, string reason)
+        => TryFinishEffectKill(sourceItem, instanceId, reason, out _);
+
+    // 完成一次击杀尝试不代表目标实际阵亡。替代待选时沿用原有可恢复的继续处理流程。
+    private bool TryFinishEffectKill(L12StackItem sourceItem, string instanceId, string reason, out bool defeated)
     {
+        defeated = false;
         for (var owner = 0; owner < State.Players.Length; owner++)
         {
             var target = FindOnField(State.Players[owner], instanceId, out _, out _);
@@ -201,6 +206,7 @@ public sealed partial class L12GameEngine
                 AttachEffectKillContinuation(target, sourceItem, "finish-stack-item");
                 return false;
             }
+            defeated = true;
             ResolveTypedKillSourceEvent(killEvent);
             return true;
         }
@@ -259,6 +265,10 @@ public sealed partial class L12GameEngine
         {
             case "yingzheng-mass-kill":
                 if (ResolveYingzhengKillSegment(item)) FinishStackItem(item);
+                return;
+            case "palace-after-kill":
+                ContinuePalaceExchange(item, prompt.Data.GetValueOrDefault("defeatedEffectTarget")
+                    == item.Data.GetValueOrDefault("target"));
                 return;
             case "sequential-effect-kills":
                 if (ResolveSequentialEffectKills(item)) FinishStackItem(item);

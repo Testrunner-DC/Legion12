@@ -1,4 +1,5 @@
 {
+  "展开更多产品": ["More products", "製品をさらに表示"],
   "，按回车打开详情": [", press Enter for details", "、Enter キーで詳細を表示"],
   "官方公告": ["Official Announcement", "公式告知"],
   "符合当前赛季构筑要求": ["Meets the deck requirements for this season", "今シーズンのデッキ構築条件を満たしています"],
@@ -4014,5 +4015,13 @@
   "：七曜值": [": Seven Stars ", "：七曜値 "],
   "：面对谁，先手或后手，如何准备？历史观察不是必胜推荐。": [" · Check opponent and turn order. Past results do not guarantee success.", "・対戦相手と先後別の過去の記録です。勝利を保証しません。"],
   "；可选：": ["· Available", "・選択可能"],
-  "；底部待其他牌抽完后：": ["· Draw from the bottom after all other cards", "・他のカードの後に一番下から引くカード"]
+  "；底部待其他牌抽完后：": ["· Draw from the bottom after all other cards", "・他のカードの後に一番下から引くカード"],
+  "推荐顺序": ["Recommended", "おすすめ順"],
+  "最新记录": ["Newest first", "記録の新しい順"],
+  "关联裁定": ["Related rulings", "関連裁定"],
+  "同一情形": ["Read together", "関連する状況"],
+  "其他分类": ["Other categories", "ほかの分類"],
+  "关键词": ["Keyword", "キーワード"],
+  "分类": ["Category", "分類"],
+  "主题": ["Topic", "テーマ"]
 }

@@ -157,7 +157,7 @@ public sealed class AtomicReviewBatch2RegressionTests
 
     [Fact]
     [Trait("L12Evidence", "ability:palaceExchange")]
-    public void PalaceDeclaresReviveSlotAndEnemyBeforeReturningMorale()
+    public void PalaceDeclaresEnemyThenKillsReturnsAndRequiresEligibleRevive()
     {
         var game = CreateWithFirstMaster("S01-01D1", 6802);
         var player = game.State.Players[0];
@@ -175,15 +175,6 @@ public sealed class AtomicReviewBatch2RegressionTests
 
         Assert.True(game.Handle(0, new L12Command("activateAbility", "master-0",
             Ability: "palaceExchange")).Accepted);
-        var revivePrompt = Assert.Single(game.State.PendingPrompts);
-        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: revivePrompt.PromptId,
-            Choice: revive.InstanceId)).Accepted);
-        var slotPrompt = Assert.Single(game.State.PendingPrompts);
-        Assert.Equal("slot", slotPrompt.Kind);
-        Assert.False(player.MasterTapped);
-        Assert.Equal(enemyTarget.CurrentCost, player.Morale.Count);
-        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: slotPrompt.PromptId,
-            Choice: "1:2")).Accepted);
         var enemyPrompt = Assert.Single(game.State.PendingPrompts);
         Assert.Contains(enemyTarget.InstanceId, enemyPrompt.ValidChoices);
         Assert.False(player.MasterTapped);
@@ -191,8 +182,21 @@ public sealed class AtomicReviewBatch2RegressionTests
         Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: enemyPrompt.PromptId,
             Choice: enemyTarget.InstanceId)).Accepted);
         PassResponses(game);
-
         Assert.True(player.MasterTapped);
+        Assert.Contains(enemyTarget, enemy.Graveyard);
+        Assert.Equal(enemyTarget.CurrentCost, player.ReturnedMoraleThisTurn);
+        var revivePrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.DoesNotContain("mode:none", revivePrompt.ValidChoices);
+        Assert.DoesNotContain("skip", revivePrompt.ValidChoices);
+        Assert.False(game.Handle(0, new L12Command("resolvePrompt", PromptId: revivePrompt.PromptId, Choice: "skip")).Accepted);
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: revivePrompt.PromptId,
+            Choice: revive.InstanceId)).Accepted);
+        var slotPrompt = Assert.Single(game.State.PendingPrompts);
+        Assert.Equal("slot", slotPrompt.Kind);
+        Assert.True(game.Handle(0, new L12Command("resolvePrompt", PromptId: slotPrompt.PromptId,
+            Choice: "1:2")).Accepted);
+        PassResponses(game);
+
         Assert.Equal(enemyTarget.CurrentCost, player.ReturnedMoraleThisTurn);
         Assert.True(Assert.Single(player.Morale).Tapped);
         Assert.Contains(enemyTarget, enemy.Graveyard);

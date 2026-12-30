@@ -951,21 +951,10 @@ public sealed partial class L12GameEngine
             case "palaceReward" when source.CardId == "S01-01D1": if (player.ReturnedMoraleThisTurn <= 1) return CommandResult.Reject("本回合返还士气需高于1张"); RecordLimitedActiveAbilityUse(player, source, ability); break;
             case "palaceExchange" when source.CardId == "S01-01D1":
             {
-                var values = (target ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries);
-                var enemyId = PublicDeclaredEnemyId(target);
-                var declared = DeclaredEnemyTarget(playerIndex, enemyId);
-                var noRevive = values.Length == 2 && values[0] == "mode:none";
-                var revive = values.Length == 4
-                    ? player.Graveyard.FirstOrDefault(card => card.InstanceId == values[0]
-                        && card.CardType == "legion" && L12StructuredCardRules.HasFaction(player, card, "tianting"))
-                    : null;
-                if (source.Tapped || declared is null || !noRevive && (revive is null
-                        || !declared.HasPrintedCost || !L12StructuredCardRules.CurrentCostAtMost(revive, declared.CurrentCost)
-                        || !IsDeclaredEntrySlotLegal(player, revive, values[1], values[2])))
-                    return CommandResult.Reject("凌霄宝殿的敌方目标或登场声明已失效");
-                var paid = declared.CurrentCost;
-                if (!declared.HasPrintedCost || paid < 0 || paid > 0 && !returnMoralePrepaid && !ReturnMorale(player, paid))
-                    return CommandResult.Reject("士气不足以支付所选目标费用");
+                var declared = DeclaredEnemyTarget(playerIndex, PublicDeclaredEnemyId(target));
+                if (source.Tapped || declared is null || !declared.HasPrintedCost || declared.CurrentCost < 0
+                    || !CanReturnMorale(player, declared.CurrentCost))
+                    return CommandResult.Reject("凌霄宝殿的目标已失效或士气不足");
                 RestMasterOrCity(player, source);
                 break;
             }
@@ -1172,18 +1161,6 @@ public sealed partial class L12GameEngine
         }
         var data = new Dictionary<string, string> { ["ability"] = ability };
         if (!string.IsNullOrWhiteSpace(target)) data["target"] = target;
-        if (ability == "palaceExchange" && DeclaredEnemyTarget(playerIndex, PublicDeclaredEnemyId(target)) is { } palaceTarget)
-        {
-            var values = target!.Split('|', StringSplitOptions.RemoveEmptyEntries);
-            data["target"] = palaceTarget.InstanceId;
-            data["paid"] = palaceTarget.CurrentCost.ToString();
-            if (values.Length == 4)
-            {
-                data["entryCard"] = values[0];
-                data["entryBattlefield"] = values[1];
-                data["entrySlot"] = values[2];
-            }
-        }
         if (ability == "palaceReward")
         {
             foreach (var pair in CompositeFirstSegmentData("active:S01-01D1:palaceReward",
@@ -1192,18 +1169,14 @@ public sealed partial class L12GameEngine
         }
         if (ability == "palaceExchange")
         {
-            var values = (target ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries);
+            data["target"] = PublicDeclaredEnemyId(target);
+            // 新声明只固定击杀目标。已支付的在途旧段仍按旧声明恢复，不能再次返还。
+            data["compositePalaceReturn"] = "pending";
             var declared = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
             {
-                ["enemyTarget"] = [data.GetValueOrDefault("target", string.Empty)],
-                ["reviveMode"] = [values.Length == 4 ? "mode:revive" : "mode:none"],
+                ["enemyTarget"] = [data["target"]],
+                ["reviveMode"] = ["mode:none"],
             };
-            if (values.Length == 4)
-            {
-                declared["entryCard"] = [values[0]];
-                declared["entryBattlefield"] = [values[1]];
-                declared["entrySlot"] = [values[2]];
-            }
             foreach (var pair in CompositeFirstSegmentData("active:S01-01D1:palaceExchange", declared))
                 data[pair.Key] = pair.Value;
         }
