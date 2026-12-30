@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "20261231-dual-release-internal",
+  "date": "2026-12-31",
+  "audience": "internal",
+  "reason": "排位陪练能力默认关闭，本次不启用。配套改动隔离排位身份、战绩、构筑统计和恢复流程。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedRankedIdentity.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.CommittedStatisticsReads.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Ranked.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedIntegrityActions.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedMasterTitles.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotStrategy.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBots.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedClock.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedIntegrity.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.RankedBots.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.RankedPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.CardAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.GlobalAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.PublicDecks.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.Rankings.cs"
+  ]
+}

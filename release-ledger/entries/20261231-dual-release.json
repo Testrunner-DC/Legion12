@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "20261231-dual-release",
+  "date": "2026-12-31",
+  "audience": "players",
+  "title": "卡牌结算、规则查阅与多语言显示",
+  "changes": [
+    {
+      "category": "card-effects",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12ActiveAbilities.cs",
+        "服务端WebSocket/TwelveLegions/L12EffectContinuations.cs",
+        "服务端WebSocket/TwelveLegions/L12LethalReplacements.cs",
+        "服务端WebSocket/TwelveLegions/L12MoraleReturns.cs",
+        "服务端WebSocket/TwelveLegions/L12PublicActiveEffectPlans.cs",
+        "服务端WebSocket/TwelveLegions/L12RuleKernelIntegration.cs",
+        "服务端WebSocket/TwelveLegions/L12S2RemainingEffects.cs"
+      ],
+      "text": "「凌霄宝殿」成功击杀目标后才会返还士气并继续处理登场。索尔发动技能时即受到无法回血的限制，即使技能随后被无效，限制仍然生效。"
+    },
+    {
+      "category": "rules",
+      "paths": [
+        "opcgpro-vue/src/l12/data/ruleReferences.json",
+        "opcgpro-vue/src/l12/data/ruleReferences.ts",
+        "opcgpro-vue/src/l12/i18n/editionResources.ts",
+        "opcgpro-vue/src/l12/i18n/ruleEditions.json",
+        "opcgpro-vue/src/l12/i18n/ruleLabels.json",
+        "opcgpro-vue/src/l12/site/RuleCenterPage.vue",
+        "opcgpro-vue/src/l12/site/ruleRulingOrdering.ts"
+      ],
+      "text": "补齐规则手册和问答的英文、日文内容。展开全部问答后，查看单条链接时会保留其他已展开的问题。"
+    },
+    {
+      "category": "content",
+      "paths": [
+        "opcgpro-vue/src/l12/CardArchive.vue",
+        "opcgpro-vue/src/l12/CardDetailContent.vue",
+        "opcgpro-vue/src/l12/data/currentCardEffects.json",
+        "opcgpro-vue/src/l12/data/currentCardEffects.ts",
+        "opcgpro-vue/src/l12/i18n/cards.json",
+        "opcgpro-vue/src/l12/i18n/useCardText.ts"
+      ],
+      "text": "修正部分卡牌的译名和效果文字，让图鉴搜索与详情中的说明保持一致。"
+    },
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/RankedIdentityBadge.vue",
+        "opcgpro-vue/src/l12/i18n/interface.json",
+        "opcgpro-vue/src/l12/i18n/language.ts",
+        "opcgpro-vue/src/l12/i18n/ranked.ts",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/site/ProfilePage.vue",
+        "opcgpro-vue/src/l12/site/RankedBroadcastTicker.vue",
+        "opcgpro-vue/src/l12/site/RankingsPage.vue",
+        "opcgpro-vue/src/l12/site/SeasonSummaryNotice.vue",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue",
+        "opcgpro-vue/src/l12/site/TournamentPublicDetail.vue",
+        "opcgpro-vue/src/l12/site/rankings.mobile.css"
+      ],
+      "text": "排位速报和最近五条记录会跟随语言切换。补齐牌库、赛事、称号提示和手机排行榜表头的英文与日文。"
+    }
+  ]
+}

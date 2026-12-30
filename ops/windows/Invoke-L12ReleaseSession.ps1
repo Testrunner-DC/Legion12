@@ -17,10 +17,10 @@ param(
     [switch]$ParallelQualification,
     [switch]$RequireFull,
     [switch]$RefreshCandidate,
-    # 快照退役默认关闭：只有本批明确获得「允许删除旧快照」授权时，操作者才传本开关。
+    # 兼容的服务器端短时清理开关。例行全量转存由独立冷存助手在维护前和开服后执行。
     # 它把 -PruneRuntimeBackups 透传给 Publish 的部署；回退/未授权批次绝不启用。
     [switch]$PruneRuntimeBackups,
-    # Independent of post-cutover pruning. Zero unless this Prepare has a separate deletion budget.
+    # Legacy deficit-only fallback, independent of routine full cold storage sweeps.
     [ValidateRange(0,2)][int]$ReclaimGroups=0,
     [scriptblock]$BeforeWatchdogFinish,
     # The operator must explicitly assign this exact, already active config version
@@ -154,7 +154,7 @@ function Assert-ReleaseCapacity([string]$Stage,$Manifest=$null) {
         $label=if ($Stage -eq 'before-build') {'构建前'} else {'维护归属确认前'}
         Write-Host ("[L12] {0}系统盘可用 {1:N2} GiB，最低预留 {2:N2} GiB，含快照预算 {3:N2} GiB。" -f
             $label,($measurement.freeBytes/1GB),($measurement.requiredBytes/1GB),($measurement.snapshotAllowanceBytes/1GB))
-        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护。请核对独立退役授权与容量回执。"
+        throw "系统盘容量不足，缺少 $($measurement.deficitBytes) 字节。未改变维护。请核对全量冷存转存回执、保护项及容量。"
     }
 }
 function Assert-LocalCandidate {
@@ -309,7 +309,7 @@ try {
             if (!$state.immediate -or $state.version -ne $held -or $state.games -ne 0) {throw '活动或维护版本变化'}
             if ($preparedVersion -gt 0) {Assert-ManualHold $state $preparedVersion}
             Save-ReleaseEvent 'cutover' @{version=$held;pruneRuntimeBackups=[bool]$PruneRuntimeBackups}
-            # 快照退役必须按批显式授权（-PruneRuntimeBackups）；默认 Publish 不删除任何快照。
+            # 默认 Publish 不删除快照，开服后独立运行全量转存。
             & $deploy -ArtifactManifest $manifestPath -PreparedRelease -SnapshotCodec $ticket.codec -PruneRuntimeBackups:$PruneRuntimeBackups *>&1 |
                 Tee-Object -FilePath "$dir/live.log" | Out-Host
             if ($LASTEXITCODE) {throw '切换返回异常'}

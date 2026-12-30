@@ -126,7 +126,7 @@
 
 固定顺序（不得在本地完整验证与冻结之前推送）：
 
-1. **Preflight（只读，开维护前）**：`ops/windows/Invoke-L12ReleaseSession.ps1 -Phase Preflight -Base <正式服当前提交>` 检查 before-build 容量预算与推送状态；不改维护、不建会话。容量不足先按下方规则冷存转存与退役，仍不足则不得开启维护。
+1. **Preflight（只读，开维护前）**：`ops/windows/Invoke-L12ReleaseSession.ps1 -Phase Preflight -Base <正式服当前提交>` 检查 before-build 容量预算与推送状态；不改维护、不建会话。无论是否缺空间，均先按下方规则完成例行转存并复测容量。仍不足不得开启维护。
 2. **Prepare（可提前，无需先推送）**：`-Phase Prepare -Base <基线> -ProductionAuthorized` 对已提交的本地候选完成完整 Release 验证与服务器 dry-run（未推送时传 `-LocalCandidate` 给 dry-run，票据记录 `published=false`）。定时部署应在维护窗口之前完成 Prepare。
 3. **冻结并只推送一次**：整批授权只推送一次冻结候选（`origin/main` 等于候选提交）。验证完成前不得推送；推送后不得继续改代码再推送。平台自动审批拒绝时，只提交**一次**汇总申请，写明整批目标、提交区间与文件范围，不按单个提交反复申请；先引用既有整批授权与 `AGENTS.md` 的长期推送授权，不把自动审批失败转嫁为用户补批。
 4. **维护窗口只做 Publish**：`-Phase Publish -Base <基线> -ProductionAuthorized` 消费已冻结候选；窗口内不做新的开发或修复。窗口内仍出现必须修复的问题时，保持原版本与现场，回到本地修复并重新完整验证与冻结后再决定。
@@ -134,13 +134,13 @@
 6. **看门狗**由独立的 Windows 任务运行。先用 `Register-L12DeploymentWatchdogTask.ps1 -PlanPath <计划>` 预览。只有加 `-Apply` 才注册，注销需同时传 `-Remove -Apply` 并提供原计划。先验证当前用户的 S4U 任务能访问本机文件、SSH 密钥和 HTTPS。仅在登录期间运行可指定 `-InteractiveOnly`。默认每 5 分钟检查一次，任务绑定计划文件 SHA-256，变更后旧任务拒绝执行。不要覆盖同名任务。
 7. **恢复条件**见 [无人值守台账](DEPLOY-UNATTENDED-20261218.md)。缺省只记录告警。须在本批授权内使用 `-Recover`，计划须有布尔真值和授权引用。旧版在核实维护归属及零对局后按版本开放。新版仅经持有本次票据的 Resume 完成公网入口和 WebSocket 核验后开放。服务不可达、锁占用、存在阻断、版本不符或凭据无效时保留现场，不自动启动服务或切换版本。
 
-正式服快照自动退役规则（服务端 `ops/server/deploy-l12-release.sh` 的 `prune_runtime_backups`）：
+### 正式服快照例行转存与退役
 
 - 保留：最近 `L12_RUNTIME_BACKUP_KEEP_GROUPS`（2—20，默认 2）组完整可校验快照、当前快照、`PINNED`（含 `<archive>.pinned`/`.PINNED`）及被失败/恢复回执（`runtimeBackup=`）引用的快照；未知、不完整、链接文件一律保留。
-- 其余仅在服务器存在 `<archive>.cold-verified.json`（`schema=1, verified=true`，绑定同名归档与 SHA256）时才退役；每次部署最多一份；只删除压缩包本体，`.sha256`、`.proof.json` 与 `<archive>.retired.json` 回执保留；15 秒硬时限。排序只依据归档名里的 UTC 时间戳，提交号不参与先后判断。
-- 普通发布与回退均不删除历史快照。只有另获本批退役授权后才可单独使用以下选项，必须遵守授权总量与指定对象。授权限定到文件名时，不使用自动选择。
-- 构建前缺口由 `Prepare -ReclaimGroups 1` 或 `2` 处理，默认 0。每组先核对 NAS 副本，锁内重查候选和证据，执行后重读容量。容量未增长即停止。独立助手 `Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim` 默认为计划，`-Apply` 才执行。
-- 切换后的退役仅由 `Publish -PruneRuntimeBackups` 开启，不沿用准备阶段授权。超时可能留下待核对回执，必须先核实归档和回执再决定后续处理。
+- 2026-12-31 用户明确将全部符合规则的正式服 runtime 旧快照纳入例行工作。维护前、验收开服后各清点一次，容量充足也处理，不限一组，无须逐组或逐批追加授权。测试服仍按独立策略轮转。不得扩大到活库、其他历史数据、删除 NAS 副本或取消固定。
+- 使用 `ops/windows/Invoke-L12RuntimeBackupColdCopy.ps1 -Mode Reclaim -AllEligible` 只读预览，核对最新清单、实际保留组数与恢复点。使用同一参数追加 `-Apply` 才执行。只使用 active-policy.json 指定的 NAS。每组经 D 盘暂存，校验可读性、三件套摘要及 NAS 固定清单，锁内重读候选和保护、复算摘要后，仅移除服务器上已核验的压缩本体和当次冗余暂存。保留校验、证明、冷存及退役回执。逐组确认，结束后重读清单、回执和容量。
+- 若发现新固定、验证失败、回执不确定或锁占用，保留未确认原件，核实后重新预览剩余组。已标记但仍在服务器的压缩包须先对账，不得直接删除。不得为转存延迟开服。回退及部署切换期间不并行执行。
+- 旧入口 `Prepare -ReclaimGroups` 仅应对缺口，`Publish -PruneRuntimeBackups` 只识别已有冷存证明且有短时限制。两者均不能替代例行全量转存。独立工具的 `-MaxGroups` 仅用于显式分批，不能和 `-AllEligible` 混用。
 
 ### 整批授权，不逐项再问
 
@@ -156,7 +156,7 @@
 
 #### DEP-1217　联合发布入口（PowerShell 7.4 及以上）
 
-在干净的 main 候选上运行 `ops/windows/Invoke-L12ReleaseSession.ps1`，基线为本次发布前正式服实际运行的完整提交。Plan 只读本地。其余阶段只在用户授权的正式发布批次内带 `-ProductionAuthorized` 执行。授权不跨批次，不包含删除历史快照。原有入口继续兼容。
+在干净的 main 候选上运行 `ops/windows/Invoke-L12ReleaseSession.ps1`，基线为本次发布前正式服实际运行的完整提交。Plan 只读本地。其余阶段只在用户授权的正式发布批次内带 `-ProductionAuthorized` 执行。部署授权不跨批次。合规旧快照按上文长期规则独立转存。原有入口继续兼容。
 
 | 阶段 | 使用方式及核对 |
 |---|---|

@@ -1,7 +1,7 @@
 #requires -Version 7.4
 <#
 .SYNOPSIS
-  正式服 runtime 快照的冷存转存与退役助手（默认处理一份旧快照）。
+  正式服 runtime 快照的冷存转存与退役助手（例行处理使用 -Mode Reclaim -AllEligible，执行时追加 -Apply）。
 .DESCRIPTION
   Inventory 只读列出 /opt/legion12-deployment/runtime-backups 的分类结果。
   Reclaim 在 -Apply 时：选定「不在最近两组、未 PINNED、未被失败回执引用、三件套齐全」的旧快照，
@@ -21,10 +21,15 @@ param(
     [string]$ColdRoot = '',
     [string]$StagingRoot = 'D:/GPT/Legion12/artifacts/runtime-backup-retirement',
     [string]$OutputDirectory = 'D:/GPT/Legion12/artifacts/runtime-backup-retirement/receipts',
-    [switch]$Apply
+    [switch]$Apply,
+    [switch]$AllEligible
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+if ($AllEligible -and ($Mode -ne 'Reclaim' -or $PSBoundParameters.ContainsKey('MaxGroups'))) {
+    throw 'AllEligible 只用于 Reclaim，不能与 MaxGroups 同时使用'
+}
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $PSScriptRoot 'L12GeneratedStorage.ps1')
@@ -183,11 +188,13 @@ function Get-Inventory {
 function Get-RetirementCandidates($Inventory) {
     if ($Inventory.globalPinned) { return }
     # The server sorts by UTC timestamp and rejects ties. Never order by commit.
-    $Inventory.archives |
+    $ordered = $Inventory.archives |
         Where-Object { -not $_.PSObject.Properties['unsafe'] } |
         Select-Object -Skip $KeepGroups |
         Where-Object { -not $_.pinned -and -not $_.coldVerified -and $_.name -notin $Inventory.failureRefs } |
-        Sort-Object stamp | Select-Object -First $MaxGroups
+        Sort-Object stamp
+    if ($AllEligible) { return $ordered }
+    $ordered | Select-Object -First $MaxGroups
 }
 
 $inventory = Get-Inventory

@@ -40,6 +40,7 @@ function ssh {
         $calls.lock++
         switch ($scenario) {
             'lock-busy' { $global:LASTEXITCODE=1;return }
+            'all-late' { if ($calls.lock -eq 2) {Set-Content "$backupRoot/$($names[1]).PINNED" 'keep'} }
             'late-pin' { Set-Content "$backupRoot/$($names[0]).PINNED" 'keep' }
             'late-ref' { Set-Content "$caseRoot/failures/f.txt" "runtimeBackup=$backupRoot/$($names[0])" }
             'late-block' { Set-Content "$caseRoot/deployment-blocked.txt" 'hold' }
@@ -56,7 +57,7 @@ function scp {
     if ($scenario -eq 'copy-corruption' -and $calls.copy -eq 3){Add-Content $args[-1] 'bad'}
     $global:LASTEXITCODE=0
 }
-$cases=@('inventory','plan','reclaim','multi','empty','protected','late-pin','late-ref','late-block','lock-busy','keep-corruption','copy-corruption','cold-conflict','invalid-proof','ref-only','schema-bool','missing-refs','empty-ref','inventory-no-refs')
+$cases=@('inventory','plan','reclaim','multi','all-plan','all','all-ref','all-late','conflict','empty','protected','late-pin','late-ref','late-block','lock-busy','keep-corruption','copy-corruption','cold-conflict','invalid-proof','ref-only','schema-bool','missing-refs','empty-ref','inventory-no-refs')
 foreach($scenario in $cases) {
     $caseRoot="$fixture/$scenario"
     $fakeNas="$caseRoot/cold"
@@ -65,7 +66,11 @@ foreach($scenario in $cases) {
     foreach ($folder in @($backupRoot, "$caseRoot/failures", "$caseRoot/reconciled-failures")) {
         $null=[IO.Directory]::CreateDirectory($folder)
     }
-    foreach($name in $names){
+    $pool=@($names)
+    if ($scenario -in 'all-plan','all') {
+        $pool+=@('runtime-before-777777777777-20260107T120000Z.tar.gz','runtime-before-666666666666-20260108T120000Z.tar.gz')
+    }
+    foreach($name in $pool){
         Copy-Item "$fixture/template.tar.gz" "$backupRoot/$name"
         [IO.File]::WriteAllText("$backupRoot/$name.sha256",$digest+'  '+$name+[char]10)
         @{schema=1;verified=$true;backupSha256=$digest;sqliteQuickCheck='ok';schemaAnchorsVerified=$true;latestDatabaseAndWalEqualBackup=$true} |
@@ -76,6 +81,15 @@ foreach($scenario in $cases) {
         'inventory' {$opts.Mode='Inventory';$opts.Apply=$false}
         'plan' {$opts.Apply=$false}
         'multi' {$opts.MaxGroups=2}
+        'all-plan' {$opts.AllEligible=$true;$opts.Apply=$false}
+        'all' {$opts.AllEligible=$true}
+        'all-ref' {
+            $opts.AllEligible=$true
+            Set-Content "$caseRoot/failures/prior" "runtimeBackup=$backupRoot/$($names[1])"
+            Set-Content "$backupRoot/$($names[2]).pinned" 'keep'
+        }
+        'all-late' {$opts.AllEligible=$true}
+        'conflict' {$opts.AllEligible=$true;$opts.MaxGroups=1}
         'empty' {Set-Content "$backupRoot/PINNED" 'pin'}
         'protected' {
             Set-Content "$backupRoot/$($names[0]).pinned" 'pin'
@@ -100,7 +114,7 @@ foreach($scenario in $cases) {
             Set-Content "$conflict/$($names[0])" 'preserve'
         }
     }
-    $expectedFailure=$scenario -in @('late-pin','late-ref','late-block','lock-busy','keep-corruption','copy-corruption','cold-conflict','invalid-proof','schema-bool','missing-refs','empty-ref')
+    $expectedFailure=$scenario -in @('all-late','conflict','late-pin','late-ref','late-block','lock-busy','keep-corruption','copy-corruption','cold-conflict','invalid-proof','schema-bool','missing-refs','empty-ref')
     $failed=$false
     try {$result=(& $program @opts | Out-String) | ConvertFrom-Json} catch {
         $failed=$true
@@ -109,8 +123,17 @@ foreach($scenario in $cases) {
     Assert-Case ($failed -eq $expectedFailure) 'failure disposition'
     $removed=@()
     if ($scenario -eq 'plan'){Assert-Case ($result.candidates[0] -ceq $names[0]) 'chronology'}
-    if ($scenario -in 'reclaim','multi','ref-only'){
+    if ($scenario -eq 'all-plan'){Assert-Case (($result.candidates -join ',') -ceq ($names -join ',')) 'full chronology'}
+    if ($scenario -eq 'all-late'){
+        $removed=@($names[0])
+        $progress=Get-Content "$caseRoot/results/*.json" -Raw|ConvertFrom-Json
+        Assert-Case ($calls.lock -eq 2 -and $progress.retired.Count -eq 1 -and $progress.retired[0].archive -ceq $names[0]) 'partial receipt'
+    }
+    if ($scenario -in 'reclaim','multi','ref-only','all','all-ref'){
         $removed=if ($scenario -eq 'multi') {$names[0..1]} elseif ($scenario -eq 'ref-only') {$names[1]} else {$names[0]}
+        if ($scenario -eq 'all') {$removed=$names}
+        if ($scenario -eq 'all-ref') {$removed=$names[0,3]}
+        Assert-Case ($result.retired.Count -eq @($removed).Count) 'all receipts'
         Assert-Case ($calls.lock -eq @($removed).Count) 'locked commits'
         foreach($name in $removed){
             $retired=Get-Content "$backupRoot/$name.retired.json" -Raw|ConvertFrom-Json
@@ -122,12 +145,12 @@ foreach($scenario in $cases) {
         }
     }
     if ($scenario -eq 'inventory-no-refs'){Assert-Case ($result.missingReferenceDirs -contains 'reconciled-failures') 'missing refs not reported'}
-    if ($scenario -in 'inventory','plan','empty','protected','inventory-no-refs','schema-bool','missing-refs','empty-ref') {
+    if ($scenario -in 'inventory','plan','all-plan','conflict','empty','protected','inventory-no-refs','schema-bool','missing-refs','empty-ref') {
         Assert-Case (!$calls.copy -and !$calls.lock -and !(Test-Path $fakeNas) -and !(Test-Path $opts.OutputDirectory)) 'unexpected side effects'
     }
     if ($scenario -in 'late-pin','late-ref','late-block','lock-busy','keep-corruption'){Assert-Case ($calls.lock -eq 1) 'unreached lock'}
     if ($scenario -eq 'cold-conflict'){Assert-Case ((Get-Content "$conflict/$($names[0])") -ceq 'preserve') 'NAS overwrite'}
-    foreach ($name in $names) {
+    foreach ($name in $pool) {
         Assert-Case ((Test-Path "$backupRoot/$name") -eq ($name -notin $removed)) 'archive selection'
         Assert-Case ((Test-Path "$backupRoot/$name.sha256") -and (Test-Path "$backupRoot/$name.proof.json")) 'lost sidecar'
     }
