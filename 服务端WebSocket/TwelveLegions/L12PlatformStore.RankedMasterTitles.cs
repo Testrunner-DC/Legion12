@@ -79,6 +79,7 @@ public sealed partial class L12PlatformStore
 
     private bool ImportRankedMasterTitleFactLocked(L12RankedMasterTitleMatchFact source)
     {
+        if (L12RankedBots.ContainsBot(source.FirstAccountId,source.SecondAccountId)) return false;
         var fact = NormalizeMasterTitleFact(source);
         foreach (var record in _data.RankedMasterRecords)
         {

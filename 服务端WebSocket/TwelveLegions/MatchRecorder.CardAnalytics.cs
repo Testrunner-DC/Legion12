@@ -331,7 +331,7 @@ public sealed partial class MatchRecorder
         parameters = new Dictionary<string, object>(StringComparer.Ordinal);
         var clauses = new List<string>
         {
-            "m.mode_id='ranked'",
+            "m.mode_id='ranked' AND COALESCE(m.account_0,'') NOT LIKE 'ranked-bot-%' AND COALESCE(m.account_1,'') NOT LIKE 'ranked-bot-%'",
         };
         if (query.ExcludedMatchIds is { Count: > 0 })
         {

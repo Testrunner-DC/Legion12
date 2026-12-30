@@ -952,7 +952,7 @@ public sealed partial class L12PlatformStore
             if (qualified && active.GetValueOrDefault(row.AccountId, true))
             {
                 var entry = new RankSortKey(row.SevenValue, row.HiddenRating,
-                    names.GetValueOrDefault(row.AccountId, "已注销玩家"), i);
+                    L12RankedBots.IsBot(row.AccountId) ? L12RankedBots.Name(row.AccountId) : names.GetValueOrDefault(row.AccountId, "已注销玩家"), i);
                 all.Add(entry);
                 key = entry;
                 if (!viewers.TryAdd(row.AccountId, i)) viewers[row.AccountId] = -1;
@@ -1475,10 +1475,11 @@ public sealed partial class L12PlatformStore
         lock (_gate)
         {
             ValidateRankedIdentity(matchId, firstAccountId, secondAccountId, winner);
+            var botGame=L12RankedBots.ContainsBot(firstAccountId,secondAccountId);
             if (TryGetRankedSettlementReplayLocked(matchId, firstAccountId, secondAccountId, winner,
                     firstMasterId, secondMasterId, integrity, out var replay, seasonId))
             {
-                if (integrity is not null && !IsRankedMatchExcludedLocked(matchId)
+                if (!botGame && integrity is not null && !IsRankedMatchExcludedLocked(matchId)
                     && ImportRankedMasterTitleFactLocked(new L12RankedMasterTitleMatchFact(
                         matchId, firstAccountId, secondAccountId, firstMasterId ?? string.Empty,
                         secondMasterId ?? string.Empty, winner, integrity.FinalRound, integrity.EndedAt,
@@ -1492,7 +1493,7 @@ public sealed partial class L12PlatformStore
             var second = RequireRankedProfile(secondAccountId);
             if (string.IsNullOrWhiteSpace(first.Faction) || string.IsNullOrWhiteSpace(second.Faction))
                 throw new InvalidOperationException("排位结算缺少赛季派系");
-            if (TryHoldRankedMatchLocked(matchId, first, second, winner, firstMasterId,
+            if (!botGame && TryHoldRankedMatchLocked(matchId, first, second, winner, firstMasterId,
                     secondMasterId, integrity, out var held)) return held;
             // Pin one published definition generation for both recipients. A concurrent valid
             // refresh must not split a single authoritative settlement into different award rules.
@@ -1513,20 +1514,23 @@ public sealed partial class L12PlatformStore
             var secondSettlement = SettleOne(matchId, second, winner == 1, secondRating,
                 firstSevenBefore, firstStreakBefore);
             // 段位异画以结算后的权威资料为准，重复结算会命中同一来源记录而保持幂等。
-            ApplyRankReachedAlternateArtAwardsLocked(first.AccountId, first.SeasonId, TierIndex(first), alternateArtDefinitions);
-            ApplyRankReachedAlternateArtAwardsLocked(second.AccountId, second.SeasonId, TierIndex(second), alternateArtDefinitions);
-            var expectedFirst = 1d / (1d + Math.Pow(10d, (secondRating - firstRating) / 400d));
-            first.HiddenRating = Math.Clamp(firstRating + 24d * ((winner == 0 ? 1d : 0d) - expectedFirst), 500d, 2500d);
-            second.HiddenRating = Math.Clamp(secondRating + 24d * ((winner == 1 ? 1d : 0d) - (1d - expectedFirst)), 500d, 2500d);
-            UpdateMasterRecord(first, firstMasterId, winner == 0);
-            UpdateMasterRecord(second, secondMasterId, winner == 1);
-            if (integrity is not null)
-                ImportRankedMasterTitleFactLocked(new L12RankedMasterTitleMatchFact(matchId,
-                    firstAccountId, secondAccountId, firstMasterId ?? string.Empty,
-                    secondMasterId ?? string.Empty, winner, integrity.FinalRound, integrity.EndedAt,
-                    integrity.ConclusionKind, true));
-            if (!_data.RankedMasterRecordedMatchIds.Contains(matchId, StringComparer.OrdinalIgnoreCase))
-                _data.RankedMasterRecordedMatchIds.Add(matchId);
+            if (!L12RankedBots.IsBot(first.AccountId)) ApplyRankReachedAlternateArtAwardsLocked(first.AccountId, first.SeasonId, TierIndex(first), alternateArtDefinitions);
+            if (!L12RankedBots.IsBot(second.AccountId)) ApplyRankReachedAlternateArtAwardsLocked(second.AccountId, second.SeasonId, TierIndex(second), alternateArtDefinitions);
+            if (!botGame)
+            {
+                var expectedFirst = 1d / (1d + Math.Pow(10d, (secondRating - firstRating) / 400d));
+                first.HiddenRating = Math.Clamp(firstRating + 24d * ((winner == 0 ? 1d : 0d) - expectedFirst), 500d, 2500d);
+                second.HiddenRating = Math.Clamp(secondRating + 24d * ((winner == 1 ? 1d : 0d) - (1d - expectedFirst)), 500d, 2500d);
+                UpdateMasterRecord(first, firstMasterId, winner == 0);
+                UpdateMasterRecord(second, secondMasterId, winner == 1);
+                if (integrity is not null)
+                    ImportRankedMasterTitleFactLocked(new L12RankedMasterTitleMatchFact(matchId,
+                        firstAccountId, secondAccountId, firstMasterId ?? string.Empty,
+                        secondMasterId ?? string.Empty, winner, integrity.FinalRound, integrity.EndedAt,
+                        integrity.ConclusionKind, true));
+                if (!_data.RankedMasterRecordedMatchIds.Contains(matchId, StringComparer.OrdinalIgnoreCase))
+                    _data.RankedMasterRecordedMatchIds.Add(matchId);
+            }
             _data.RankedSettlements.Add(firstSettlement);
             _data.RankedSettlements.Add(secondSettlement);
             EnsureRankedIntegrityAuditLocked(matchId, firstAccountId, secondAccountId, winner,
@@ -1748,8 +1752,9 @@ public sealed partial class L12PlatformStore
 
     private RankedProfileRow RequireRankedProfile(string accountId)
     {
-        var account = _data.Accounts.FirstOrDefault(row => row.Id == accountId && !row.Disabled && !row.Deleted)
-            ?? throw new KeyNotFoundException("账号不存在或不可用");
+        var botIndex=Array.IndexOf(L12RankedBots.Ids,accountId);
+        if (botIndex<0 && !_data.Accounts.Any(row => row.Id == accountId && !row.Disabled && !row.Deleted))
+            throw new KeyNotFoundException("账号不存在或不可用");
         var season = RequireOperationsConfig().Season.Id;
         var row = _data.RankedProfiles.FirstOrDefault(item => item.AccountId == accountId);
         if (row is null)
@@ -1770,7 +1775,11 @@ public sealed partial class L12PlatformStore
             // Heal legacy casing/whitespace/Unicode variants without treating them as a season boundary.
             row.SeasonId = season;
         }
-        _ = account;
+        if (botIndex>=0)
+        {
+            var factions=_data.RankedConfig!.Factions;
+            row.Faction??=factions[botIndex%factions.Count].Id;
+        }
         return row;
     }
 
@@ -2598,6 +2607,7 @@ public sealed partial class L12PlatformStore
     };
     private string AccountName(string id)
     {
+        if (L12RankedBots.IsBot(id)) return L12RankedBots.Name(id);
         var account = _data.Accounts.FirstOrDefault(row => row.Id == id);
         return account is null ? "已注销玩家" : PublicUsername(account);
     }

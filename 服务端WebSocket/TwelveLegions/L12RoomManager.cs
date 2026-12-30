@@ -78,6 +78,7 @@ public sealed partial class L12RoomManager
 
     private sealed class Room
     {
+        public BotTurn? BotTurnState;
         private const int MaximumProcessedActionRequests = 256;
 
         public required string Code { get; init; }
@@ -160,7 +161,7 @@ public sealed partial class L12RoomManager
     private sealed record ProcessedActionRequest(bool Accepted, string? Error, long Revision);
 
     private sealed record MatchmakingEntry(Guid SessionId, string AccountId, string Mode,
-        L12PresetDeckDefinition Deck, DateTimeOffset JoinedAt, double HiddenRating);
+        L12PresetDeckDefinition Deck, DateTimeOffset JoinedAt, double HiddenRating, DateTimeOffset? BotDueAt=null);
 
     private sealed record MatchmakingObservation(Room Room, string RoomCode, string MatchId,
         L12PresetDeckDefinition? CustomDeck);
@@ -195,6 +196,7 @@ public sealed partial class L12RoomManager
         bool? tutorialEnabled = null)
     {
         _catalog = catalog;
+        BotPool = L12RankedBots.Configured(catalog);
         _recorder = recorder;
         _recorder.AttachCatalog(catalog);
         _platform = platform;
@@ -225,6 +227,7 @@ public sealed partial class L12RoomManager
     {
         if (!TryDeploymentMixedGuard(out var deploymentGuard)) throw new L12DeploymentBarrierClosedException();
         using var deployment = deploymentGuard;
+        if (L12RankedBots.IsBot(accountId)) throw new InvalidOperationException("虚拟席位不可登录");
         var name = NormalizeName(requestedName);
         using var accountClaim = await _accountClaims.EnterAsync(accountId);
         KeyValuePair<Guid, Session>[] existing;
@@ -614,7 +617,9 @@ public sealed partial class L12RoomManager
             var existing = _matchmaking.FirstOrDefault(item => item.AccountId == session.AccountId
                 && item.Mode == normalizedMode && IsQueueEntryValid(item));
             entry = new MatchmakingEntry(sessionId, session.AccountId, normalizedMode, deck,
-                existing?.JoinedAt ?? DateTimeOffset.UtcNow, _platform.HiddenRating(session.AccountId));
+                existing?.JoinedAt ?? DateTimeOffset.UtcNow, _platform.HiddenRating(session.AccountId),
+                existing?.BotDueAt ?? (normalizedMode=="ranked" && BotPool is not null
+                    ? _utcNow().AddSeconds(L12RankedBots.WaitSeconds(_platform.BotWaitTier(session.AccountId),Random.Shared)) : null));
             _matchmaking.RemoveAll(item => item.AccountId == entry.AccountId || !IsQueueEntryValid(item));
             opponent = _matchmaking.Where(item => item.Mode == normalizedMode && item.AccountId != entry.AccountId
                     && IsQueueEntryReadyToPair(item) && IsRatingCompatible(entry, item))
@@ -624,24 +629,41 @@ public sealed partial class L12RoomManager
             if (opponent is null) _matchmaking.Add(entry);
             else _matchmaking.Remove(opponent);
         }
+        if (opponent is null && normalizedMode=="ranked" && BotPool is not null)
+            opponent=await ReserveRankedBotAsync(entry,policy);
         if (opponent is null)
             return [new OutgoingMessage(sessionId, new { type = "matchmakingState", queued = true,
                 mode = normalizedMode, joinedAt = entry.JoinedAt, message = "已进入匹配队列" })];
 
+        try
+        {
+            return await PairMatchmakingAsync(sessionId,normalizedMode,submission,session,entry,opponent);
+        }
+        finally
+        {
+            if (L12RankedBots.IsBot(opponent.AccountId) && _sessions.TryGetValue(opponent.SessionId,out var bot)
+                && bot.RoomCode is null) _sessions.TryRemove(bot.Id,out _);
+        }
+    }
+
+    private async Task<IReadOnlyList<OutgoingMessage>> PairMatchmakingAsync(Guid sessionId,string normalizedMode,
+        L12CustomDeckSubmission? submission,Session session,MatchmakingEntry entry,MatchmakingEntry opponent)
+    {
         if (!_sessions.TryGetValue(opponent.SessionId, out var other) || !IsQueueEntryValid(opponent))
             return await JoinMatchmakingCoreAsync(sessionId, normalizedMode, submission);
         if (normalizedMode == "ranked")
         {
-            var firstBlock = RankedAdmissionBlock(session.AccountId, _utcNow());
+            var firstBlock = RankedAdmissionBlock(entry.AccountId, _utcNow());
             var secondBlock = RankedAdmissionBlock(other.AccountId!, _utcNow());
             if (firstBlock is not null || secondBlock is not null)
                 return MatchmakingError(sessionId, firstBlock ?? "匹配对象暂不可进行排位，请重新匹配")
                     .Concat(MatchmakingError(other.Id, secondBlock ?? "匹配对象暂不可进行排位，请重新匹配")).ToArray();
         }
-        current = CaptureOperationsPolicy();
+        var current = CaptureOperationsPolicy();
         if (TryOperationsEntryBlock(sessionId, current, normalizedMode, out var pairingBlocked))
             return pairingBlocked.Concat(MatchmakingError(opponent.SessionId, "匹配期间运营规则已变更，请重新加入队列")).ToArray();
-        policy = normalizedMode == "ranked" ? current.ForRankedMatch(_utcNow()) : current.ForCasualMatch();
+        var policy = normalizedMode == "ranked" ? current.ForRankedMatch(_utcNow()) : current.ForCasualMatch();
+        if (other.IsVirtual && BotPool?.Matches(policy)!=true) return RequeueMatchmakingPair(opponent,entry);
         var firstDeckValid = L12DeckValidator.TryValidatePreset(_catalog, entry.Deck, out var firstError,
             policy.CardRestrictions);
         var secondDeckValid = L12DeckValidator.TryValidatePreset(_catalog, opponent.Deck, out var secondError,
@@ -727,7 +749,7 @@ public sealed partial class L12RoomManager
             }
             if (normalizedMode == "ranked")
             {
-                var admission = CommitRankedPairAdmission(session.AccountId, other.AccountId!, PublishPreparedRoom);
+                var admission = CommitRankedPairAdmission(entry.AccountId, opponent.AccountId, PublishPreparedRoom);
                 if (admission.FirstBlock is not null || admission.SecondBlock is not null)
                     return MatchmakingError(sessionId, admission.FirstBlock ?? "匹配对象暂不可进行排位，请重新匹配")
                         .Concat(MatchmakingError(other.Id, admission.SecondBlock ?? "匹配对象暂不可进行排位，请重新匹配")).ToArray();
@@ -912,7 +934,7 @@ public sealed partial class L12RoomManager
     private IReadOnlyList<OutgoingMessage> RequeueMatchmakingPair(MatchmakingEntry opponent,
         MatchmakingEntry entry, string? rejection = null)
     {
-        var entries = new[] { opponent, entry };
+        var entries = new[] { opponent, entry }.Where(e=>!L12RankedBots.IsBot(e.AccountId)).ToArray();
         var messages = rejection is null ? new List<OutgoingMessage>()
             : entries.Select(item => new OutgoingMessage(item.SessionId,
                 new { type = "matchmakingRejected", message = rejection })).ToList();
@@ -2102,7 +2124,7 @@ public sealed partial class L12RoomManager
 
     internal async Task<IReadOnlyList<OutgoingMessage>> HandleActionAsync(Guid sessionId,
         JsonElement commandElement, string? requestId,
-        L12SyntheticTransportSample? transportDiagnostic)
+        L12SyntheticTransportSample? transportDiagnostic, long? expectedBotRevision=null)
     {
         requestId = NormalizeActionRequestId(requestId);
         if (!TryDeploymentGuard(admission: false, out var deploymentGuard)) return DeploymentEntryRejected(sessionId, requestId);
@@ -2125,6 +2147,8 @@ public sealed partial class L12RoomManager
                     requireConnected: room.IsTraining))
                 return Error(sessionId, "房间成员身份已变化，请重新连接", requestId: requestId);
             if (room.Game is null) return Error(sessionId, "对局尚未开始", requestId: requestId);
+            if (L12RankedBots.IsBot(session.AccountId) && (!session.IsVirtual || room.Game.State.Revision!=expectedBotRevision))
+                return [];
             // Numeric test-only observation binds the two authority-owned player transports,
             // never an arbitrary first non-requester (which might be a spectator).
             transportDiagnostic?.BindRecipients(room.Sessions);

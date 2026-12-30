@@ -340,11 +340,13 @@ public sealed partial class L12PlatformStore
             else if (conclusion.Contains("timeout", StringComparison.Ordinal))
                 signals.Add("abnormal-timeout");
         }
-        var rewardHeld = context is not null && winner is 0 or 1
+        var botGame=L12RankedBots.ContainsBot(firstAccountId,secondAccountId);
+        if (botGame) signals.Clear();
+        var rewardHeld = !botGame && context is not null && winner is 0 or 1
             && IsRepeatedUnilateralExtremePairLocked(firstAccountId, secondAccountId, winner.Value,
                 durationMs, meaningful, context.EndedAt);
         if (rewardHeld) signals.Add("repeated-unilateral-extreme-pair");
-        if (context is not null && winner is 0 or 1)
+        if (!botGame && context is not null && winner is 0 or 1)
             AddAccountPatternSignalsLocked(signals, firstAccountId, secondAccountId, winner.Value,
                 durationMs, meaningful, finalRound, firstNetwork, secondNetwork,
                 firstBrowser, secondBrowser, context.EndedAt);
@@ -504,7 +506,7 @@ public sealed partial class L12PlatformStore
         var beneficiaryHistory = _data.RankedIntegrityAudits.Where(row =>
             {
                 var rowEndedAt = (row.EndedAt == default ? row.CreatedAt : row.EndedAt).ToUniversalTime();
-                return rowEndedAt >= clusterCutoff && rowEndedAt <= normalizedEndedAt
+                return !L12RankedBots.ContainsBot(row.FirstAccountId,row.SecondAccountId) && rowEndedAt >= clusterCutoff && rowEndedAt <= normalizedEndedAt
                     && row.Winner is 0 or 1
                     && WinnerAccountId(row).Equals(winningAccountId, StringComparison.OrdinalIgnoreCase);
             }).ToArray();

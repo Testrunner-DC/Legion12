@@ -210,7 +210,7 @@ public sealed partial class L12PlatformStore
         if (!committed.Available || identity is null || !identity.Available
             || identity.Config is null || identity.MasterTitleIndex is null)
             throw new L12PlatformStorageUnavailableException("平台已提交排位身份不可恢复");
-        if (!identity.Accounts.TryGetValue(accountId, out var account) || !account.Active)
+        if (!L12RankedBots.IsBot(accountId) && (!identity.Accounts.TryGetValue(accountId, out var account) || !account.Active))
             throw new KeyNotFoundException("账号不存在或不可用");
 
         var profile = identity.Profiles.TryGetValue(accountId, out var stored)
@@ -287,7 +287,7 @@ public sealed partial class L12PlatformStore
 
     private static string CommittedAccountName(CommittedRankedIdentity identity, string accountId)
         => identity.Accounts.TryGetValue(accountId, out var account)
-            ? account.Username : "已注销玩家";
+            ? account.Username : L12RankedBots.IsBot(accountId) ? L12RankedBots.Name(accountId) : "已注销玩家";
 
     private static string? SelectedCommittedMasterTitle(CommittedRankedProfile profile,
         CommittedRankedIdentity identity, DateTimeOffset utcNow)

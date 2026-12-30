@@ -26,6 +26,8 @@ public sealed partial class MatchRecorder
         WHERE b.publication_id=$publication
           AND m.ended_utc IS NOT NULL AND COALESCE(m.error,'')=''
           AND COALESCE(m.mode_id,'legacy')<>'sandbox'
+          AND COALESCE(m.account_0,'') NOT LIKE 'ranked-bot-%'
+          AND COALESCE(m.account_1,'') NOT LIKE 'ranked-bot-%'
           AND m.ended_utc>=$from AND m.ended_utc<=$to
           AND player.master_id<>'' AND opponent.master_id<>''
           AND NOT EXISTS(SELECT 1 FROM json_each($matches) x WHERE x.value=m.match_id)
@@ -157,6 +159,8 @@ public sealed partial class MatchRecorder
                     OR m.match_id IS NULL
                     OR (m.ended_utc IS NOT NULL AND COALESCE(m.error,'')=''
                         AND COALESCE(m.mode_id,'legacy')<>'sandbox'
+                        AND COALESCE(m.account_0,'') NOT LIKE 'ranked-bot-%'
+                        AND COALESCE(m.account_1,'') NOT LIKE 'ranked-bot-%'
                         AND m.ended_utc>=$from AND m.ended_utc<=$to
                         AND (typeof(m.ended_utc)<>'text' OR julianday(m.ended_utc) IS NULL))
                 );
