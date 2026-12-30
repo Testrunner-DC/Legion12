@@ -42,6 +42,15 @@ try{
    const code=compiler.transform(source,path.join(src,file))?.code??source
    return parse(code).descriptor.template.content
  }
+ for(const file of ['ProfilePage','RankingsPage','TournamentPublicDetail','TournamentAccountDetail']){
+   const html=compile('site/'+file+'.vue')
+   const labels=html.match(/\bdata-label=/g)??[]
+   assert.ok(labels.length)
+   assert.equal((html.match(/:data-caption=/g)??[]).length,labels.length,file+' localized mobile captions')
+ }
+ assert.match(compile('site/FriendsPage.vue'),/l12UiText\(activity\(friend\)\)/)
+ assert.match(compile('site/SiteShell.vue'),/l12UiText\(tournamentNoticeText\[currentTournamentNotice.kind\]\)/)
+ assert.match(compile('site/ChatPanel.vue'),/{{ entry.text }}/)
  const overlay=compile('game/PromptOverlay.vue')
  assert.match(overlay,/<GraveyardSelectionPanel\b[^>]*:label="label"/)
  assert.match(compile('game/GraveyardSelectionPanel.vue'),/l12BattleText\(label\(id\)\)/)
@@ -63,6 +72,10 @@ try{
    components++
    const template=parse(result.code).descriptor.template.content
    duplicates+=(template.match(/v-if="l12DistinctHeading\(/g)||[]).length
+   // Also cover conditional labels such as submit/working and start/cancel.
+   for(const match of template.matchAll(/l12UiText\([^{}\n]*?\?\s*'([^']*)'\s*:\s*'([^']*)'\)/g)){
+     for(const value of match.slice(1))if(/[\u3400-\u9fff]/.test(value))assert(keys.has(value),name+' · '+value)
+   }
    for(const match of template.matchAll(/l12UiText\(("(?:[^"\\]|\\.)*")\)/g)){
      const phrase=JSON.parse(match[1])
      assert(keys.has(phrase),name+' · '+phrase)
@@ -115,6 +128,38 @@ try{
      await mediaPage.goto(base+'/news/qa')
      await mediaPage.waitForFunction(c=>document.querySelector('.article-meta')?.textContent.includes(c),category)
    }
+   const ticker = await mediaPage.evaluate(async()=>{
+     const modules=performance.getEntriesByType('resource').map(entry=>entry.name)
+     const {createApp,nextTick}=await import(modules.find(url=>/\/vue\.js(?:\?|$)/.test(url)) || '/@id/vue')
+     const {routeLocationKey}=await import(modules.find(url=>/\/vue-router\.js(?:\?|$)/.test(url)) || '/@id/vue-router')
+     const {setLanguage}=await import('/src/l12/i18n/language.ts')
+     const {rankedBroadcastPlayback:state}=await import('/src/l12/site/rankedBroadcastPlayback.ts')
+     const {default:Ticker}=await import('/src/l12/site/RankedBroadcastTicker.vue')
+     const host=document.body.appendChild(document.createElement('div'))
+     const app=createApp(Ticker)
+     app.provide(routeLocationKey,{path:'/lobby'})
+     const message='【命运】好友 已取得 4 连胜'
+     state.playbackStartedAt=Date.now()
+     state.playbackDurationMs=60000
+     state.claim={claimToken:'fixture',broadcast:{id:'same-claim',eventType:'win-streak',message}}
+     app.mount(host)
+     try {
+       const span=host.querySelector('.ranked-ticker span')
+       const rows=[]
+       for(const lang of ['ja','en','zh']){
+         await setLanguage(lang,false)
+         await nextTick()
+         rows.push([span===host.querySelector('.ranked-ticker span'),host.firstElementChild.getAttribute('aria-label'),span.textContent])
+       }
+       return [state.claim.broadcast.message,rows]
+     }finally{app.unmount();host.remove();state.claim=null}
+   })
+   assert.deepEqual(ticker,['【命运】好友 已取得 4 连胜',[
+     [true,'ランク戦速報','📣 【運命】好友が4連勝'],
+     [true,'Ranked news','📣 [Fate] 好友 has won 4 in a row'],
+     [true,'排位快讯','📣 【命运】好友 已取得 4 连胜'],
+   ]])
+   console.log('PASS live ranked ticker · same claim and animation element across three languages')
    assert.deepEqual(problems,[])
    console.log('PASS home headlines, official labels, list, category tab, article and source titles')
  }catch(e){

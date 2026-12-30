@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { broadcastText } from '../i18n/ranked'
 import { useRoute } from 'vue-router'
 import { authState, platformState, rankedApi } from '@/l12/platform'
 import {
@@ -117,7 +118,7 @@ onBeforeUnmount(() => {
   if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
-<template><div v-if="visibleBroadcast" class="ranked-ticker" data-l12-tool aria-label="排位快讯"><b>排位快讯</b><div><span :key="visibleBroadcast.id" :style="animationStyle" @animationend="complete">📣 {{ visibleBroadcast.message }}</span></div></div></template>
+<template><div v-if="visibleBroadcast" class="ranked-ticker" data-l12-tool aria-label="排位快讯"><b>排位快讯</b><div><span :key="visibleBroadcast.id" :style="animationStyle" @animationend="complete">📣 {{ broadcastText(visibleBroadcast) }}</span></div></div></template>
 <style scoped>
 .ranked-ticker{position:relative;z-index:30;display:grid;grid-template-columns:auto 1fr;align-items:center;min-height:30px;overflow:hidden;border:1px solid #66572f;background:#12120ef2;color:#f0dda0;font-size:14px;box-shadow:0 7px 24px #0009}.ranked-ticker>b{position:relative;z-index:2;height:100%;padding:0 12px;background:#b9953f;color:#111;line-height:30px}.ranked-ticker>div{min-width:0;overflow:hidden;contain:layout paint}.ranked-ticker span{display:block;width:max-content;padding:0 42px;white-space:nowrap;animation:ranked-message-once 16s linear 1 both}@keyframes ranked-message-once{from{transform:translateX(100vw)}to{transform:translateX(-110%)}}
 @media(prefers-reduced-motion:reduce){.ranked-ticker span{animation-duration:4s}}

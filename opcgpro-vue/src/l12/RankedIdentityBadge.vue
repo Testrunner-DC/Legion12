@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rankedText } from './i18n/ranked'
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{
@@ -25,10 +26,10 @@ const badgeIcon = computed(() => props.variant === 'faction-title' ? '◆' : '')
 </script>
 
 <template>
-  <span class="ranked-identity-badge" :class="[`is-${variant}`, `faction-${factionKey}`, { compact }]" :title="label">
+  <span class="ranked-identity-badge" :class="[`is-${variant}`, `faction-${factionKey}`, { compact }]" :title="rankedText(label)">
     <img v-if="variant === 'master-title'" class="identity-brand-logo" :src="siteBrandIcon" alt="" aria-hidden="true" />
     <i v-else-if="badgeIcon" aria-hidden="true">{{ badgeIcon }}</i>
-    <span>{{ label }}</span>
+    <span>{{ rankedText(label) }}</span>
   </span>
 </template>
 

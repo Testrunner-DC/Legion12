@@ -469,7 +469,7 @@
     gap: 4px;
   }
   #app .ranking-page .player-table .tr>:nth-child(7)::before {
-    content: attr(data-label);
+    content: attr(data-caption);
     display: block!important;
     font-size: 10px;
     color: #d4c2a1;
@@ -568,7 +568,7 @@
   }
   #app .ranking-page .master-table .tr>:nth-child(n+4):not(:nth-child(5)):before {
     display: block;
-    content: attr(data-label);
+    content: attr(data-caption);
     font-size: 11px;
     color: var(--sm);
     margin-bottom: 2px;

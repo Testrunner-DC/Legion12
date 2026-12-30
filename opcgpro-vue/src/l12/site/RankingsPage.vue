@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { rankedText } from '../i18n/ranked'
+import { ui } from '../i18n/language'
 import { vHorizontalScrollArrows } from '../horizontalScrollArrows'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { masterProfileUrl } from '@/l12/specialAssets'
@@ -112,11 +114,11 @@ async function load() {
 
 const query = computed(() => search.value.trim().toLocaleLowerCase())
 const visiblePlayers = computed(() => query.value
-  ? players.value.filter(row => `${row.username} ${row.faction} ${row.tier} ${row.titles.join(' ')} ${row.favoriteMasterName ?? ''}`.toLocaleLowerCase().includes(query.value))
+  ? players.value.filter(row => `${row.username} ${row.faction} ${row.tier} ${row.titles.join(' ')} ${row.favoriteMasterName ?? ''} ${rankedText(row.faction)} ${rankedText(row.tier)} ${row.titles.map(rankedText).join(' ')} ${ui(row.favoriteMasterName)}`.toLocaleLowerCase().includes(query.value))
   : players.value)
 const visibleMasters = computed(() => {
   const rows = query.value
-    ? analytics.value.masters.filter(row => `${row.masterName} ${row.masterId} ${row.strongestPlayer ?? ''} ${row.title ?? ''}`.toLocaleLowerCase().includes(query.value))
+    ? analytics.value.masters.filter(row => `${row.masterName} ${row.masterId} ${row.strongestPlayer ?? ''} ${row.title ?? ''} ${ui(row.masterName)} ${rankedText(row.title)}`.toLocaleLowerCase().includes(query.value))
     : analytics.value.masters
   return [...rows].sort((left, right) => {
     const sort = masterSort.value
@@ -150,7 +152,7 @@ const matrixCells = computed<MasterMatchupMatrixCell[]>(() => analytics.value.ma
   firstWins: row.firstWins, firstSamples: row.firstGames, secondWins: row.secondWins, secondSamples: row.secondGames,
 })))
 const visibleHonors = computed(() => query.value
-  ? history.value.honors.filter(row => `${row.seasonName} ${row.title} ${row.winners.map(winner => `${winner.username} ${winner.faction}`).join(' ')}`.toLocaleLowerCase().includes(query.value))
+  ? history.value.honors.filter(row => `${row.seasonName} ${row.title} ${rankedText(row.title)} ${row.winners.map(winner => `${winner.username} ${winner.faction} ${rankedText(winner.faction)}`).join(' ')}`.toLocaleLowerCase().includes(query.value))
   : history.value.honors)
 const factionHonorOrder = ['统御者', '始乱者', '织命者', '代行主君', '混沌领主', '守望天士']
 const factionForHonor = (title: string) => ({ 统御者: 'order', 始乱者: 'chaos', 织命者: 'fate', 代行主君: 'order', 混沌领主: 'chaos', 守望天士: 'fate' } as Record<string, string>)[title]
@@ -171,7 +173,7 @@ const honorGroups = computed(() => {
   })
 })
 const visibleFactionTotals = computed(() => query.value
-  ? history.value.factionTotals.filter(row => `${row.seasonName} ${row.factions.map(factionRow => `${factionRow.faction} ${factionRow.displayValue}`).join(' ')}`.toLocaleLowerCase().includes(query.value))
+  ? history.value.factionTotals.filter(row => `${row.seasonName} ${row.factions.map(factionRow => `${factionRow.faction} ${factionRow.displayValue} ${rankedText(factionRow.faction)} ${rankedText(factionRow.displayValue)}`).join(' ')}`.toLocaleLowerCase().includes(query.value))
   : history.value.factionTotals)
 const historySeasons = computed(() => {
   const bySeason = new Map<string, { seasonName: string; honors: RankedSeasonHonorHistory[]; factions: RankedSeasonHistory['factionTotals'][number]['factions'] }>()
@@ -319,7 +321,7 @@ onBeforeUnmount(() => {
         <span data-label="派系">{{ row.faction }}</span><span data-label="段位"><RankedIdentityBadge variant="tier" :faction="row.faction" :label="row.tier"/></span>
         <span class="title-list player-title-cell" data-label="称号"><RankedIdentityBadge v-for="title in row.titles" :key="title" :variant="titleVariant(title)" :faction="row.faction" :label="title"/><span v-if="!row.titles?.length">—</span></span>
         <span v-if="row.favoriteMasterId" class="player-master" data-label="最擅长主宰"><img class="player-master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.favoriteMasterId)" loading="lazy" decoding="async" :alt="`${row.favoriteMasterName || row.favoriteMasterId}头像`"/><b>{{ row.favoriteMasterName || row.favoriteMasterId }}</b></span><span v-else data-label="最擅长主宰">—</span>
-        <strong :data-label="range === 'season' ? '七曜值' : '七曜净变化'">{{ row.displayValue }}</strong><span data-label="场次">{{ row.wins + row.losses }}</span>
+        <strong :data-label="range === 'season' ? '七曜值' : '七曜净变化'">{{ rankedText(row.displayValue) }}</strong><span data-label="场次">{{ row.wins + row.losses }}</span>
         <span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><strong data-label="胜率">{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</strong>
         <span class="player-mobile-meta"><span>{{ row.faction }}</span><span>{{ row.wins + row.losses }} 场</span><span>{{ row.wins }}胜 {{ row.losses }}负</span><b>{{ percent((row.wins + row.losses) ? row.wins * 100 / (row.wins + row.losses) : 0) }}</b></span>
         <span v-if="row.titles.length || row.favoriteMasterId" class="player-mobile-extras">
@@ -335,7 +337,7 @@ onBeforeUnmount(() => {
       <div v-for="(row, index) in visibleMasters" :key="row.masterId" class="tr" :class="`rank-${Math.min(index + 1, 4)}`">
         <b data-label="排名">#{{ index + 1 }}</b>
         <span class="master-card" data-label="主宰"><img class="master-avatar" data-ui-contract="ranking-master-avatar" :src="masterProfileUrl(row.masterId)" loading="lazy" decoding="async" :alt="`${row.masterName}头像`"/><strong>{{ row.masterName }}<small>{{ row.masterId }}</small></strong></span>
-        <span class="champion" data-label="最强玩家"><RankedIdentityBadge v-if="row.title" variant="master-title" :label="row.title"/><strong>{{ row.strongestPlayer || '尚未产生' }}</strong></span>
+        <span class="champion" data-label="最强玩家"><RankedIdentityBadge v-if="row.title" variant="master-title" :label="row.title"/><strong>{{ row.strongestPlayer || ui('尚未产生') }}</strong></span>
         <strong data-label="场次">{{ row.games }}</strong><span data-label="战绩"><i>{{ row.wins }}</i>胜 <em>{{ row.losses }}</em>负</span><b class="rate" data-label="胜率">{{ sampledPercent(row.winRate, row.games) }}</b><span data-label="使用率">{{ percent(row.usageRate) }}</span>
         <span data-label="先手">{{ sampledPercent(row.firstWinRate, row.firstGames) }}<small>{{ row.firstWins }}/{{ row.firstGames }}</small></span><span data-label="后手">{{ sampledPercent(row.secondWinRate, row.secondGames) }}<small>{{ row.secondWins }}/{{ row.secondGames }}</small></span>
       </div>
@@ -362,11 +364,11 @@ onBeforeUnmount(() => {
           <div class="history-season-marker"><b>{{ seasonIndex + 1 }}</b></div>
           <div class="history-season-content">
             <header><div><small>{{ season.seasonName === latestHistorySeason ? 'LATEST SETTLEMENT' : `SETTLEMENT ${String(historySeasons.length - seasonIndex).padStart(2, '0')}` }}</small><h3>{{ season.seasonName }}</h3></div><span>{{ season.honors.length }} 项荣誉</span></header>
-            <div v-if="season.factions.length" class="history-faction-values"><span v-for="factionRow in season.factions" :key="factionRow.faction"><small>{{ factionRow.faction }}</small><b>{{ factionRow.displayValue }}</b></span></div>
+            <div v-if="season.factions.length" class="history-faction-values"><span v-for="factionRow in season.factions" :key="factionRow.faction"><small>{{ rankedText(factionRow.faction) }}</small><b>{{ rankedText(factionRow.displayValue) }}</b></span></div>
             <div v-if="season.honors.length" class="history-season-honors">
               <article v-for="honor in season.honors" :key="`${honor.title}-${honor.seasonName}`" class="honor-card">
                 <header><div class="honor-card-title"><img v-if="honor.masterId" class="honor-master-profile" :src="masterProfileUrl(honor.masterId)" loading="lazy" decoding="async" :alt="`${honor.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(honor.title)" :faction="factionForHonor(honor.title) || honor.winners[0]?.faction" :label="honor.title"/></div><span>{{ honor.winners.length }} 位获得者</span></header>
-                <div class="honor-winners"><span v-for="winner in honor.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ winner.faction }}</em></span></div>
+                <div class="honor-winners"><span v-for="winner in honor.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ rankedText(winner.faction) }}</em></span></div>
               </article>
             </div>
             <p v-else class="history-no-honor">本赛季暂无称号记录</p>
@@ -378,7 +380,7 @@ onBeforeUnmount(() => {
           <header><img v-if="group.masterId" class="honor-master-profile" :src="masterProfileUrl(group.masterId)" loading="lazy" decoding="async" :alt="`${group.title}主宰头像`"/><RankedIdentityBadge :variant="titleVariant(group.title)" :faction="group.faction" :label="group.title"/><span>{{ group.seasons.length }} 个赛季</span></header>
           <details v-for="(season, seasonIndex) in group.seasons" :key="`${group.title}-${season.seasonName}-${seasonIndex}`" class="honor-season history-season-details" :open="expandedHistorySeason(season.seasonName)">
             <summary>{{ season.seasonName }}<small>{{ season.winners.length }} 位获得者</small></summary>
-            <div class="honor-winners"><span v-for="winner in season.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ winner.faction }}</em></span></div>
+            <div class="honor-winners"><span v-for="winner in season.winners" :key="`${winner.username}-${winner.faction}`"><b>{{ winner.username }}</b><em>{{ rankedText(winner.faction) }}</em></span></div>
           </details>
         </article>
       </section>
@@ -410,7 +412,7 @@ onBeforeUnmount(() => {
 
 .ranking-page{--ranking-master-avatar:44px}.player-table .tr,.master-table .tr{min-height:68px;padding-block:7px}.master-avatar,.player-master-avatar{box-sizing:border-box;width:var(--ranking-master-avatar);height:var(--ranking-master-avatar);min-width:var(--ranking-master-avatar);max-width:var(--ranking-master-avatar);flex:0 0 var(--ranking-master-avatar);border-radius:0;object-fit:cover}
 @media(max-width:520px){.ranking-page{--ranking-master-avatar:28px;padding:14px 10px 32px}.page-head{gap:6px}.page-head small,.matrix-panel header small{font-size:10.5px;letter-spacing:.13em}.page-head h1{margin:3px 0;font-size:24px}.page-head p,.matrix-panel header p{font-size:12px}.page-head button,.toolbar button,.faction-filter button{min-height:44px;padding:7px 9px;font-size:12px}.summary-strip{gap:6px;margin:13px 0 9px}.summary-strip article{min-height:68px;gap:2px;padding:9px}.summary-strip small,.summary-strip span{font-size:11px}.summary-strip strong{font-size:17px}.summary-strip strong.updated{font-size:11px}.toolbar{gap:7px;padding:8px}.toolbar input{min-height:44px;padding:7px 9px;font-size:12px}.toolbar .ranking-search{flex-basis:100%;width:100%;margin-left:0}.faction-filter{max-width:100%;margin:8px 0;overflow-x:auto}.faction-filter button{flex:0 0 auto}.thead,.tr{min-height:45px;padding:5px 10px;font-size:12px}.thead{min-height:34px;font-size:11px}.tr>b:first-child,.username,.title-badge,.champion-title{font-size:12px!important}.title-badge{gap:3px;padding:3px 6px}.master-card small,.master-table .tr>span>small,.player-master b{font-size:11px}.matrix-panel>header{gap:8px;padding:10px}.matrix-panel h2{margin:2px 0;font-size:15px}.matrix-panel header>span{font-size:11px}.player-table .thead,.player-table .tr{min-width:920px}.master-table .thead,.master-table .tr{min-width:820px}.empty{min-height:190px;font-size:12px}.error{padding:8px;font-size:12px}}
-@media(max-width:700px){.toolbar .tabs{display:grid;grid-template-columns:1fr 1fr;width:100%}.toolbar .ranges{display:grid;grid-template-columns:repeat(3,1fr);width:100%}.toolbar .master-title-rules-button,.toolbar .ranking-search{width:100%;flex-basis:100%;margin-left:0}.faction-filter{display:grid;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;overflow:visible}.faction-filter button{min-width:0;padding-inline:5px}.player-table,.master-table,.honor-table{overflow:visible;border:0;background:transparent}.player-table .thead,.master-table .thead,.honor-table .thead{display:none}.player-table .tr,.master-table .tr,.honor-table .tr{box-sizing:border-box;display:grid;min-width:0!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-bottom:8px;padding:12px;border:1px solid #35424a;background:#0a1118}.player-table .tr>*,.master-table .tr>*,.honor-table .tr>*{min-width:0;overflow-wrap:anywhere}.player-table .tr>[data-label],.master-table .tr>[data-label],.honor-table .tr>[data-label]{display:block}.player-table .tr>.title-list[data-label],.honor-table .tr>.title-list[data-label]{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.player-table .tr>[data-label]::before,.master-table .tr>[data-label]::before,.honor-table .tr>[data-label]::before{content:attr(data-label);display:block;margin-bottom:4px;color:#65757d;font-size:10px;font-weight:900}.player-table .tr>[data-label="称号"],.player-table .tr>[data-label="最擅长主宰"],.master-table .tr>[data-label="最强玩家"],.honor-table .tr>[data-label="获得称号"]{grid-column:1/-1}.player-table .title-list,.master-table .champion,.honor-table .title-list{align-items:flex-start}.player-table .player-master b{white-space:normal;text-overflow:clip}.player-table .ranked-identity-badge,.master-table .ranked-identity-badge,.honor-table .ranked-identity-badge{max-width:100%}}
+@media(max-width:700px){.toolbar .tabs{display:grid;grid-template-columns:1fr 1fr;width:100%}.toolbar .ranges{display:grid;grid-template-columns:repeat(3,1fr);width:100%}.toolbar .master-title-rules-button,.toolbar .ranking-search{width:100%;flex-basis:100%;margin-left:0}.faction-filter{display:grid;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;overflow:visible}.faction-filter button{min-width:0;padding-inline:5px}.player-table,.master-table,.honor-table{overflow:visible;border:0;background:transparent}.player-table .thead,.master-table .thead,.honor-table .thead{display:none}.player-table .tr,.master-table .tr,.honor-table .tr{box-sizing:border-box;display:grid;min-width:0!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-bottom:8px;padding:12px;border:1px solid #35424a;background:#0a1118}.player-table .tr>*,.master-table .tr>*,.honor-table .tr>*{min-width:0;overflow-wrap:anywhere}.player-table .tr>[data-label],.master-table .tr>[data-label],.honor-table .tr>[data-label]{display:block}.player-table .tr>.title-list[data-label],.honor-table .tr>.title-list[data-label]{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.player-table .tr>[data-label]::before,.master-table .tr>[data-label]::before,.honor-table .tr>[data-label]::before{content:attr(data-caption);display:block;margin-bottom:4px;color:#65757d;font-size:10px;font-weight:900}.player-table .tr>[data-label="称号"],.player-table .tr>[data-label="最擅长主宰"],.master-table .tr>[data-label="最强玩家"],.honor-table .tr>[data-label="获得称号"]{grid-column:1/-1}.player-table .title-list,.master-table .champion,.honor-table .title-list{align-items:flex-start}.player-table .player-master b{white-space:normal;text-overflow:clip}.player-table .ranked-identity-badge,.master-table .ranked-identity-badge,.honor-table .ranked-identity-badge{max-width:100%}}
 .player-mobile-meta,.player-mobile-extras{display:none}
 @media(max-width:700px){
   .summary-strip{display:flex;overflow-x:auto;scroll-snap-type:x proximity}.summary-strip article{min-width:118px;min-height:66px;scroll-snap-align:start}

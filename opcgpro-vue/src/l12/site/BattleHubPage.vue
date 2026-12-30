@@ -15,6 +15,8 @@ import './pickerSurfaces.css'
 import './pickerSurfaces.mobile.css'
 import { getEffectiveOperationsPolicy, normalizeRankedConfig, platformState, rankedApi, type EffectiveOperationsPolicy, type RankedBroadcast, type RankedOverview } from '@/l12/platform'
 import RankedBroadcastTicker from './RankedBroadcastTicker.vue'
+import { preferred, ui } from '../i18n/language'
+import { broadcastText, rankedText } from '../i18n/ranked'
 import { rankedBroadcastPlayback } from './rankedBroadcastPlayback'
 import PublicWatchPanel from './PublicWatchPanel.vue'
 import TutorialPage from './TutorialPage.vue'
@@ -97,18 +99,25 @@ function visibleDecks(): Record<string, SavedL12Deck> {
 const cachedDecks = ref<Record<string, SavedL12Deck>>({})
 const catalog = ref<DeckCard[]>([])
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
-const seasonTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+const seasonTimeFormatter = computed(() => new Intl.DateTimeFormat(preferred.value === 'zh' ? 'zh-CN' : preferred.value, {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hour12: false,
-})
+}))
 function formatSeasonBoundary(value?: string) {
   if (!value) return ''
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : seasonTimeFormatter.format(date)
+  return Number.isNaN(date.getTime()) ? '' : seasonTimeFormatter.value.format(date)
 }
 function formatSeasonPeriod() {
   const startsAt = formatSeasonBoundary(operationsPolicy.value?.season.startsAt)
   const endsAt = formatSeasonBoundary(operationsPolicy.value?.season.endsAt)
+  if (preferred.value !== 'zh') {
+    const ja = preferred.value === 'ja'
+    if (startsAt && endsAt) return startsAt + ' – ' + endsAt + ' (UTC+8)'
+    if (startsAt) return (ja ? startsAt + 'から、終了日時未定' : 'From ' + startsAt + ', no end date') + ' (UTC+8)'
+    if (endsAt) return (ja ? endsAt + 'まで' : 'Until ' + endsAt) + ' (UTC+8)'
+    return ui('未设置固定起止时间')
+  }
   if (startsAt && endsAt) return `${startsAt} 至 ${endsAt}（UTC+8）`
   if (startsAt) return `${startsAt} 起，未设置结束时间（UTC+8）`
   if (endsAt) return `截至 ${endsAt}（UTC+8）`
@@ -137,6 +146,12 @@ function normalizeRankedOverview(view: RankedOverview): RankedOverview {
   return { ...view, config: normalizeRankedConfig(view.config) }
 }
 function formatRankedDuration(seconds: number) {
+  if (preferred.value !== 'zh') {
+    const minutes = Math.floor(seconds / 60)
+    const rest = seconds % 60
+    const ja = preferred.value === 'ja'
+    return [minutes && minutes + (ja ? '分' : ' min'), (rest || !minutes) && rest + (ja ? '秒' : ' s')].filter(Boolean).join(ja ? '' : ' ')
+  }
   if (seconds % 60 === 0) return `${seconds / 60} 分钟`
   if (seconds > 60) return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
   return `${seconds} 秒`
@@ -243,6 +258,17 @@ const teamDeckConflict = computed(() => {
   const more = conflicts.length > 1 ? '，共 ' + conflicts.length + ' 种同名卡超限，详见上方牌库冲突' : '，需减少 ' + (first.copies - 3) + ' 张'
   return '队伍牌库冲突 · ' + first.name + ' 合计 ' + first.copies + '/3' + more
 })
+function teamDeckConflictLabel() {
+  const conflicts = activeVariantRoom.value?.conflicts
+  if (!conflicts?.length || preferred.value === 'zh') return teamDeckConflict.value
+  const first = conflicts[0]
+  const ja = preferred.value === 'ja'
+  const detail = conflicts.length > 1
+    ? (ja ? '上限超過は計' + conflicts.length + '種類。上の詳細を確認してください' : conflicts.length + ' cards over the limit. See conflicts above')
+    : (ja ? (first.copies - 3) + '枚減らしてください' : 'Remove ' + (first.copies - 3))
+  return ui('队伍牌库冲突') + ' · ' + ui(first.name) + ' ' + first.copies + '/3 · ' + detail
+}
+
 const variantReadyBlocked = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || variantOverCapacity.value || teamDeckConflict.value || l12State.room?.started)))
 const variantRosterDisabled = computed(() => Boolean(activeVariantRoom.value && (!wideScreen.value || l12State.room?.started)))
 
@@ -338,12 +364,12 @@ const recentBroadcastsVisible = computed(() => !props.matchmakingOnly && tab.val
 let recentBroadcastEpoch = 0
 let recentBroadcastFlight: Promise<void> | null = null
 let recentBroadcastRefreshQueued = false
-const broadcastTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+const broadcastTimeFormatter = computed(() => new Intl.DateTimeFormat(preferred.value === 'zh' ? 'zh-CN' : preferred.value, {
   timeZone:'Asia/Shanghai', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false,
-})
+}))
 function broadcastTime(value: string) {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '时间未知' : broadcastTimeFormatter.format(date)
+  return Number.isNaN(date.getTime()) ? ui('时间未知') : broadcastTimeFormatter.value.format(date)
 }
 function broadcastKind(type: string) {
   if (type === 'win-streak') return '连胜'
@@ -470,10 +496,10 @@ function cancelDeckSelection() {
 }
 function visibleDeckLabel(index: number) {
   const player = l12State.room?.players[index]
-  if (!player) return '尚未选择牌库'
+  if (!player) return ui('尚未选择牌库')
   return player.playerIndex === l12State.room?.yourPlayerIndex
-    ? (player.deckName || '尚未选择牌库')
-    : '已选择牌库'
+    ? (player.deckName || ui('尚未选择牌库'))
+    : ui('已选择牌库')
 }
 const optionLabels = {
   spectating: { public: '公开观战（大厅展示用户名和主宰）', friends: '仅好友观战', disabled: '禁止观战' },
@@ -917,7 +943,7 @@ async function copyRoomCode() {
           <span v-if="me?.ready" class="deck-selection-hint">已准备，取消准备后可更换</span>
         </button>
       </section>
-      <p v-if="teamDeckConflict" id="team-deck-conflict" class="team-deck-conflict" role="status">{{ teamDeckConflict }}。{{ me?.ready ? '请取消准备后更换牌库。' : '请与队友调整牌库后再准备。' }}</p>
+      <p v-if="teamDeckConflict" id="team-deck-conflict" class="team-deck-conflict" role="status">{{ teamDeckConflictLabel() }}。{{ me?.ready ? '请取消准备后更换牌库。' : '请与队友调整牌库后再准备。' }}</p>
       <footer><button class="leave-room" type="button" @click="leaveRoom()">{{ l12State.room.yourPlayerIndex === 0 ? '关闭房间并返回大厅' : '离开房间并返回大厅' }}</button><router-link to="/decks">管理我的牌库</router-link><button class="primary"
         :aria-describedby="teamDeckConflict ? 'team-deck-conflict' : undefined"
         :disabled="!me?.ready && (modeActionPending || l12State.room.players.length < 2 || !!currentDeckError || variantReadyBlocked)" @click="toggleReady">{{ me?.ready ? '取消准备' : modeActionPending ? '正在校验牌库…' : '准备对战' }}</button></footer>
@@ -942,10 +968,10 @@ async function copyRoomCode() {
               <template v-if="selectedMatchMode === 'ranked'">
                 <span v-if="operationsPolicy" class="season-name">{{ operationsPolicy.season.name }}</span>
                 <div v-if="ranked?.profile.faction && !changingFaction" class="ranked-profile">
-                  <b :style="{ '--accent': currentFaction?.color }">{{ currentFaction?.name || ranked.profile.faction }} · {{ ranked.profile.placed ? ranked.profile.tier : `定级 ${ranked.profile.placementPlayed}/${ranked.config.placementMatches}` }}</b>
-                  <span>个人{{ ranked.profile.displayValue }}</span>
-                  <span v-if="ranked.profile.titles?.length">{{ ranked.profile.titles.join(' · ') }}</span>
-                  <span v-else-if="ranked.profile.title">{{ ranked.profile.title }}</span>
+                  <b :style="{ '--accent': currentFaction?.color }">{{ rankedText(currentFaction?.name || ranked.profile.faction) }} · {{ rankedText(ranked.profile.placed ? ranked.profile.tier : `定级 ${ranked.profile.placementPlayed}/${ranked.config.placementMatches}`) }}</b>
+                  <span>{{ ui('个人七曜值') }} {{ ranked.profile.sevenValue.toLocaleString() }}</span>
+                  <span v-if="ranked.profile.titles?.length">{{ ranked.profile.titles.map(rankedText).join(' · ') }}</span>
+                  <span v-else-if="ranked.profile.title">{{ rankedText(ranked.profile.title) }}</span>
                 </div>
               </template>
             </div>
@@ -975,7 +1001,7 @@ async function copyRoomCode() {
         </div>
         <p v-if="!props.matchmakingOnly" class="watch-disclosure">开局后，观战大厅将展示双方用户名和主宰。</p>
         <div class="match-action-stack"><div class="match-options"><button :disabled="!!l12State.matchRequest || !!l12State.matchmaking?.queued" :aria-pressed="selectedMatchMode === 'ranked'" :class="{ active: selectedMatchMode === 'ranked' }" @click="selectedMatchMode = 'ranked'">排位匹配</button><button :disabled="!!l12State.matchRequest || !!l12State.matchmaking?.queued" :aria-pressed="selectedMatchMode === 'casual'" :class="{ active: selectedMatchMode === 'casual' }" @click="selectedMatchMode = 'casual'">休闲匹配</button></div>
-          <button v-if="l12State.matchmaking?.queued" class="cancel-match" :disabled="!!l12State.matchRequest" @click="cancelMatchmaking()">取消{{ l12State.matchmaking.mode === 'ranked' ? '排位' : '休闲' }}匹配</button><button v-else class="primary match-start" :disabled="!!l12State.matchRequest || modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : `开始${selectedMatchMode === 'ranked' ? '排位' : '休闲'}匹配` }}</button>
+          <button v-if="l12State.matchmaking?.queued" class="cancel-match" :disabled="!!l12State.matchRequest" @click="cancelMatchmaking()">{{ l12State.matchmaking.mode === 'ranked' ? '取消排位匹配' : '取消休闲匹配' }}</button><button v-else class="primary match-start" :disabled="!!l12State.matchRequest || modeActionPending || !currentDeck || !!currentDeckError || maintenanceActive" @click="onMatch">{{ modeActionPending ? '正在校验牌库…' : selectedMatchMode === 'ranked' ? '开始排位匹配' : '开始休闲匹配' }}</button>
         </div>
         <section v-if="!props.matchmakingOnly && selectedMatchMode === 'ranked' && ranked"
           class="faction-totals faction-totals--overview" data-ui-contract="season-totals-before-deck" aria-labelledby="season-factions">
@@ -986,7 +1012,7 @@ async function copyRoomCode() {
           </article>
         </section>
         <section v-if="l12State.matchmaking?.queued || l12State.matchRequest" class="deck-selection-block queue-selection">
-          <header><b>{{ (platformState.account?.id === l12State.accountId && l12State.queueDeckName) || '本次匹配牌库' }}</b></header>
+          <header><b>{{ (platformState.account?.id === l12State.accountId && l12State.queueDeckName) || ui('本次匹配牌库') }}</b></header>
           <DeckCover v-if="!props.matchmakingOnly && pendingCover && platformState.account?.id === l12State.accountId && l12State.queueDeckName === pendingCover.name"
             variant="compact" :master-id="pendingCover.masterId" :name="pendingCover.name" :catalog="catalog"
             :cover-card-ids="pendingCover.representativeCardIds" :source-card-ids="pendingCover.cardIds" context="本次匹配已锁定" />
@@ -1004,8 +1030,8 @@ async function copyRoomCode() {
           <ol v-if="recentBroadcasts.length">
             <li v-for="broadcast in recentBroadcasts" :key="broadcast.id">
               <time :datetime="broadcast.createdAt" :title="broadcastTime(broadcast.createdAt)">{{ broadcastTime(broadcast.createdAt) }}</time>
-              <span class="broadcast-kind">{{ broadcastKind(broadcast.eventType) }}</span>
-              <p>{{ broadcast.message }}</p>
+              <span class="broadcast-kind">{{ ui(broadcastKind(broadcast.eventType)) }}</span>
+              <p>{{ broadcastText(broadcast) }}</p>
             </li>
           </ol>
           <p v-if="recentBroadcastError" class="broadcast-state broadcast-state--error" role="status"><span>{{ recentBroadcastError }}</span><button type="button" :disabled="recentBroadcastLoading" @click="refreshRecentBroadcasts">重试</button></p>
@@ -1013,7 +1039,7 @@ async function copyRoomCode() {
         </section>
       </section>
 
-      <section v-else-if="tab === 'friendly'" class="mode-panel panel friendly-panel"><small>FRIENDLY ROOM</small><h2>好友对战</h2><div class="account-identity" :class="{ missing: !platformState.account }"><span>{{ platformState.account ? '当前账号' : '尚未登录' }}</span><b>{{ platformState.account?.username || '登录后才能创建、加入或观战房间' }}</b><router-link to="/me">{{ platformState.account ? '账号设置 →' : '前往登录 →' }}</router-link></div>
+      <section v-else-if="tab === 'friendly'" class="mode-panel panel friendly-panel"><small>FRIENDLY ROOM</small><h2>好友对战</h2><div class="account-identity" :class="{ missing: !platformState.account }"><span>{{ platformState.account ? '当前账号' : '尚未登录' }}</span><b>{{ platformState.account?.username || ui('登录后才能创建、加入或观战房间') }}</b><router-link to="/me">{{ platformState.account ? '账号设置 →' : '前往登录 →' }}</router-link></div>
         <div class="friend-tabs" role="group" aria-label="好友房操作">
           <button type="button" :aria-pressed="friendView === 'create'" @click="friendView = 'create'">创建房间</button>
           <button type="button" :aria-pressed="friendView === 'join'" @click="friendView = 'join'">加入房间</button>
@@ -1047,12 +1073,12 @@ async function copyRoomCode() {
       </div>
       <div v-if="rankedRulesOpen" class="ranked-rules-backdrop" @click.self="rankedRulesOpen = false">
         <section class="ranked-rules-modal ui-state-scope" role="dialog" aria-modal="true" aria-label="排位规则" ref="rulesDialog" tabindex="-1" @keydown="rankedDialogKey">
-          <header><div><small>RANKED RULES</small><h2>排位规则</h2><p>{{ operationsPolicy?.season.name || '当前赛季' }}</p></div><button type="button" aria-label="关闭" @click="rankedRulesOpen = false">×</button></header>
+          <header><div><small>RANKED RULES</small><h2>排位规则</h2><p>{{ operationsPolicy?.season.name || ui('当前赛季') }}</p></div><button type="button" aria-label="关闭" @click="rankedRulesOpen = false">×</button></header>
           <div class="ranked-rules-scroll">
             <article><h3>七曜值</h3><p>完成 {{ ranked?.config.placementMatches || 5 }} 场定级赛后进入段位。胜负结算只显示自己的七曜值与段位变化；连胜、对手强度、段位保护与分差修正均由服务器权威计算。</p></article>
             <article><h3>赛季持续周期</h3><p>{{ formatSeasonPeriod() }}</p></article>
             <article v-if="ranked"><h3>排位用时</h3><p>每位玩家总操作时间 {{ formatRankedDuration(ranked.config.timeControl.totalTimeSeconds) }}，单次操作 {{ formatRankedDuration(ranked.config.timeControl.operationTimeSeconds) }}，断线重连宽限 {{ formatRankedDuration(ranked.config.timeControl.reconnectGraceSeconds) }}。天灾禁选／选择每一步 {{ formatRankedDuration(ranked.config.timeControl.disasterDecisionSeconds) }}，超时由服务器从合法候选中自动选择；手牌调度 {{ formatRankedDuration(ranked.config.timeControl.mulliganDecisionSeconds) }}，超时保留原手牌。</p></article>
-            <article><h3>段位与派系称号</h3><div v-for="faction in ranked?.config.factions || []" :key="faction.id" class="rules-faction"><b>{{ faction.name }}</b><span>{{ faction.tiers.map(tier => `${tier.name}（${tier.minimum.toLocaleString()}）`).join(' → ') }}</span><small>仅最高段位可获得：第1名「{{ faction.firstTitle }}」；第2至5名「{{ faction.topFiveTitle }}」。</small></div></article>
+            <article><h3>段位与派系称号</h3><div v-for="faction in ranked?.config.factions || []" :key="faction.id" class="rules-faction"><b>{{ faction.name }}</b><span>{{ faction.tiers.map(tier => `${rankedText(tier.name)}（${tier.minimum.toLocaleString()}）`).join(' → ') }}</span><small>仅最高段位可获得：第1名「{{ rankedText(faction.firstTitle) }}」；第2至5名「{{ rankedText(faction.topFiveTitle) }}」。</small></div></article>
             <article><h3>最强主宰规则</h3><p>每位主宰在赛季结算时按排位成绩确定最强玩家并授予对应专属称号；当前赛季成绩不会提前进入历史荣誉。</p></article>
             <article v-if="operationsPolicy"><p>排位使用当前赛季天灾池与禁限规则；好友房仅在启用对应规则时使用开房时的规则快照。</p><RulesCardSummary within-dialog :cards="catalog" :disaster-card-ids="operationsPolicy.disasterCardIds" :card-restrictions="operationsPolicy.cardRestrictions" disaster-mode="season" disaster-title="本赛季天灾" restriction-title="本赛季禁限卡"/></article>
           </div>
@@ -1121,7 +1147,7 @@ async function copyRoomCode() {
 .ranked-broadcast-history h3{margin:0;color:#dfc16d;font-size:15px;line-height:1.5}
 .ranked-broadcast-history>header>span{color:#8c9ba2;font-size:12px;white-space:nowrap}
 .ranked-broadcast-history ol{list-style:none;margin:0;padding:0}
-.ranked-broadcast-history li{display:grid;grid-template-columns:84px 40px minmax(0,1fr);align-items:baseline;gap:12px;padding:16px 0;border-bottom:1px solid #26343c}
+.ranked-broadcast-history li{display:grid;grid-template-columns:84px max-content minmax(0,1fr);align-items:baseline;gap:12px;padding:16px 0;border-bottom:1px solid #26343c}
 .ranked-broadcast-history li:last-child{border-bottom:0;padding-bottom:0}
 .ranked-broadcast-history time{color:#819199;font-size:12px;line-height:1.7;font-variant-numeric:tabular-nums}
 .ranked-broadcast-history .broadcast-kind{align-self:start;margin-top:1px;padding:0 3px;border:1px solid #5d5331;background:#29261b;color:#c9b46e;text-align:center;font-size:11px;line-height:1.65}
@@ -1129,7 +1155,7 @@ async function copyRoomCode() {
 .ranked-broadcast-history .broadcast-state{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:12px 0 0;color:#8c9ba2;font-size:13px}
 .ranked-broadcast-history .broadcast-state--error{color:#e1b2bb}
 .ranked-broadcast-history .broadcast-state>button{flex:0 0 auto;min-height:44px;padding:7px 14px;border:1px solid #887239;background:#211d10;color:#f0d582;font-size:12px}
-@media(max-width:520px){.ranked-broadcast-history{margin-top:18px;padding-top:16px}.ranked-broadcast-history li{grid-template-columns:74px 34px minmax(0,1fr);gap:8px;padding:14px 0}.ranked-broadcast-history time{font-size:11px}.ranked-broadcast-history li>p,.ranked-broadcast-history .broadcast-state{font-size:12px}}
+@media(max-width:520px){.ranked-broadcast-history{margin-top:18px;padding-top:16px}.ranked-broadcast-history li{grid-template-columns:74px max-content minmax(0,1fr);gap:8px;padding:14px 0}.ranked-broadcast-history time{font-size:11px}.ranked-broadcast-history li>p,.ranked-broadcast-history .broadcast-state{font-size:12px}}
 
 /* Keep match actions above the seasonal totals and the shared 12:5 deck cover. */
 .battle-hub:not(.matchmaking-only){padding-block:18px 32px}

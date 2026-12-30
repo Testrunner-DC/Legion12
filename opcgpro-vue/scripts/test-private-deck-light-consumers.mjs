@@ -1,3 +1,5 @@
+import * as language from '../src/l12/i18n/language.ts'
+import * as rankedText from '../src/l12/i18n/ranked.ts'
 import { effectsUrl } from './current-card-effects-fixture.mjs'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
@@ -490,6 +492,7 @@ function profileComponent() {
   return compileComponent('src/l12/site/ProfilePage.vue', {
     '@/l12/browserStorage': browserStorageModule,
     vue, 'vue-router': routeModule, '@/l12/net': netModule,
+    '../i18n/language': language, '../i18n/ranked': rankedText,
     '@/l12/platform': profilePlatformModule, '@/l12/decks': profileDeckModule,
     '@/l12/masterBackdrop': { masterBackdrop: () => 'none' },
     '@/l12/battleScene': { battleScene: () => 'none' },

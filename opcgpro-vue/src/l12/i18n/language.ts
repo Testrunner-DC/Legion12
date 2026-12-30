@@ -101,7 +101,20 @@ export function ui(value: unknown): string {
   if (found) return found
   const status = key.match(/^请求失败（(\d{3})）$/)
   if (status) return ui('请求失败') + ' (' + status[1] + ')'
+  const invitation = /^正在向 (.+) 发送对战邀请…$/.exec(key)
+  if (invitation) return preferred.value === 'ja' ? invitation[1] + 'に対戦招待を送信中…' : 'Inviting ' + invitation[1] + ' to play…'
+  const link = /^已复制第 (\d+) 步链接，需有本场回放权限才能查看$/.exec(key)
+  if (link) return preferred.value === 'ja'
+    ? 'ステップ' + link[1] + 'のリンクをコピーしました。閲覧にはこのリプレイの権限が必要です。'
+    : 'Link to step ' + link[1] + ' copied. Replay access is required.'
   return key
+}
+
+export function matchResultText(value: string) {
+  if (preferred.value === 'zh') return value
+  const winner = /^(.+) 胜$/.exec(value)
+  if (!winner) return ui(value)
+  return winner[1] + (preferred.value === 'ja' ? 'の勝利' : ' won')
 }
 
 // Look up a published field as a whole. Never manufacture a publication from a local source.

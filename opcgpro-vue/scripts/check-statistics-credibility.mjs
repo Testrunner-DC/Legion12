@@ -1,3 +1,5 @@
+import * as language from '../src/l12/i18n/language.ts'
+import * as rankedText from '../src/l12/i18n/ranked.ts'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -127,6 +129,7 @@ const RankingPage = evaluate(script.content, {
   '@/l12/specialAssets': { masterProfileUrl: id => `synthetic:${id}` },
   '@/l12/RankedIdentityBadge.vue': stub, './RankedMasterTitleRulesModal.vue': stub,
   './MasterMatchupMatrix.vue': stub, './StatisticsScope.vue': stub,
+  '../i18n/language': language, '../i18n/ranked': rankedText,
   '@/l12/platform': { platformState: { account: null }, rankedApi: {
     leaderboard: async (faction, range) => { fixtureState.calls.push({ faction, range }); return { players: [],
       analytics: { range, masters: structuredClone(fixtureState.masters), matchups: [],

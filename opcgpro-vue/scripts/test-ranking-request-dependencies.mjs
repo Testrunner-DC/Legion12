@@ -1,3 +1,5 @@
+import * as language from '../src/l12/i18n/language.ts'
+import * as rankedText from '../src/l12/i18n/ranked.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -31,6 +33,7 @@ function fixture(options = {}, input = source) {
   const stub = { __esModule: true, default: { render: () => Vue.h('span') } }
   const imports = { vue: Vue, '../horizontalScrollArrows': { vHorizontalScrollArrows: {} }, '@/l12/specialAssets': { masterProfileUrl: id => `synthetic:${id}` },
     '@/l12/RankedIdentityBadge.vue': stub, './RankedMasterTitleRulesModal.vue': stub, './MasterMatchupMatrix.vue': stub, './StatisticsScope.vue': stub,
+    '../i18n/language': language, '../i18n/ranked': rankedText,
     '@/l12/platform': { platformState: Vue.reactive({ account: null }), rankedApi: {
       leaderboard(faction, range) { calls.push({ endpoint: 'leaderboard', faction, range }); return options.leaderboard?.(calls.filter(c => c.endpoint === 'leaderboard').length - 1) ?? Promise.resolve(response('current', range)) },
       history() { calls.push({ endpoint: 'history' }); return options.history?.() ?? Promise.resolve({ honors: [], factionTotals: [{ seasonName: '已结算赛季', factions: [] }] }) },

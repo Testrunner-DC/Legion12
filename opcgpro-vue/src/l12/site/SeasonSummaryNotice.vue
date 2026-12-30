@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rankedText } from '../i18n/ranked'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { platformState, seasonSummaryApi, type SeasonSummaryNotification } from '@/l12/platform'
 import RankedIdentityBadge from '@/l12/RankedIdentityBadge.vue'
@@ -112,10 +113,10 @@ onBeforeUnmount(() => window.removeEventListener('l12-resource-seasonSummaryNoti
       <header><div><small>SEASON COMPLETE</small><h2 id="season-summary-title">{{ current.seasonName }} · 赛季总结</h2></div></header>
       <p class="season-summary-lead">这份最终记录已保存到“我的”页面。</p>
       <div class="season-summary-grid">
-        <article><span>派系</span><b>{{ current.faction }}</b></article>
+        <article><span>派系</span><b>{{ rankedText(current.faction) }}</b></article>
         <article><span>最终段位</span><RankedIdentityBadge variant="tier" :faction="current.faction" :label="current.rankLabel"/></article>
-        <article><span>派系名次</span><b>{{ current.factionRank ? `第 ${current.factionRank} 名` : (current.placed ? '历史版本未记录' : '未完成定级') }}</b></article>
-        <article v-if="current.overallRank"><span>全服名次</span><b>第 {{ current.overallRank }} 名</b></article>
+        <article><span>派系名次</span><b>{{ rankedText(current.factionRank ? `第 ${current.factionRank} 名` : (current.placed ? '历史版本未记录' : '未完成定级')) }}</b></article>
+        <article v-if="current.overallRank"><span>全服名次</span><b>{{ rankedText(`第 ${current.overallRank} 名`) }}</b></article>
         <article><span>七曜值</span><b>{{ current.sevenValue.toLocaleString() }}</b></article>
         <article><span>胜率</span><b>{{ percent(current.winRate) }}</b></article>
       </div>

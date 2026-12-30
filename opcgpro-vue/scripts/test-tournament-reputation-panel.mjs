@@ -1,3 +1,5 @@
+import * as language from '../src/l12/i18n/language.ts'
+import * as rankedText from '../src/l12/i18n/ranked.ts'
 import { createPlayerReads, createAccountReputationRead } from '../src/l12/platformPlayerReads.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync, writeFileSync } from 'node:fs'
@@ -58,6 +60,8 @@ function environment() {
     const imports = id => {
       if (id === 'vue') return Vue
       if (id === 'vue-router') return { useRoute: () => route, useRouter: () => ({ push: noop, replace: noop }) }
+      if (id === '../i18n/language') return language
+      if (id === '../i18n/ranked') return rankedText
       if (id === '@/l12/platform') return api
       if (id.endsWith('visibleResourceRead')) {
         const module = { exports: {} }

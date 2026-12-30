@@ -13,6 +13,7 @@ const componentTextProps = new Set([
 ])
 // Literal props are also inputs. A component may use a string as an ID or command.
 const literalTextProps = new Set([...componentTextProps,
+  'DeckCover:name', 'DeckCover:context', 'DeckCover:meta',
   'CardChoiceField:label', 'CardChoiceField:placeholder', 'CardChoiceField:hint',
   'BattleSessionDialog:title', 'CardImage:aria-label', 'SingleCardPicker:title',
   'PagedCollection:label', 'AnalyticsSort:label', 'AnalyticsDeck:label',
@@ -30,7 +31,7 @@ const fields: Record<string, string[]> = {
   GraveyardSelectionPanel: ['preview.card.name'],
   LibraryOrder: ['card.name'],
   MobileHandDrawer: ['card.name'],
-  PlayerMat: ["canShowCardFace(card) ? card.name : '盖伏卡牌'"],
+  PlayerMat: ["player.factionEffect?.name || '阵营效果'", "(player.field[row]?.length === 4 ? ['左格', '左中格', '右中格', '右格'] : ['左格', '中格', '右格'])[slot]", "canShowCardFace(card) ? card.name : '盖伏卡牌'"],
   BattlePlayerIdentity: ["player.master.masterName || '未知主宰'"],
   GmPanel: ['label','card.name',"selectedCatalogCard?.nameZh || '选择卡片'","selectedCatalogCard?.number || '从完整卡牌图鉴筛选'"],
   PhaseTrack: ['line'],
@@ -38,17 +39,47 @@ const fields: Record<string, string[]> = {
   TeamActions: ['primaryAction.label','signal.label','validNotice.label','lockStatusText'],
   VariantBoardBar: ['actionLabel','lockLabel','cityStatus'],
   CardArchive: ['typeLabels[key]','factionLabel(key)','value','activeFilterSummary'],
-  L12DeckEditor: ['typeLabels[key]','factionLabel(key)','editorSaveState','detailContext','trial.nameZh','copy.card.nameZh','selectedMaster.nameZh','group.presentation.art?.displayName || entry.card.nameZh'],
+  GamePage: ["practice.origin === 'solo' ? '挑战' : practice.source === '快速入门' ? '入门' : practice.source",
+    "tutorialTransition.sample ? '返回沙盒' : tutorialTransition.practice?.label ?? '退出到教学页'"],
+  GameActions: ["attackerName || '对方'","targetName || '军团'",
+    "busy ? '处理中…' : ((game.variant?.endMask ?? 0) & (1 << me.playerIndex)) ? '取消结束' : '结束回合'"],
+  GameBoard: ["game.disasterMode === 'none' ? '未启用天灾' : game.activeDisaster?.name || '尚未揭示'",
+    "masterDefense ? '主宰' : combat.targetName","explicitFace?.name || '选择一张卡牌'",
+    "simpleMorale?.title || (mobileMoraleInteractive ? '选择士气' : '我方士气')"],
+  BattleStackBar: ["row.trigger || '效果'"],
+  BattleUtilityDock: ["governance?.drawUnavailableReason || '本局双方合计仅可申请一次'", "governance?.reportUnavailableReason || '提交对方违规行为'"],
+  BattleWindowActions: ["kind === 'graveyard' || kind === 'mobile-record' ? '关闭' : '×'"],
+  PromptOverlay: ["entry.card.name || '未揭示天灾'"],
+  L12DeckEditor: ["validation || '构筑合法'", "selectedMaster ? factionLabels[selectedMaster.faction] : '未选择主宰'", "ownedArtError || '正在更新已拥有的异画…'","savedDirectoryError",'typeLabels[key]','factionLabel(key)','editorSaveState','detailContext','trial.nameZh','copy.card.nameZh','selectedMaster.nameZh','group.presentation.art?.displayName || entry.card.nameZh'],
   TournamentHubPage: ['notice','item[1]','group.title','status.label','sectionLabel'],
   TournamentSummaryList: ['group.title'],
-  BattleHubPage: ['faction.name','pendingFactionName','option.label'],
-  RankingsPage: ['row.favoriteMasterName || row.favoriteMasterId','filterSummary','headingScope','item.name','item','row.faction','row.masterName','faction.name','row.league'],
-  DeckLibraryPage: ['seasonRequirement(entry).label','seasonRequirement(entry).reason'],
+  BattleHubPage: ['faction.name','pendingFactionName','option.label',
+    "currentDeckError || '符合当前模式规则'", "currentDeckError || '符合好友房规则'",
+    "currentDeckError || (teamDeckConflict ? '队伍牌库冲突' : '符合好友房规则')",
+    'createVariantSelected ? "全部天灾（按玩法分选 5 张）" : "全部天灾（禁用与选取）"'],
+  SiteShell: ['onlineNotice','activityLabel(player)','tournamentNoticeText[currentTournamentNotice.kind]'],
+  ChatPanel: ["(scope ?? 'friend') === 'opponent' ? '本局对话' : (scope === 'table' ? '本桌频道（含裁判）' : '好友消息')",'thread.notice'],
+  FriendsPage: ['activity(friend)','activity(selected)','notice || l12State.notice','selectedPresence.actionReason'],
+  SandboxPage: ['requestError || l12State.notice'],
+  RankedAppealForm: ['message'],
+  RankedIntegrityNotice: ['integrityLabel(current.outcome)'],
+  RankedPenaltyHistory: ['integrityLabel(item.outcome)','statusLabel(appeal.status)'],
+  ResultReview: ['status'],
+  ArticleContentRenderer: ['cardError(card)'],
+  ReplayPage: ['linkStatus','indexError',"loading ? '正在加载回放…' : error","replayIssue?.message || '正在载入目标步骤…'","replayIssue?.message || '正在缓冲后续回放，画面和进度已保留…'"],
+  MatchRecords: ['fileError','modeLabel(match)','modeLabel(selected)','durationLabel(match)','durationLabel(selected)',
+    "selected.endedUtc ? dateLabel(selected.endedUtc) : '进行中'",
+    'masterLabel(match.master0)','masterLabel(match.master1)','masterLabel(selected.master0)','masterLabel(selected.master1)'],
+  TournamentReview: ['status'],
+  TournamentCreateWizard: ['policyError || catalogError'],
+  TournamentReputationPanel: ['correctionError'],
+  RankingsPage: ['updatedAt','row.favoriteMasterName || row.favoriteMasterId','filterSummary','headingScope','item.name','item','row.faction','row.masterName','faction.name','row.league'],
+  DeckLibraryPage: ["importError","referenceError || '公开牌库状态暂时无法确认，请刷新后重试'",'seasonRequirement(entry).label','seasonRequirement(entry).reason'],
   DeckCover: ['resolvedMasterName','presentation.label'],
   DeckProfile: ['masterName'],
   DeckConstructionBrowser: ['byId.get(entry.cardId)?.nameZh || entry.cardId'],
-  SavedDeckSelector: ['byId.get(id)?.nameZh || id'],
-  PublicDeckDetailPage: ['masterName(selectedVersion.deck.masterId)','masterName(stat.masterId)','masterName(stat.opponentMasterId)','copy.card!.nameZh'],
+  SavedDeckSelector: ["directoryError","actionError",'byId.get(id)?.nameZh || id'],
+  PublicDeckDetailPage: ["versionsNotice","selectedVersionNotice","statisticsNotice","notice || '未找到这个公开牌库'",'masterName(selectedVersion.deck.masterId)','masterName(stat.masterId)','masterName(stat.opponentMasterId)','copy.card!.nameZh'],
   RulesCardSummary: ['cardName(id)','cardName(group.cardId)','cardName(rule.masterId)'],
   FriendHistoryPanel: ["match.masterName || '未知主宰'","match.opponentMasterName || '未知主宰'"],
   VariantRoster: ['masterNameOf(seat)'],
@@ -64,17 +95,18 @@ const fields: Record<string, string[]> = {
   L12SettingsModal: ['notificationPermissionLabel', 'notificationActionLabel'],
   RuleCenterPage: ['ruleExercise(item.id)','tabLabels[tab]', 'item.description', 'keyword', 'item.kind', 'item.category', 'value', 'tag', 'topic', 'category'],
   OfficialHomePage: ['homeNews[0]!.category','item.category','featuredProduct.category','newsHeading', 'productHeading', 'videoHeading'],
-  ProfilePage: ['art.baseCardName || art.baseCardId','authSubmitLabel', 'statisticsRangeLabel'],
+  ProfilePage: ["renameNotice","historyNotice","usernameChangeNotice",'art.baseCardName || art.baseCardId','authSubmitLabel', 'statisticsRangeLabel'],
   BattleEventLog: ['row.result', 'item.value', 'row.side', 'row.effectText', 'detail.effectText', 'display(part.text)', 'row.attacker.name', 'row.defender.name'],
 }
 function visibleExpression(s: string, file: string) {
+  if (file === 'MatchRecords' && /^resultLabel\((?:match|selected)\)$/.test(s)) return 'l12MatchResult'
   if (file === 'DeckCover' && s === 'meta') return 'l12DeckCounts'
   if (file === 'GraveyardSelectionPanel' && s === 'label(id)') return 'l12BattleText'
   if (file === 'BattleEventLog' && (fields.BattleEventLog.includes(s) || s.startsWith('row.round ?') || s.startsWith('teamTurns?.get('))) return 'l12BattleText'
   if (file === 'RuleCenterPage' && (fields.RuleCenterPage.includes(s) || safeKeys.test(s))) return 'l12RuleText'
   if (file === 'SiteShell' && s === 'item.label') return 'l12NavText'
   if (file === 'PhaseTrack' && s === 'line') return 'l12PhaseText'
-  if (['error','contentError','contentError || policyError','sectionError','loadError','publicLoadError','privateLoadError','policyError','authNotice','recentBroadcastError'].includes(s)) return 'l12UiText'
+  if (['notice','l12State.notice','error','contentError','contentError || policyError','sectionError','loadError','publicLoadError','privateLoadError','policyError','authNotice','recentBroadcastError'].includes(s)) return 'l12UiText'
   if (file === 'TournamentHubPage' && (s.startsWith('!identity ?') || s.startsWith('loading ?'))) return 'l12UiText'
   if (file === 'TutorialPreviewPage' && s.startsWith('signedIn ?')) return 'l12UiText'
   if (file === 'DeckLibraryPage' && s.startsWith('cardFilter ?')) return 'l12UiText'
@@ -82,6 +114,7 @@ function visibleExpression(s: string, file: string) {
   if (fields[file]?.includes(s) || safeKeys.test(s) || s.startsWith('optionLabels.') ||
       /^(?:card|selected|linked\.card|item\.card|entry\.card|selectedCard|master)\??\.nameZh$/.test(s) ||
       /^factionLabels\[/.test(s) || /^cardTypeLabel\(/.test(s)) return 'l12UiText'
+  if (file === 'GameBoard' && /^promptChoiceText\(\w+, '(skip|cancel)', '[^']+'\)$/.test(s)) return 'l12BattleText'
   if (gameKeys.test(s) && /GameBoard|PromptOverlay|GameActions|PlayerMat|GamePage/.test(file)) return 'l12BattleText'
   // Both outcomes must be authored interface literals. Never translate a
   // data-driven alternative (for instance, a username with a default value).
@@ -133,7 +166,18 @@ export function playerLanguage(): Plugin {
           const implicit = node.tag === 'option' && !node.props.some(p =>
             p.type === 6 ? p.name === 'value' : p.name === 'bind' && p.arg?.type === 4 && p.arg.content === 'value')
           for (const p of node.props) {
-            if (p.type === 6 && textAttrs.has(p.name) && p.value && han.test(p.value.content)) {
+            // Responsive tables use data-label as a stable CSS selector as well as a caption.
+            // Translate a separate display attribute so column layout stays language independent.
+            if (node.tagType === 0 && p.type === 6 && p.name === 'data-label' && p.value && han.test(p.value.content)) {
+              const arg = literal(p.value.content).replaceAll("'",'\\u0027')
+              helpers.add('l12UiText')
+              changes.push([p.loc.end.offset, p.loc.end.offset, " :data-caption='l12UiText(" + arg + ")'"])
+            } else if (node.tagType === 0 && p.type === 7 && p.name === 'bind' && p.arg?.type === 4 &&
+                p.arg.isStatic && p.arg.content === 'data-label' && p.exp?.type === 4 && visibleExpression(p.exp.content.trim(), file) === 'l12UiText') {
+              helpers.add('l12UiText')
+              changes.push([p.loc.end.offset, p.loc.end.offset, ' :data-caption="l12UiText(' + p.exp.loc.source.replaceAll('"','&quot;') + ')"'])
+            }
+            if (p.type === 6 && (textAttrs.has(p.name) || (node.tag === 'DeckCover' && ['name','context','meta'].includes(p.name))) && p.value && han.test(p.value.content)) {
               if (node.tagType !== 0 && !literalTextProps.has(node.tag + ':' + p.name)) continue
               const arg = literal(p.value.content).replaceAll("'",'\\u0027')
               helpers.add('l12UiText')
@@ -160,6 +204,19 @@ export function playerLanguage(): Plugin {
           const right = raw.match(/\s*$/)?.[0].length || 0
           changes.push([node.loc.start.offset+left,node.loc.end.offset-right,'{{ l12UiText('+literal(key)+') }}'])
         } else if (node.type === 5 && node.content.type === 4 && !option) {
+          // For mixed expressions only translate the empty-state literal. The other
+          // branch may contain a deck name, player name, article title or note.
+          const fallback = /\|\|\s*'([^']+)'$/.exec(node.content.content.trim())
+          if (fallback && ['尚未载入牌库','未命名牌库','尚未载入已保存牌库','未命名玩家','尚未登录','已标记','尚未选择牌库','联系我们','暂无效果文字','暂无可发动能力','准备步骤','没有找到这篇已发布资讯'].includes(fallback[1]!)) {
+            const raw = node.content.loc.source
+            const start = raw.lastIndexOf("'" + fallback[1] + "'")
+            if (start >= 0) {
+              helpers.add('l12UiText')
+              const offset = node.content.loc.start.offset + start
+              changes.push([offset, offset + fallback[1]!.length + 2, 'l12UiText(' + literal(fallback[1]!) + ')'])
+              return
+            }
+          }
           const fn = visibleExpression(node.content.content.trim(), file)
           if (fn) {
             helpers.add(fn)
@@ -171,6 +228,7 @@ export function playerLanguage(): Plugin {
       if (!changes.length) return
       const imports = [...helpers].map(h => h === 'l12UiText' ? 'ui as l12UiText' :
         h === 'l12DistinctHeading' ? 'distinctHeading as l12DistinctHeading' :
+        h === 'l12MatchResult' ? 'matchResultText as l12MatchResult' :
         h === 'l12DeckCounts' ? 'deckCounts as l12DeckCounts' :
         h === 'l12RuleText' ? 'ruleText as l12RuleText' : h === 'l12NavText' ? 'navText as l12NavText' :
         h === 'l12PhaseText' ? 'phaseText as l12PhaseText' : 'battleText as l12BattleText')

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {createHash} from 'node:crypto'
 import * as vue from 'vue'
+import * as language from '../src/l12/i18n/language.ts'
+import * as rankedText from '../src/l12/i18n/ranked.ts'
+const { preferred, resources } = language
 import * as dialogHelpers from '../src/l12/dialogFocus.ts'
 import { compileMemorySfc, createMemoryHost } from './memory-sfc.mjs'
 const filename=new URL('../src/l12/site/BattleHubPage.vue',import.meta.url)
@@ -29,7 +32,7 @@ function mount(options={}){
     defaultRoomConfig:{spectating:'public',handVisibility:'request',disasterMode:'all'}}
   let responder=options.respond??(()=>Promise.resolve(rows()))
   const rankedApi={broadcasts(limit){calls.push(limit);return responder(calls.length)},
-    overview:async()=>({profile:{faction:'混沌',placed:true,tier:'破败先锋Ⅲ',displayValue:'七曜值 31,427'},config:{factions:[]},factionTotals:{}}),
+    overview:async()=>({profile:{faction:'混沌',placed:true,tier:'破败先锋Ⅲ',sevenValue:31427,displayValue:'七曜值 31,427'},config:{factions:[]},factionTotals:{}}),
     claimBroadcast(){hooks.claims++;throw Error('History must not claim')},completeBroadcast(){hooks.completions++;throw Error('History must not complete')}}
   const stub=vue.defineComponent({render:()=>vue.h('span')})
   const deckScopes=['ranked','casual','friendly','sandbox-player','sandbox-opponent'],emptyDecks={}
@@ -64,6 +67,8 @@ function mount(options={}){
   for(const dependency of deckImports)assert.ok(Object.hasOwn(deps['@/l12/decks'],dependency.imported),'Missing actual deck port '+dependency.imported)
   const BattleHubPage=load(id=>{
     if(id in deps)return deps[id]
+    if(id==='../i18n/language')return language
+    if(id==='../i18n/ranked')return rankedText
     if(id==='../dialogFocus')return dialogHelpers
     if(id==='./pickerSurfaces.css'||id==='./pickerSurfaces.mobile.css'){
       assert.ok(fs.existsSync(new URL(id,filename)), 'Missing nested details stylesheet '+id)
@@ -85,6 +90,52 @@ function mount(options={}){
 
 const results=[]
 async function test(name,work){await work();results.push(name)}
+await test('live language changes keep one request, literal player names and original history',async()=>{
+  const message='【命运】好友 已取得 4 连胜'
+  const row={...rows(1)[0],eventType:'win-streak',message}
+  const f=mount({respond:async()=>[row]});await settle()
+  const dictionary=JSON.parse(fs.readFileSync(new URL('../src/l12/i18n/interface.json',import.meta.url)))
+  resources.value={text:new Map(Object.entries(dictionary))}
+  for(const [lang,expected,kind] of [['ja','【運命】好友が4連勝','連勝'],['en','[Fate] 好友 has won 4 in a row','Streak'],['zh',message,'连胜']]){
+    preferred.value=lang;await settle()
+    equal(text(f.items()[0]).includes(expected),true,lang+' · '+text(f.items()[0]))
+    equal(text(walk(f.history()).find(item=>hasClass(item,'broadcast-kind'))),kind)
+  }
+  equal(row.message,message);equal(f.calls,[5]);f.app.unmount();resources.value=undefined
+})
+await test('all six server events, custom titles, ambiguous or mismatched messages and markup',async()=>{
+  const read=name=>JSON.parse(fs.readFileSync(new URL('../src/l12/i18n/'+name+'.json',import.meta.url)))
+  const cards=read('cards')
+  const text=new Map(Object.entries(read('interface')))
+  for(const card of Object.values(cards))text.set(card.zh[0],[card.en[0],card.ja[0]])
+  resources.value={cards,text}
+  const examples=[
+    ['win-streak','好友 已取得 12 连胜','好友が12連勝','好友 has won 12 in a row'],
+    ['streak-ended','A 终结了 <好友> 的 8 连胜','Aが<好友>の連勝を8でストップ','A ended <好友>’s 8-win streak'],
+    ['highest-tier','A 晋升至 邪眼王者Ⅴ','Aが邪眼の王者Ⅴに昇格','A reached Evil Eye Sovereign V'],
+    ['faction-first','A 获得称号「秩序冠首」','Aが称号「秩序の冠」を獲得','A earned the title “Crown of Order”'],
+    ['faction-top-five','A 获得称号「好友」','Aが称号「好友」を獲得','A earned the title “好友”'],
+    ['master-champion-S01-04M1','A 获得称号「最强天照」','Aが称号「最強天照」を獲得','A earned the title “Top Amaterasu”'],
+  ]
+  for(const lang of ['en','ja','zh']){
+    preferred.value=lang
+    for(const [eventType,body,ja,en] of examples){
+      const message='【秩序】'+body
+      equal(rankedText.broadcastText({eventType,message}),lang==='ja'?'【秩序】'+ja:lang==='en'?'[Order] '+en:message)
+    }
+    for(const [eventType,message] of [['future','【命运】好友 已取得 4 连胜'],['win-streak','【秩序】A 晋升至 冠冕'],
+      ['streak-ended','【命运】A 终结了 B 终结了 C 的 2 连胜'],['win-streak','<b>内容</b>']]){
+      equal(rankedText.broadcastText({eventType,message}),message)
+    }
+    equal(rankedText.rankedText('七曜值 31,427'),language.ui('七曜值')+' 31,427')
+    equal(rankedText.rankedText('定级 2/5'),language.ui('定级')+' 2/5')
+    equal(rankedText.rankedText('最强好友'),'最强好友')
+    if(lang!=='zh')for(const [id,card] of Object.entries(cards)){
+      if(/M\d+$/.test(id))equal(rankedText.rankedText('最强'+card.zh[0]),(lang==='ja'?'最強':'Top ')+card[lang][0])
+    }
+  }
+  resources.value=undefined
+})
 await test('real SFC reads limit five, renders server order and all public categories',async()=>{
   const f=mount();await settle();equal(f.calls,[5]);equal(f.items().length,5)
   equal(f.items().map(item=>text(item).match(/权威广播 \d/)?.[0]),rows(5).map(row=>row.message))
