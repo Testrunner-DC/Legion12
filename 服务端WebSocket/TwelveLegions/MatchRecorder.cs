@@ -149,6 +149,11 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         await EnsureColumnAsync(connection, "matches", "mode_id", "TEXT NOT NULL DEFAULT 'legacy'");
         await EnsureColumnAsync(connection, "matches", "account_0", "TEXT");
         await EnsureColumnAsync(connection, "matches", "account_1", "TEXT");
+        using (var quotaIndex=connection.CreateCommand())
+        {
+            quotaIndex.CommandText="CREATE INDEX IF NOT EXISTS ix_matches_bot_starts ON matches(started_utc) WHERE mode_id='ranked' AND account_0 GLOB 'ranked-bot-*';";
+            await quotaIndex.ExecuteNonQueryAsync();
+        }
         await EnsureColumnAsync(connection, "matches", "rules_version", "TEXT NOT NULL DEFAULT 'legacy'");
         await EnsureColumnAsync(connection, "matches", "effect_version", "TEXT");
         await EnsureColumnAsync(connection, "matches", "analytics_version", "INTEGER NOT NULL DEFAULT 0");
@@ -240,7 +245,10 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             timing.RequestingTransaction();
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
             timing.TransactionStarted();
-            var startedUtc = _utcNow().ToUniversalTime().ToString("O");
+            var started = _utcNow().ToUniversalTime();
+            var startedUtc = started.ToString("O");
+            var botGame = L12RankedBots.ContainsBot(account0,account1);
+            if (botGame) await GuardBotStartAsync(connection,transaction,account0,account1,started);
             var normalizedMode = string.IsNullOrWhiteSpace(modeId)
                 ? "friendly" : modeId.Trim().ToLowerInvariant();
             var command = connection.CreateCommand();
@@ -282,7 +290,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             command.Parameters.AddWithValue("$hashVersion", journalV2 ? 2 : 1);
             command.Parameters.AddWithValue("$effectVersion", normalizedMode == "ranked"
                 ? (object?)engine?.AnalyticsEffectVersion ?? DBNull.Value : DBNull.Value);
-            var analyticsVersion = normalizedMode != "ranked" || engine is null ? 0
+            var analyticsVersion = botGame || normalizedMode != "ranked" || engine is null ? 0
                 : journalV2 && decks is not null && CanTrackHandOrigins(state, decks) ? 3 : 2;
             command.Parameters.AddWithValue("$analyticsVersion", analyticsVersion);
             await command.ExecuteNonQueryAsync();
@@ -517,6 +525,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
                 WHERE latest.match_id=m.match_id ORDER BY latest.sequence DESC LIMIT 1
             ) ELSE NULL END
             WHERE m.ended_utc IS NOT NULL AND m.mode_id='ranked'
+              AND COALESCE(m.account_0,'') NOT LIKE 'ranked-bot-%' AND COALESCE(m.account_1,'') NOT LIKE 'ranked-bot-%'
               AND m.winner IN (0,1) AND COALESCE(m.error,'')=''
               AND NOT EXISTS (
                   SELECT 1 FROM ranked_settlement_outbox o

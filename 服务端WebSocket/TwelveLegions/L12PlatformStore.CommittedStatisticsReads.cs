@@ -32,6 +32,7 @@ public sealed partial class L12PlatformStore
             .Where(id => waived.Contains(id) || (latest.TryGetValue(id, out var decision)
                 ? decision.Disposition is "confirmed" or "system-error" || decision.Disposition == "review" && held.Contains(id)
                 : held.Contains(id)))
+            .Concat(data.RankedIntegrityAudits.Where(r=>L12RankedBots.ContainsBot(r.FirstAccountId,r.SecondAccountId)).Select(r=>r.MatchId))
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var accounts = data.Accounts.Where(row => row.Disabled || row.Deleted).Select(row => row.Id)
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);

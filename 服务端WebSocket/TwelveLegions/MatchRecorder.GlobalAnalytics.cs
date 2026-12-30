@@ -251,7 +251,7 @@ public sealed partial class MatchRecorder
             -- Bound the read by the UTC window first. A mode-first index scans all historical games.
             SELECT substr(ended_utc,1,10),mode_id='tournament',account_0,account_1
             FROM matches INDEXED BY ix_matches_admin_status
-            WHERE mode_id IN ('ranked','tournament') AND error IS NULL
+            WHERE mode_id IN ('ranked','tournament') AND error IS NULL AND COALESCE(account_0,'') NOT LIKE 'ranked-bot-%' AND COALESCE(account_1,'') NOT LIKE 'ranked-bot-%'
               AND ended_utc >= $from AND ended_utc < $until;
             """;
         command.Parameters.AddWithValue("$from", historyFrom.ToString("yyyy-MM-dd"));

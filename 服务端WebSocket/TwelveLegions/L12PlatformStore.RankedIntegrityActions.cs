@@ -627,8 +627,8 @@ public sealed partial class L12PlatformStore
     {
         lock (_gate)
         {
-            return _data.RankedIntegrityAudits.Select(row => row.MatchId)
-                .Where(IsRankedMatchExcludedLocked)
+            return _data.RankedIntegrityAudits.Where(row=>L12RankedBots.ContainsBot(row.FirstAccountId,row.SecondAccountId)
+                    || IsRankedMatchExcludedLocked(row.MatchId)).Select(row=>row.MatchId)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
     }

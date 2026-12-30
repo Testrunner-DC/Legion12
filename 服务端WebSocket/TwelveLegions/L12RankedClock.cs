@@ -430,6 +430,7 @@ public sealed partial class L12RoomManager
         }
         await TickMaintenanceLockedRoomsAsync(now, messages);
         await TickSettlementRoomsAsync(now, messages);
+        await TickRankedBotsAsync(now,messages);
         await DrainTournamentResultOutboxAsync();
         var roomCommands = await DrainTournamentRoomCommandsAsync();
         messages.AddRange(roomCommands.Messages);
