@@ -1833,6 +1833,75 @@ public sealed partial class L12PlatformStore
         return ValidateDeserializedData(data);
     }
 
+    // Bot IDs are seats, never accounts. Accept them only on the specific match whose
+    // audit, settlement and before/after facts agree. Administrative identities stay human.
+    private static void ValidateRankedParticipants(DataFile data)
+    {
+        var accounts = data.Accounts.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        var botAudits = new Dictionary<string, RankedIntegrityAuditRow>(StringComparer.Ordinal);
+        foreach (var row in data.RankedIntegrityAudits)
+        {
+            var firstBot = L12RankedBots.IsBot(row.FirstAccountId);
+            var secondBot = L12RankedBots.IsBot(row.SecondAccountId);
+            if (firstBot && secondBot
+                || !firstBot && !accounts.Contains(row.FirstAccountId)
+                || !secondBot && !accounts.Contains(row.SecondAccountId))
+                throw new InvalidDataException("排位审计席位缺少有效玩家");
+            if (firstBot || secondBot)
+            {
+                if (row.RewardHeld || row.Enforcement != "none" || !botAudits.TryAdd(row.MatchId, row))
+                    throw new InvalidDataException("陪练审计状态异常");
+            }
+        }
+
+        var settlements = new Dictionary<string, List<RankedSettlementRow>>(StringComparer.Ordinal);
+        foreach (var row in data.RankedSettlements)
+        {
+            if (!botAudits.ContainsKey(row.MatchId))
+            {
+                if (L12RankedBots.IsBot(row.AccountId))
+                    throw new InvalidDataException("陪练结算缺少对应审计");
+                continue;
+            }
+            if (!settlements.TryGetValue(row.MatchId, out var pair))
+                settlements.Add(row.MatchId, pair = new(2));
+            pair.Add(row);
+        }
+
+        var facts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in data.RankedSettlementProfileFacts)
+        {
+            if (!botAudits.TryGetValue(row.MatchId, out var audit))
+            {
+                if (L12RankedBots.ContainsBot(row.FirstAccountId, row.SecondAccountId))
+                    throw new InvalidDataException("陪练档案缺少对应审计");
+                continue;
+            }
+            if (row.FirstAccountId != audit.FirstAccountId || row.SecondAccountId != audit.SecondAccountId
+                || !row.AppliedInitially || !facts.Add(row.MatchId))
+                throw new InvalidDataException("陪练档案与审计席位不一致");
+        }
+        foreach (var (matchId, audit) in botAudits)
+        {
+            // A non-scoring invalidation has an audit only. A draw has two unchanged scores.
+            if (!settlements.TryGetValue(matchId, out var pair))
+            {
+                if (audit.Winner is null && !facts.Contains(matchId)
+                    && audit.ConclusionKind is "maintenance-invalidated" or "both-disconnect-timeout"
+                        or "both-operation-timeout" or "both-total-timeout") continue;
+                throw new InvalidDataException("陪练对局缺少结算");
+            }
+            bool Matches(string id, int seat) => pair.Any(row => row.AccountId == id
+                && row.SeasonId == audit.SeasonId && row.Won == (audit.Winner == seat)
+                && (audit.Winner is null
+                    ? row.Outcome == "draw" && row.Delta == 0 && row.Before == row.After
+                    : row.Outcome == (row.Won ? "win" : "loss")));
+            if (pair.Count != 2 || facts.Contains(matchId) != audit.Winner.HasValue
+                || !Matches(audit.FirstAccountId, 0) || !Matches(audit.SecondAccountId, 1))
+                throw new InvalidDataException("陪练结算与审计不一致");
+        }
+    }
+
     private static DataFile ValidateDeserializedData(DataFile data)
     {
         if (data.Version < 0 || data.BusinessVersion < 0 || data.BusinessVersion > data.Version)
@@ -1913,11 +1982,10 @@ public sealed partial class L12PlatformStore
                 || (!string.IsNullOrEmpty(row.FirstBrowserFingerprint)
                     && NormalizeBrowserFingerprint(row.FirstBrowserFingerprint) != row.FirstBrowserFingerprint)
                 || (!string.IsNullOrEmpty(row.SecondBrowserFingerprint)
-                    && NormalizeBrowserFingerprint(row.SecondBrowserFingerprint) != row.SecondBrowserFingerprint)
-                || !data.Accounts.Any(account => account.Id == row.FirstAccountId)
-                || !data.Accounts.Any(account => account.Id == row.SecondAccountId))
+                    && NormalizeBrowserFingerprint(row.SecondBrowserFingerprint) != row.SecondBrowserFingerprint))
             || HasInvalidRankedIntegrityActionState(data))
             throw new InvalidDataException("排位档案、结算或广播标识为空/重复");
+        ValidateRankedParticipants(data);
         return data;
     }
 

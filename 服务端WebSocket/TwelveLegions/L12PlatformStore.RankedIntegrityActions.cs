@@ -1954,8 +1954,10 @@ public sealed partial class L12PlatformStore
             || data.RankedSettlementProfileFacts.GroupBy(row => row.MatchId,
                     StringComparer.OrdinalIgnoreCase)
                 .Any(group => string.IsNullOrWhiteSpace(group.Key) || group.Count() > 1)
-            || data.RankedSettlementProfileFacts.Any(row => !accountIds.Contains(row.FirstAccountId)
-                || !accountIds.Contains(row.SecondAccountId)
+            // Bot seats are bound to the audit and settlement in ValidateRankedParticipants.
+            || data.RankedSettlementProfileFacts.Any(row =>
+                !accountIds.Contains(row.FirstAccountId) && !L12RankedBots.IsBot(row.FirstAccountId)
+                || !accountIds.Contains(row.SecondAccountId) && !L12RankedBots.IsBot(row.SecondAccountId)
                 || row.FirstAccountId.Equals(row.SecondAccountId, StringComparison.OrdinalIgnoreCase)
                 || row.FirstBefore.AccountId != row.FirstAccountId || row.FirstAfter.AccountId != row.FirstAccountId
                 || row.SecondBefore.AccountId != row.SecondAccountId || row.SecondAfter.AccountId != row.SecondAccountId)

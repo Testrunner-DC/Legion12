@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "20261231-ranked-bot-store",
+  "date": "2026-12-31",
+  "audience": "internal",
+  "reason": "修复排位陪练席位在重启校验时被误判为缺失账号。保持现有开关、结算和档案，不开启正式服陪练。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.RankedIntegrityActions.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.TransactionalStorage.cs"
+  ]
+}

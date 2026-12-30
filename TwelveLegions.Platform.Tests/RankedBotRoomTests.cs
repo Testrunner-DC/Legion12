@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using System.Text.Json;
 using TwelveLegions.Server;
 using Xunit;
@@ -23,6 +26,9 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
         await _recorder.DisposeAsync();
         try { Directory.Delete(_root, true); } catch (IOException) { }
     }
+    private L12PlatformStore Reopen()
+        => new(Path.Combine(_root, "platform.json"), _catalog.PresetDecks, officialCards: _catalog.Cards);
+
     private L12RankedBots Pool()
     {
         var policy = _store.CaptureOperationsPolicy().ForRankedMatch(_now);
@@ -101,6 +107,96 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
         Assert.Contains(match, _store.ReadCommittedStatisticsExclusions().MatchIds);
         Assert.Contains(match, _store.RankedIntegrityExcludedMatchIds());
         Assert.DoesNotContain(match, (await _recorder.ListRankedAnalyticsMatchesAsync()).Select(r => r.MatchId));
+
+        // The room recovery above uses the live store. Start a fresh store after settlement too.
+        var reopened = Reopen();
+        Assert.NotNull(reopened.RankedSettlement(match, human.Id));
+        Assert.NotNull(reopened.RankedSettlement(match, bot));
+        Assert.Equal(rating, reopened.HiddenRating(human.Id));
+        Assert.Contains(match, reopened.RankedIntegrityExcludedMatchIds());
+    }
+
+    [Fact]
+    public void ReopenKeepsBothSeatOrdersDrawsAndInvalidations()
+    {
+        var human = _store.Register("reloadHuman", "Password123!").Account!.Id;
+        _store.SelectRankedFaction(human, "order");
+        var bot = L12RankedBots.Ids[^1];
+        L12RankedIntegrityContext Context(string kind) => new(_now.AddMinutes(-2), _now, 10, kind, null, null);
+        _store.SettleRankedMatch("human-first", human, bot, 1);
+        _store.SettleRankedDrawMatch("draw", bot, human, integrity: Context("agreed-draw"));
+        string[] invalid = ["maintenance-invalidated", "both-operation-timeout",
+            "both-total-timeout", "both-disconnect-timeout"];
+        foreach (var kind in invalid)
+            _store.RecordInvalidRankedMatch(kind, human, bot, null, null, Context(kind));
+
+        var reopened = Reopen();
+        var wins = reopened.RankedOverview(bot).Profile.Wins;
+        reopened.SettleRankedMatch("human-first", human, bot, 1);
+        Assert.Equal(wins, reopened.RankedOverview(bot).Profile.Wins);
+        foreach (var id in new[] { human, bot })
+        {
+            Assert.NotNull(reopened.RankedSettlement("human-first", id));
+            Assert.NotNull(reopened.RankedSettlement("draw", id));
+            foreach (var kind in invalid) Assert.Null(reopened.RankedSettlement(kind, id));
+        }
+    }
+
+    [Fact]
+    public void BotIdentityIsBoundToOneRealPlayerAndTheSameMatch()
+    {
+        var human = _store.Register("caseHuman", "Password123!").Account!.Id;
+        _store.SelectRankedFaction(human, "order");
+        var bot = L12RankedBots.Ids[0];
+        _store.SettleRankedMatch("first", bot, human, 1);
+        _store.SettleRankedMatch("second", human, L12RankedBots.Ids[1], 0);
+
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(_root, "platform.db"), Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        db.Open();
+        using var query = db.CreateCommand();
+        query.CommandText = "SELECT snapshot_json FROM platform_state WHERE singleton_id=1";
+        var snapshot = Assert.IsType<string>(query.ExecuteScalar());
+        var validate = typeof(L12PlatformStore).GetMethod("DeserializeDataAndValidate",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.NotNull(validate.Invoke(null, [snapshot]));
+        void Reject(Action<JsonNode> edit)
+        {
+            var data = JsonNode.Parse(snapshot)!;
+            edit(data);
+            var error = Assert.Throws<TargetInvocationException>(() => validate.Invoke(null, [data.ToJsonString()]));
+            Assert.IsType<InvalidDataException>(error.InnerException);
+        }
+        void RejectReplacement(string id, string replacement)
+        {
+            // Change all references together, otherwise a seat mismatch could mask an invalid identity.
+            Reject(data =>
+            {
+                foreach (var field in new[] { "RankedIntegrityAudits", "RankedSettlements", "RankedSettlementProfileFacts" })
+                {
+                    var encoded = data[field]!.ToJsonString();
+                    var changed = encoded.Replace(id, replacement, StringComparison.Ordinal);
+                    Assert.NotEqual(encoded, changed);
+                    data[field] = JsonNode.Parse(changed);
+                }
+            });
+        }
+        RejectReplacement(bot, "ranked-bot-21");
+        RejectReplacement(bot, "RANKED-BOT-01");
+        RejectReplacement(human, "missing-player");
+        RejectReplacement(human, L12RankedBots.Ids[2]);
+        Reject(d => d["RankedIntegrityAudits"]![0]!["FirstAccountId"] = L12RankedBots.Ids[1]);
+        Reject(d => d["RankedIntegrityAudits"]![0]!["Winner"] = 0);
+        Reject(d => d["RankedIntegrityAudits"]![0]!["RewardHeld"] = true);
+        Reject(d => d["RankedIntegrityAudits"]!.AsArray().RemoveAt(0));
+        Reject(d => d["RankedSettlements"]![0]!["AccountId"] = L12RankedBots.Ids[1]);
+        Reject(d => d["RankedSettlements"]![0]!["SeasonId"] = "other-season");
+        Reject(d => d["RankedSettlements"]!.AsArray().Clear());
+        Reject(d => d["RankedSettlementProfileFacts"]![0]!["MatchId"] = "unrelated");
+        Reject(d => d["RankedSettlementProfileFacts"]![0]!["FirstAfter"]!["AccountId"] = human);
+        Reject(d => d["RankedSettlementProfileFacts"]!.AsArray().RemoveAt(0));
     }
 
     [Fact]
