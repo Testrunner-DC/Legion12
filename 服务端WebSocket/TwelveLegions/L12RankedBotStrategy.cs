@@ -3,7 +3,8 @@ namespace TwelveLegions.Server;
 // Consume the same player projection in training and ranked rooms.
 internal static class L12RankedBotStrategy
 {
-    internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000);
+    internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
+        int Style = 0, int GuardPlan = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent);
@@ -11,6 +12,11 @@ internal static class L12RankedBotStrategy
     internal sealed class Memory
     {
         private int _turn = -1;
+        public int Debuff { get; private set; } = 1000;
+        private int _attacks, _face, _defenses, _blocked;
+        // Track only this seat's public decisions. Repeated reads of a snapshot have no side effects.
+        public bool PreferFace(int percent) => (_attacks + 1) * percent >= 100 * _face + 50;
+        public bool PreferBlock(int percent) => (_defenses + 1) * percent >= 100 * _blocked + 50;
         public string? Previous { get; private set; }
         public HashSet<string> Attempted { get; } = new(StringComparer.Ordinal);
         public void Begin(int turn)
@@ -22,6 +28,10 @@ internal static class L12RankedBotStrategy
         }
         public void Record(L12Command cmd, L12GameSnapshot snap)
         {
+            if (cmd.Type == "activateAbility" && cmd.Ability == "medjedDebuff") Debuff = 1000;
+            if (cmd.CardInstanceIds is ["mode:strong"]) Debuff = 3000;
+            if (cmd.Type == "attack") { _attacks++; if (cmd.Target?.Type == "master") _face++; }
+            if (cmd.Type == "resolveDefense") { _defenses++; if (cmd.CardInstanceIds is { Count: > 0 }) _blocked++; }
             if (cmd.CardInstanceId is not { } id) return;
             Attempted.Add(id + "/" + cmd.Ability);
             if (cmd.Type == "playCard")
@@ -43,7 +53,23 @@ internal static class L12RankedBotStrategy
             int n = p.MinChoose;
             var options = ((IEnumerable<string>)p.ValidChoices).ToArray();
             List<string> chosen;
-            if (kind is "disaster-ban" or "disaster-pick")
+            var medjed = w.GuardPlan > 0 && (string?)p.SourceCardId == "S01-02M3";
+            var enemies = medjed ? ((object?[][])((dynamic)view.Players[1 - view.You]).field)
+                .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray() : [];
+            // The public trigger supplies only the owner's eligible tomb guards and the decline option.
+            if (medjed && options.Contains("mode:none") &&
+                ((L12CardInstance[])player.Graveyard).FirstOrDefault(c => c.CardId == "S01-0212" &&
+                    options.Contains(c.InstanceId)) is { } guard)
+                chosen = [guard.InstanceId];
+            else if (medjed && options.Contains("mode:strong") && (w.GuardPlan == 3 ||
+                w.GuardPlan == 2 && enemies.Any(c => c.CurrentTroops is > 1000 and <= 3000)))
+                chosen = ["mode:strong"];
+            else if (medjed && kind == "active-target" && n == 1 &&
+                enemies.Where(c => options.Contains(c.InstanceId)).OrderByDescending(c =>
+                    c.CurrentTroops <= memory.Debuff ? 10000 + c.CurrentTroops : -c.CurrentTroops)
+                    .FirstOrDefault() is { } target)
+                chosen = [target.InstanceId];
+            else if (kind is "disaster-ban" or "disaster-pick")
             {
                 var values = kind == "disaster-ban" ? model.Ban : model.Pick;
                 var data = (IReadOnlyDictionary<string, string>)p.Data;
@@ -94,7 +120,8 @@ internal static class L12RankedBotStrategy
         if (view.PendingDefense is L12PendingDefense defense)
         {
             var blocker = !defense.SureHit && defense.Target.Type == "master" && hand.Length >= Math.Max(3, 1 + defense.DefenseExtraDiscardRequired) &&
-                (defense.AttackValue >= w.BlockAt || model.DefensePercent >= 35)
+                (w.Style == 0 ? defense.AttackValue >= w.BlockAt || model.DefensePercent >= 35
+                    : defense.AttackValue >= 6000 || memory.PreferBlock(model.DefensePercent))
                 ? hand.Where(c => c.CardType == "legion" && c.CurrentTroops >= defense.AttackValue)
                     .OrderBy(c => c.CurrentTroops).FirstOrDefault() : null;
             return new("resolveDefense", CardInstanceIds: blocker == null ? [] : [blocker.InstanceId]);
@@ -159,7 +186,16 @@ internal static class L12RankedBotStrategy
             if (hand.Length == 0 && L12StructuredCardRules.RequiresStarterDisasterAttackDiscard(
                 (view.ActiveDisaster as L12CardInstance)?.CardId, attacker)) continue;
             var enemy = targets.FirstOrDefault(x => x != "master");
-            if (targets.Contains("master") && (enemy == null || model.FacePercent + w.AttackBias >= 50))
+            if (w.Style != 0 && enemy != null)
+            {
+                var trade = foes.Where(c => targets.Contains(c.InstanceId) && c.CurrentTroops <= attacker.CurrentTroops)
+                    .MaxBy(c => c.CurrentTroops);
+                enemy = trade?.InstanceId ?? enemy;
+                if (targets.Contains("master") && (memory.PreferFace(model.FacePercent)
+                    || (w.Style == 2 && trade == null)))
+                    return new("attack", id, Target: new("master"));
+            }
+            if (targets.Contains("master") && (enemy == null || w.Style == 0 && model.FacePercent + w.AttackBias >= 50))
                 return new("attack", id, Target: new("master"));
             if (enemy != null) return new("attack", id, Target: new("legion", enemy));
         }

@@ -161,7 +161,8 @@ public sealed partial class L12RoomManager
     private sealed record ProcessedActionRequest(bool Accepted, string? Error, long Revision);
 
     private sealed record MatchmakingEntry(Guid SessionId, string AccountId, string Mode,
-        L12PresetDeckDefinition Deck, DateTimeOffset JoinedAt, double HiddenRating, DateTimeOffset? BotDueAt=null);
+        L12PresetDeckDefinition Deck, DateTimeOffset JoinedAt, double HiddenRating, DateTimeOffset? BotDueAt=null,
+        L12RankedBots? ReservedPool = null);
 
     private sealed record MatchmakingObservation(Room Room, string RoomCode, string MatchId,
         L12PresetDeckDefinition? CustomDeck);
@@ -663,7 +664,9 @@ public sealed partial class L12RoomManager
         if (TryOperationsEntryBlock(sessionId, current, normalizedMode, out var pairingBlocked))
             return pairingBlocked.Concat(MatchmakingError(opponent.SessionId, "匹配期间运营规则已变更，请重新加入队列")).ToArray();
         var policy = normalizedMode == "ranked" ? current.ForRankedMatch(_utcNow()) : current.ForCasualMatch();
-        if (other.IsVirtual && BotPool?.Matches(policy)!=true) return RequeueMatchmakingPair(opponent,entry);
+        bool ReservationExpired(L12OperationsPolicySnapshot active) => other.IsVirtual &&
+            (opponent.ReservedPool is null || BotPool?.ForAdmission(active, _utcNow()) != opponent.ReservedPool);
+        if (ReservationExpired(policy)) return RequeueMatchmakingPair(opponent,entry);
         var firstDeckValid = L12DeckValidator.TryValidatePreset(_catalog, entry.Deck, out var firstError,
             policy.CardRestrictions);
         var secondDeckValid = L12DeckValidator.TryValidatePreset(_catalog, opponent.Deck, out var secondError,
@@ -703,6 +706,8 @@ public sealed partial class L12RoomManager
         catch { return RequeueMatchmakingPair(opponent, entry, "建立匹配房间失败"); }
         if (normalizedMode == "ranked" && RankedMatchmakingBeforeFinalAdmissionInjector is { } beforeAdmission)
             await beforeAdmission(); // Test seam before any Room/platform gate or membership mutation.
+        if (other.IsVirtual && ReservationExpired(CaptureOperationsPolicy()))
+            return RequeueMatchmakingPair(opponent,entry);
         _ = TryGetMatchmakingObservation(other, out var tentativeOtherObservation);
         _ = TryGetMatchmakingObservation(session, out var tentativeSessionObservation);
         var observationRooms = new[] { tentativeOtherObservation?.Room, tentativeSessionObservation?.Room }

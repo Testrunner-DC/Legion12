@@ -30,7 +30,8 @@ public sealed partial class RankedBotTrainingTests
     private static readonly Weights Baseline = new(50, 5, 0);
     private sealed record Outcome(int Value, int Commands, int Plays, int Attacks, int Responses, int Rejected, int Abilities);
     private static Outcome Spar(L12OperationsPolicySnapshot policy, Selection[] picks, Model[] models,
-        int index, int rival, int seat, int seed, Weights weights, List<double> timings, HashSet<string> seen)
+        int index, int rival, int seat, int seed, Weights weights, List<double> timings, HashSet<string> seen,
+        Weights[]? opponents = null, Action<L12Command, L12GameSnapshot>? observe = null)
     {
         int[] order = seat == 0 ? [index, rival] : [rival, index];
         var g = new L12GameEngine(Catalog, "local-" + seed, "OFFLINE", seed, ["A", "B"],
@@ -43,9 +44,14 @@ public sealed partial class RankedBotTrainingTests
         int rejected = 0, abilities = 0;
         bool checkedHidden = false;
         int commands = 0, attacks = 0, plays = 0, responses = 0;
+        int turn = -1, turnCommands = 0;
         while (s.Phase != L12Phase.GameOver)
         {
-            if (++commands > 500) throw new InvalidOperationException($"stalled {seed} {s.PendingPrompts.FirstOrDefault()?.Continuation}");
+            if (turn != s.TurnSerial) { turn = s.TurnSerial; turnCommands = 0; }
+            // Full prior-policy opponents can sustain long games. Require ongoing turn
+            // progress past 500 commands and cap both a single turn and the whole game.
+            int limit = opponents == null ? 500 : Math.Clamp(20 * s.TurnSerial, 500, 1500);
+            if (++commands > limit || ++turnCommands > 150) throw new InvalidOperationException($"stalled {index}/{rival}/{seat}/{seed} turn={s.TurnSerial} attacks={attacks} plays={plays} rejected={rejected} abilities={abilities} {s.PendingPrompts.FirstOrDefault()?.Continuation}");
             if (s.ActiveDisaster is { } disaster)
             {
                 Assert.Contains(disaster.CardId, policy.DisasterCardIds);
@@ -57,13 +63,14 @@ public sealed partial class RankedBotTrainingTests
             var snapshot = g.SnapshotFor(actor);
             string? context = s.PendingPrompts.FirstOrDefault()?.Continuation;
             var started = Stopwatch.GetTimestamp();
-            var command = Decide(Catalog, snapshot, models[order[actor]], actor == seat ? weights : Baseline, memory[actor]);
+            var actingWeights = actor == seat ? weights : opponents?[order[actor]] ?? Baseline;
+            var command = Decide(Catalog, snapshot, models[order[actor]], actingWeights, memory[actor]);
             if (!checkedHidden && command.Type == "mulligan")
             {
                 var rivalState = s.Players[1 - actor];
                 Assert.NotEmpty(rivalState.Hand);
                 (rivalState.Hand[0], rivalState.Library[^1]) = (rivalState.Library[^1], rivalState.Hand[0]);
-                var shadow = Decide(Catalog, g.SnapshotFor(actor), models[order[actor]], actor == seat ? weights : Baseline, new());
+                var shadow = Decide(Catalog, g.SnapshotFor(actor), models[order[actor]], actingWeights, new());
                 Assert.Equal(JsonSerializer.Serialize(command), JsonSerializer.Serialize(shadow));
                 (rivalState.Hand[0], rivalState.Library[^1]) = (rivalState.Library[^1], rivalState.Hand[0]);
                 checkedHidden = true;
@@ -85,6 +92,7 @@ public sealed partial class RankedBotTrainingTests
                 rejected++;
                 continue;
             }
+            if (result.Accepted && actor == seat) observe?.Invoke(command,snapshot);
             if (result.Accepted && command.Type == "activateAbility") abilities++;
             if (!result.Accepted) throw new InvalidOperationException($"{index}/{rival}/{seat}/{seed} {command.Type} {command.Ability} {context} {last[actor]} {result.Error}");
         }

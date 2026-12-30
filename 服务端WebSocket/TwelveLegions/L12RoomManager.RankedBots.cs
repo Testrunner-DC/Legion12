@@ -20,7 +20,8 @@ public sealed partial class L12RoomManager
     // Called after human pairing under the same session recovery gate. Never queue virtual sessions.
     private async Task<MatchmakingEntry?> ReserveRankedBotAsync(MatchmakingEntry entry, L12OperationsPolicySnapshot policy)
     {
-        if (BotPool is not { } pool || entry.BotDueAt is not { } due || due > _utcNow() || !policy.IsSeasonDisasterModeAvailable(_utcNow()) || !pool.Matches(policy))
+        var now = _utcNow();
+        if (entry.BotDueAt is not { } due || due > now || BotPool?.ForAdmission(policy, now) is not { } pool)
             return null;
         var occupied = _sessions.Values.Where(s => s.IsVirtual && L12RankedBots.IsBot(s.AccountId)
             && s.RoomCode is { } code && _rooms.TryGetValue(code, out var room)
@@ -37,7 +38,7 @@ public sealed partial class L12RoomManager
             if (!IsQueueEntryValid(entry) || !_matchmaking.Remove(entry)) return null;
             if (!_sessions.TryAdd(session.Id, session)) throw new InvalidOperationException("排位陪练席位冲突");
         }
-        return new(session.Id, id, "ranked", pool.For(id).Deck, entry.JoinedAt, 1500);
+        return new(session.Id, id, "ranked", pool.For(id).Deck, entry.JoinedAt, 1500, ReservedPool: pool);
     }
 
     private async Task TickRankedBotsAsync(DateTimeOffset now, List<OutgoingMessage> messages)
@@ -67,7 +68,8 @@ public sealed partial class L12RoomManager
                     }
                     if (now < turn.Due) continue;
                     var snapshot = game.SnapshotFor(0);
-                    var model = pool != null && pool.Matches(room.OperationsPolicy!) ? pool.For(bot.AccountId!) : null;
+                    // Existing games retain the admission policy even after a season boundary.
+                    var model = pool?.Resolve(room.OperationsPolicy!)?.For(bot.AccountId!);
                     command = L12RankedBotStrategy.Decide(_catalog, snapshot, model?.Model ?? RecoveryModel, model?.Weights ?? RecoveryWeights, turn.Memory);
                     turn.Memory.Record(command, snapshot);
                     turn.Busy = true;

@@ -117,6 +117,178 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
     }
 
     [Fact]
+    public void MedjedUsesVisibleGuardAfterDamageWithoutReadingHiddenCards()
+    {
+        var basis = _catalog.DeckAt(0);
+        var deck = new L12PresetDeckDefinition { Name = "guard", MasterId = "S01-02M3",
+            CardIds = [.. basis.CardIds], MoraleIds = [.. basis.MoraleIds], SpecialIds = [] };
+        var game = new L12GameEngine(_catalog,"guard","guard",46,["A","B"],[deck,deck],
+            skipPreparation:true,stateFormatVersion:L12PersistenceContract.CurrentStateFormatVersion);
+        var state = game.State;
+        state.Phase = L12Phase.Main;
+        state.Round = 2;
+        state.TurnSerial = 4;
+        state.ActivePlayer = 1;
+        object? Call(string method, params object[] args) => typeof(L12GameEngine)
+            .GetMethods(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+            .Single(m => m.Name == method && m.GetParameters().Length == args.Length).Invoke(game,args);
+        var guard = state.Players[0].Graveyard.First(c => c.CardId == "S01-0212");
+        Call("QueueS1MasterDamageReaction",0,1,true);
+        var bot = Pool().For(L12RankedBots.Ids[0]);
+        var memory = new L12RankedBotStrategy.Memory();
+        var w = bot.Weights with { GuardPlan = 2 };
+        L12Command Decide() => L12RankedBotStrategy.Decide(_catalog,game.SnapshotFor(0),bot.Model,w,memory);
+        var command = Decide();
+        Assert.Contains(guard.InstanceId, command.CardInstanceIds!);
+        var other = state.Players[1];
+        other.Hand.Clear();
+        Assert.Equal(command.CardInstanceIds,Decide().CardInstanceIds);
+        for (int step=0; step<12 && !state.Players[0].Field.Any(row=>row.Contains(guard)); step++)
+        {
+            var actor=state.PendingPrompts.FirstOrDefault()?.PlayerIndex ?? state.ActivePlayer;
+            var snap=game.SnapshotFor(actor);
+            var cmd=L12RankedBotStrategy.Decide(_catalog,snap,bot.Model,w,memory);
+            memory.Record(cmd,snap);
+            var applied=game.Handle(actor,cmd);
+            Assert.True(applied.Accepted,applied.Error);
+        }
+        Assert.Contains(guard,state.Players[0].Field.SelectMany(row=>row));
+        Assert.False(guard.Tapped);
+    }
+
+    [Fact]
+    public void VerifyLocalCutoverBundle()
+    {
+        if (Environment.GetEnvironmentVariable("L12_BOT_CUTOVER_TEST") is not { } directory) return;
+        var combined = Assert.IsType<L12RankedBots>(L12RankedBots.Load(_catalog,directory));
+        var current = _store.CaptureOperationsPolicy();
+        var future = JsonSerializer.Deserialize<PolicyInput>(File.ReadAllText(Path.Join(directory,"next","season.json")),Json)!;
+        var active = current with
+        {
+            Season = new(future.SeasonId,future.SeasonId,"active",future.StartsAt,future.EndsAt),
+            DisasterCardIds = future.Disasters, CardRestrictions = future.Restrictions
+        };
+        var before = combined.ForAdmission(current,Unlock.AddSeconds(-1));
+        var unlocked = combined.ForAdmission(current,Unlock);
+        var next = combined.ForAdmission(active,future.StartsAt);
+        Assert.NotNull(before);
+        Assert.NotNull(unlocked);
+        Assert.NotNull(next);
+        Assert.NotSame(before,unlocked);
+        Assert.NotSame(unlocked,next);
+        Assert.Null(combined.ForAdmission(active,future.StartsAt.AddTicks(-1)));
+        Assert.Null(combined.ForAdmission(active,future.EndsAt));
+        Assert.Null(combined.ForAdmission(active with { CardRestrictions = [] },future.StartsAt));
+        foreach (var selected in new[]{before,unlocked,next})
+            Assert.Equal(6,L12RankedBots.Ids.Select(id => selected.For(id).Deck.MasterId).Distinct().Count());
+    }
+
+    private sealed record PolicyInput(string SeasonId, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
+        string[] Disasters, L12CardRestrictionConfig[] Restrictions);
+
+    private static readonly DateTimeOffset Unlock = new(2027, 1, 1, 0, 0, 0, TimeSpan.FromHours(8));
+
+    [Fact]
+    public void ModelSelectionRequiresTheEffectivePolicyAndPinsStartedGames()
+    {
+        var policy = _store.CaptureOperationsPolicy();
+        var locked = policy.ForRankedMatch(Unlock.AddTicks(-1));
+        var released = policy.ForRankedMatch(Unlock);
+        var upcoming = released with { Season = new("future","future","active",Unlock.AddHours(6),Unlock.AddDays(30)) };
+        var entries = new[] { Pool().For(L12RankedBots.Ids[0]) };
+        var unlocked = new L12RankedBots(released, entries);
+        var next = new L12RankedBots(upcoming, entries);
+        var all = new L12RankedBots(locked, entries, unlocked, next);
+        Assert.Throws<InvalidDataException>(() => new L12RankedBots(locked, entries, unlocked, unlocked));
+        Assert.Same(all, all.ForAdmission(policy,Unlock.AddTicks(-1)));
+        Assert.Same(unlocked, all.ForAdmission(policy,Unlock));
+        Assert.Null(all.ForAdmission(upcoming,Unlock.AddHours(6).AddTicks(-1)));
+        Assert.Null(all.ForAdmission(upcoming with {Season = upcoming.Season with {Status="draft"}},Unlock.AddHours(6)));
+        Assert.Same(next, all.ForAdmission(upcoming,Unlock.AddHours(6)));
+        Assert.Null(all.ForAdmission(upcoming,Unlock.AddDays(30)));
+        Assert.Null(all.ForAdmission(upcoming with { DisasterCardIds = upcoming.DisasterCardIds.Reverse().ToArray() },Unlock.AddDays(1)));
+        Assert.Null(all.ForAdmission(upcoming with { CardRestrictions = [new("EX02-0001",0)] },Unlock.AddDays(1)));
+        Assert.Same(all,all.Resolve(locked));
+        Assert.Same(next,all.Resolve(upcoming));
+    }
+
+    [Fact]
+    public async Task CrossingUnlockDuringReservationRequeuesWithoutConsumingQuota()
+    {
+        await _recorder.InitializeAsync();
+        _now = Unlock.AddMinutes(-10);
+        var before = Pool();
+        var after = _store.CaptureOperationsPolicy().ForRankedMatch(Unlock);
+        var all = new L12RankedBots(_store.CaptureOperationsPolicy().ForRankedMatch(_now),
+            [before.For(L12RankedBots.Ids[0])], new L12RankedBots(after,[before.For(L12RankedBots.Ids[0])]));
+        var manager = new L12RoomManager(_catalog,_recorder,_store,()=>_now) {BotPool=all};
+        var human = Human(manager,"clockseat");
+        await manager.JoinMatchmakingAsync(human.Session,"ranked",null);
+        _now=Unlock.AddSeconds(-1);
+        manager.RankedMatchmakingBeforeFinalAdmissionInjector = () => { _now=Unlock; return Task.CompletedTask; };
+        Assert.Null(Match(await manager.PollMatchmakingAsync(human.Session),human.Session));
+        Assert.Equal(Unlock,_now);
+        Assert.Empty(await _recorder.BotStartsAsync(human.Id,_now));
+        manager.RankedMatchmakingBeforeFinalAdmissionInjector = null;
+        Assert.NotNull(Match(await manager.PollMatchmakingAsync(human.Session),human.Session));
+        Assert.Single(await _recorder.BotStartsAsync(human.Id,_now));
+        await manager.HandleActionAsync(human.Session,JsonSerializer.SerializeToElement(new {type="surrender"}));
+    }
+
+    [Fact]
+    public void PlacedPlayersExchangeRankAndKeepTheirRatingsAcrossRestart()
+    {
+        const string name = "rankcheck";
+        var human = _store.Register(name,"Password123!").Account!.Id;
+        var bot = L12RankedBots.Ids[3];
+        _store.SelectRankedFaction(human,"order");
+        var hidden = _store.HiddenRating(human);
+        for (int i=0; i<16; i++)
+            _store.SettleRankedMatch($"placed-{i}",bot,human,i%2);
+        var botHidden = _store.HiddenRating(bot);
+        var db = Reopen();
+        var transitions = new List<object>();
+        var leaders = new HashSet<string>();
+        foreach (int winner in new[]{1,1,1,0,0,0})
+        {
+            string id = "after-placement-" + transitions.Count;
+            var a = db.RankedOverview(human).Profile;
+            var b = db.RankedOverview(bot).Profile;
+            Assert.True(a.Placed && b.Placed);
+            db.SettleRankedMatch(id,bot,human,winner,"S01-01M2","S01-04M1");
+            db = Reopen();
+            db.SettleRankedMatch(id,bot,human,winner,"S01-01M2","S01-04M1");
+            var board = db.RankedLeaderboard();
+            var real = Assert.Single(board,x => x.Username==name);
+            var ai = Assert.Single(board,x => x.Username==L12RankedBots.Name(bot));
+            var ra = db.RankedOverview(human).Profile;
+            var rb = db.RankedOverview(bot).Profile;
+            Assert.Equal(ra.SevenValue,real.SevenValue);
+            Assert.Equal(rb.SevenValue,ai.SevenValue);
+            Assert.Equal(a.Wins+winner,real.Wins);
+            Assert.Equal(b.Wins+1-winner,ai.Wins);
+            Assert.Equal(a.Losses+1-winner,real.Losses);
+            Assert.Equal(b.Losses+winner,ai.Losses);
+            Assert.True(winner==1 ? real.SevenValue>a.SevenValue && ai.SevenValue<b.SevenValue
+                : real.SevenValue<a.SevenValue && ai.SevenValue>b.SevenValue);
+            Assert.Equal(hidden,db.HiddenRating(human));
+            Assert.Equal(botHidden,db.HiddenRating(bot));
+            Assert.Contains(id,db.ReadCommittedStatisticsExclusions().MatchIds);
+            Assert.Contains(id,db.RankedIntegrityExcludedMatchIds());
+            Assert.Null(ai.FavoriteMasterId);
+            Assert.Null(real.FavoriteMasterId);
+            if (real.SevenValue!=ai.SevenValue)
+                Assert.Equal(real.SevenValue>ai.SevenValue,real.Rank<ai.Rank);
+            leaders.Add(board.First().Username);
+            transitions.Add(new {winner, humanBefore=a.SevenValue, botBefore=b.SevenValue,
+                humanAfter=real.SevenValue, botAfter=ai.SevenValue, humanRank=real.Rank, botRank=ai.Rank});
+        }
+        Assert.Equal(2,leaders.Count);
+        if (Environment.GetEnvironmentVariable("L12_RANKED_SCORE_PROOF") is { } path)
+            File.WriteAllText(path,JsonSerializer.Serialize(transitions,Json));
+    }
+
+    [Fact]
     public void ReopenKeepsBothSeatOrdersDrawsAndInvalidations()
     {
         var human = _store.Register("reloadHuman", "Password123!").Account!.Id;
@@ -218,11 +390,13 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
     {
         if (Environment.GetEnvironmentVariable("L12_BOT_BENCHMARK") is not { } input) return;
         int count = int.Parse(input);
+        var placedProof = Environment.GetEnvironmentVariable("L12_PLACED_ROOM_PROOF");
+        if (placedProof != null) Assert.Equal(1,count);
         Assert.Contains(count, new[] { 1, 3, 6 });
         var directory = Environment.GetEnvironmentVariable("L12_OFFLINE_MODEL_TEST");
         var pool = Assert.IsType<L12RankedBots>(L12RankedBots.Load(_catalog, directory));
-        _now = new DateTimeOffset(2026, 12, 30, 11, 30, 0, TimeSpan.FromHours(8));
-        Assert.True(pool.Matches(_store.CaptureOperationsPolicy().ForRankedMatch(_now)));
+        _now = placedProof == null ? Unlock.AddDays(-2).AddHours(11.5) : Unlock.AddHours(1);
+        var selected = Assert.IsType<L12RankedBots>(pool.ForAdmission(_store.CaptureOperationsPolicy(),_now));
         await _recorder.InitializeAsync();
         var manager = new L12RoomManager(_catalog, _recorder, _store, () => _now)
             { BotPool = pool, RankedBotRoomLimit = count };
@@ -247,7 +421,14 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
             var game = map.Cast<object>().Select(pair => pair.GetType().GetProperty("Value")!.GetValue(pair)!)
                 .Select(room => (L12GameEngine)room.GetType().GetProperty("Game")!.GetValue(room)!)
                 .Single(g => g.State.MatchId == match);
-            rooms.Add((human.Id, human.Session, match, game, pool.For(bot), new()));
+            // In a fresh test store seed only the selected pair's placement history
+            // before the first command. The new match goes through normal room settlement.
+            if (placedProof != null)
+            {
+                for (int n=0; n<16; n++) _store.SettleRankedMatch("fixture-"+n,bot,human.Id,n%2);
+                Assert.True(_store.RankedOverview(human.Id).Profile.Placed && _store.RankedOverview(bot).Profile.Placed);
+            }
+            rooms.Add((human.Id, human.Session, match, game, selected.For(bot), new()));
         }
 
         var times = new List<double>();
@@ -259,7 +440,7 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
         var maxResident = memoryAtStart;
         var allocated = GC.GetTotalAllocatedBytes(true);
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        for (int tick = 0; tick < 120; tick++)
+        for (int tick = 0; tick < (placedProof == null ? 120 : 2400); tick++)
         {
             _now = _now.AddSeconds(1);
             var active = rooms.Where(r => r.Game.State.Phase != L12Phase.GameOver).ToArray();
@@ -298,6 +479,22 @@ public sealed class RankedBotRoomTests : IAsyncDisposable
         Assert.True(botRevisions >= count * 3 && humanRevisions >= count * 3);
         foreach (var room in rooms)
         {
+            if (placedProof != null)
+            {
+                Assert.Equal(L12Phase.GameOver,room.Game.State.Phase);
+                var db = Reopen();
+                var bot = bots.Single();
+                var a = db.RankedSettlement(room.Match,room.Human)!;
+                var b = db.RankedSettlement(room.Match,bot)!;
+                Assert.False(a.Placement || b.Placement);
+                Assert.NotEqual(a.Won,b.Won);
+                Assert.Equal(a.After,db.RankedLeaderboard().Single(x=>x.Username=="probe000").SevenValue);
+                Assert.Equal(b.After,db.RankedLeaderboard().Single(x=>x.Username==L12RankedBots.Name(bot)).SevenValue);
+                Assert.DoesNotContain(room.Match,(await _recorder.ListRankedAnalyticsMatchesAsync()).Select(x=>x.MatchId));
+                File.WriteAllText(placedProof,JsonSerializer.Serialize(new {room.Game.State.Round,room.Game.State.Winner,
+                    room.Game.State.WinnerReason,botRevisions,humanRevisions,humanRejected,
+                    human=new {a.Before,a.After,a.Delta},opponent=new {b.Before,b.After,b.Delta}},Json));
+            }
             if (room.Game.State.Phase != L12Phase.GameOver)
                 await manager.HandleActionAsync(room.Session, JsonSerializer.SerializeToElement(new { type = "surrender" }));
             Assert.NotNull(_store.RankedSettlement(room.Match, room.Human));

@@ -23,12 +23,26 @@ internal sealed class L12RankedBots
         Weights Baseline, int Before, int After);
     private sealed record SeasonFile(string SeasonId, long Revision, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt,
         string[] Disasters, L12CardRestrictionConfig[] Restrictions);
+    // All packages are loaded once. Only the live, effective ranked policy can select one.
+    private readonly List<L12RankedBots> _alternatives = [];
+    internal L12RankedBots? Resolve(L12OperationsPolicySnapshot policy) =>
+        Matches(policy) ? this : _alternatives.FirstOrDefault(pool => pool.Matches(policy));
+
+    internal L12RankedBots? ForAdmission(L12OperationsPolicySnapshot policy, DateTimeOffset now) =>
+        policy.IsSeasonDisasterModeAvailable(now) ? Resolve(policy.ForRankedMatch(now)) : null;
+
     private readonly Entry[] _entries;
     private readonly L12OperationsPolicySnapshot _policy;
-    internal L12RankedBots(L12OperationsPolicySnapshot policy, Entry[] entries)
+    internal L12RankedBots(L12OperationsPolicySnapshot policy, Entry[] entries, params L12RankedBots[] alternatives)
     {
         _policy = policy;
         _entries = entries;
+        foreach (var candidate in alternatives)
+        {
+            if (Resolve(candidate._policy) != null)
+                throw new InvalidDataException("排位陪练配置重复");
+            _alternatives.Add(candidate);
+        }
     }
     internal Entry For(string id) => _entries[Array.IndexOf(Ids, id) % _entries.Length];
     private static IEnumerable<string> Rules(L12OperationsPolicySnapshot policy) =>
@@ -54,6 +68,15 @@ internal sealed class L12RankedBots
     {
         if (string.IsNullOrWhiteSpace(directory)) return null;
         if (!Path.IsPathFullyQualified(directory)) throw new InvalidDataException("需要绝对路径");
+        var alternatives = new[] { "unlocked", "next" }.Select(name => Path.Combine(directory, name))
+            .Where(Directory.Exists).Select(folder => LoadOne(catalog, folder)).ToArray();
+        return LoadOne(catalog, directory, alternatives);
+    }
+
+    private static L12RankedBots LoadOne(L12Catalog catalog, string directory, params L12RankedBots[] alternatives)
+    {
+        static bool Invalid(Weights? w) => w is null || w.TransformAt is < 2 or > 8 ||
+            w.Style is < 0 or > 2 || w.GuardPlan is < 0 or > 3;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");
@@ -75,11 +98,10 @@ internal sealed class L12RankedBots
             if (data.VersionId != $"offline-{season.SeasonId}-{season.Revision}" || data.Selection.Deck.MasterId != master
                 || !L12DeckValidator.TryValidatePreset(catalog, data.Selection.Deck, out _, season.Restrictions)
                 || data.Model is not { Keep: not null, Opening: not null, Combo: not null, Ban: not null, Pick: not null, Response: not null }
-                || data.Baseline is null || data.Candidate is null
-                || data.Candidate.TransformAt is < 2 or > 8 || data.Baseline.TransformAt is < 2 or > 8)
+                || Invalid(data.Candidate) || Invalid(data.Baseline))
                 throw new InvalidDataException("排位机器人训练版本或构筑无效");
             return new Entry(data.Selection.Deck, data.Model, data.After >= data.Before ? data.Candidate : data.Baseline);
-        }).ToArray());
+        }).ToArray(), alternatives);
     }
 }
 
