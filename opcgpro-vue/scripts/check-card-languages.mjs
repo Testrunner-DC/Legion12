@@ -14,10 +14,24 @@ assert(out)
 const fixture = `
 import {createApp,h,shallowRef,nextTick} from 'vue'
 import Detail from '/src/l12/CardDetailContent.vue'
+import Archive from '/src/l12/CardArchive.vue'
+import Settings from '/src/l12/site/L12SettingsModal.vue'
+import {loadCardArchiveCatalog} from '/src/l12/decks.ts'
 import '/src/style.css'
+const archive=shallowRef(false), settings=shallowRef(false)
+window.openSettings=value=>{settings.value=value}
+window.catalog=async()=>{
+  card.value=undefined
+  archive.value=true
+  document.querySelector('#app').className='catalog-test'
+  return await loadCardArchiveCatalog()
+}
 const card=shallowRef()
 window.show=async c=>{card.value=c;await nextTick()}
-createApp({render:()=>card.value?h(Detail,{card:card.value}):null}).mount('#app')
+createApp({render:()=>[
+  settings.value?h(Settings,{onClose:()=>settings.value=false}):null,
+  archive.value?h(Archive):card.value?h(Detail,{card:card.value}):null
+]}).mount('#app')
 `
 const server = await createServer({root, configLoader:'runner', server:{host:'127.0.0.1',port:0},
   plugins:[{name:'card-text-test',
@@ -26,7 +40,7 @@ const server = await createServer({root, configLoader:'runner', server:{host:'12
     configureServer(server){server.middlewares.use((req,res,next)=>{
       if(req.url!=='/__copy')return next()
       res.setHeader('Content-Type','text/html')
-      res.end('<meta charset="utf-8"><style>body{color:white;background:#111e27}#app{display:block!important;width:min(100vw,340px);height:100dvh;overflow:auto;padding:14px;box-sizing:border-box}</style><main id="app" class="archive-detail"></main><script type="module" src="/__copy.js"></script>')
+      res.end('<meta charset="utf-8"><style>body{color:white;background:#111e27}#app{display:block!important;width:min(100vw,340px);height:100dvh;overflow:auto;padding:14px;box-sizing:border-box}#app.catalog-test{width:100vw;padding:0}body{margin:0}</style><main id="app" class="archive-detail"></main><script type="module" src="/__copy.js"></script>')
     })}
   }]})
 const data = path.resolve(root,'../服务端WebSocket/TwelveLegions/Data')
@@ -42,6 +56,14 @@ try {
   let loads=0
   await page.route('**/*',route=>{
     const u=new URL(route.request().url())
+    const assets=process.env.L12_QA_CARD_ASSETS
+    if(assets && u.pathname.startsWith('/card-assets/')){
+      const base=path.resolve(assets)
+      const file=path.resolve(base,u.pathname.slice('/card-assets/'.length))
+      if(file.startsWith(base+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile())return route.fulfill({path:file})
+    }
+    if(u.pathname==='/api/alternate-arts')return route.fulfill({json:[]})
+    if(u.pathname==='/api/gallery/presentation')return route.fulfill({json:{regularCards:[],filterProducts:[]}})
     if(u.pathname.endsWith('/i18n/cards.json'))loads++
     if(u.hostname!=='127.0.0.1'||route.request().resourceType()==='image')return route.abort()
     return route.continue()
@@ -51,11 +73,15 @@ try {
   const sample=cards.find(c=>c.id==='S01-0001')
   const display=c=>page.evaluate(c=>window.show(c),c)
   await display(sample)
-  const select=page.locator('select.card-text-language')
-  await select.waitFor({ timeout: 6000 })
+  async function language(lang){
+    await page.evaluate(()=>window.openSettings(true))
+    await page.locator('.language-row select').selectOption(lang)
+    await page.waitForFunction(l=>document.documentElement.lang===(l==='zh'?'zh-CN':l),lang)
+    await page.evaluate(()=>window.openSettings(false))
+  }
   assert.equal(loads,0)
   for(const lang of ['zh','en','ja']){
-    await select.selectOption(lang)
+    await language(lang)
     await page.waitForFunction(l=>document.querySelector('h2')?.textContent===l,db[sample.id][lang][0])
     const issues=await page.evaluate(async({cards,lang,db})=>{
       const errors=[]
@@ -81,12 +107,84 @@ try {
   for(const delta of [{effect:'新勘误'},{nameZh:'新名称'},{hidden:true},{galleryStandalone:true},{id:'TEST-00'}]){
     const c={...sample,...delta}
     await display(c)
-    assert.equal(await page.locator('h2').textContent(),c.nameZh)
+    assert.equal(await page.locator('h2').textContent(),delta.effect ? db[sample.id].ja[0] : c.nameZh)
     assert.equal(await page.locator('.l12-effect-body').textContent(),c.effect)
   }
   await display(sample)
-  await select.selectOption('zh')
+  await language('zh')
   assert.equal(await page.locator('h2').textContent(),sample.nameZh)
+  await page.setViewportSize({width:1604,height:1200})
+  const catalog=await page.evaluate(()=>window.catalog())
+  const tiles=page.locator('.archive-card > span')
+  await tiles.first().waitFor()
+  await language('ja')
+  const byNumber=new Map(catalog.map(c=>[c.number,c]))
+  const expected=(card,lang)=>(db[card.id]??db[card.archiveBaseCardId])[lang][0]
+  for(const c of catalog)assert.equal(expected(c,'zh'),c.nameZh,c.id+' base name')
+  async function waitForCard(selector){
+    if(!process.env.L12_QA_CARD_ASSETS)return
+    await page.waitForFunction(async selector=>{
+      const img=document.querySelector(selector)
+      if(!img?.complete || img.naturalWidth<300 || !img.currentSrc.includes('EX02-0001'))return false
+      // The preview is replaced by a high-resolution image on the next frame.
+      try{await img.decode()}catch{return false}
+      return img.isConnected && img===document.querySelector(selector) && img.naturalWidth>=900
+    },selector,{timeout:6000})
+  }
+  const search=page.locator('.archive-search input')
+  for(const lang of ['ja','en','zh']){
+    await language(lang)
+    const name=db['EX02-0001'][lang][0]
+    const first=page.locator('.archive-card').first()
+    assert.equal(await tiles.first().textContent(),name)
+    assert.equal(await tiles.first().getAttribute('title'),name)
+    assert.ok((await first.getAttribute('aria-label')).startsWith(name))
+    await first.press('Space')
+    assert.equal(await page.locator('.archive-detail h2').textContent(),name)
+    assert.equal(await page.locator('.card-detail-copy select').count(),0)
+    assert.equal(await page.locator('.archive-detail .archive-decks b').textContent(),
+      {zh:'收录产品',en:'Included in',ja:'収録商品'}[lang])
+    const list=await page.locator('.archive-card').evaluateAll(nodes=>nodes.map(el=>[
+      el.querySelector('small').textContent.split(' · ')[0],el.querySelector('span[title]').textContent]))
+    let verified=0
+    for(const [number,title] of list){
+      const card=byNumber.get(number)
+      assert.ok(card,'archive number '+number)
+      assert.equal(title,expected(card,lang),number)
+      verified++
+    }
+    assert.equal(verified,list.length)
+    assert.ok(verified>=300)
+    console.log(lang,verified,'catalog rows',name)
+    await waitForCard('.archive-detail-image img')
+    await page.screenshot({path:path.join(out,'archive-'+lang+'.png')})
+    const sort=page.locator('.archive-filter-fields select').last()
+    await sort.selectOption('name')
+    const sorted=await tiles.allTextContents()
+    // Use the browser's collation data; Node may bundle a different ICU version.
+    const byTitle=await page.evaluate(({names,locale})=>names.sort(new Intl.Collator(locale).compare),
+      {names:list.map(([,title])=>title),locale:lang==='zh'?'zh-CN':lang})
+    assert.deepEqual(sorted,byTitle)
+    await sort.selectOption('number')
+    for(const term of [name,'宝藏猎人','EX02-0001']){
+      await search.fill(term)
+      assert.equal(await tiles.first().textContent(),name)
+    }
+    await search.fill('')
+    await page.locator('#archive-gallery-tab').click()
+    await tiles.first().waitFor()
+    await page.locator('.archive-gallery-card').first().press('Space')
+    assert.equal(await tiles.first().textContent(),await page.locator('.archive-detail h2').textContent())
+    await page.locator('#archive-catalog-tab').click()
+  }
+  await language('ja')
+  await page.setViewportSize({width:390,height:844})
+  await page.locator('.archive-card').first().click()
+  await page.locator('.archive-modal h2').waitFor()
+  assert.equal(await page.locator('.archive-modal h2').textContent(),db['EX02-0001'].ja[0])
+  assert.equal(await page.locator('.archive-modal select').count(),0)
+  await waitForCard('.archive-modal-image img')
+  await page.screenshot({path:path.join(out,'archive-mobile-ja.png')})
   assert.deepEqual(errors,[])
   console.log('PASS',cards.length,'x 3 languages, lazy load, source fallback, hidden and standalone guards')
 } finally {

@@ -75,6 +75,23 @@ try {
     })
     await page.goto(`http://127.0.0.1:${port}/decks?tab=plaza`)
     await page.locator('.plaza-grid article').first().waitFor()
+    const covers=page.locator('.plaza-grid .deck-cover__copy').first()
+    const deckName=await covers.locator('b').innerText()
+    const legal=await page.locator('.plaza-grid .season-compliance').first().evaluate(el=>el.classList.contains('compliant'))
+    for(const [lang,yes,no,unit] of [['ja','今シーズン使用可','今シーズン使用不可','士気'],
+        ['en','Legal this season','Not legal this season','Cost Cards'],['zh','符合本赛季','不符合本赛季','士气']]){
+      await page.evaluate(async l=>(await import('/src/l12/i18n/language.ts')).setLanguage(l),lang)
+      assert.equal(await page.locator('.plaza-grid .season-compliance').first().textContent(),legal?yes:no)
+      assert.equal(await covers.locator('b').innerText(),deckName)
+      assert.ok((await covers.locator('em').textContent()).includes(unit))
+      const overlap=await page.locator('.plaza-grid footer').evaluateAll(nodes=>nodes.some(n=>{
+        const s=n.querySelector('.season-compliance').getBoundingClientRect()
+        const a=n.querySelector('.plaza-card-actions').getBoundingClientRect()
+        return s.right>a.left+1 && a.right>s.left+1 && s.bottom>a.top+1 && a.bottom>s.top+1
+      }))
+      assert.equal(overlap,false,lang+' season status overlaps controls at '+width)
+      if(lang==='ja')await page.locator('.plaza-grid article').first().screenshot({path:path.join(out,'deck-'+width+'-ja.png')})
+    }
     const targetFaction = await page.evaluate(async () => (await (await import('/src/l12/decks.ts')).loadDeckCatalog()).find(c=>c.id===window.targetMaster).faction)
     const targetCardName = await page.evaluate(async () => {
       const decks = await import('/src/l12/decks.ts')

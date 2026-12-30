@@ -43,6 +43,7 @@ async function fixture(sourceKind='legacy'){
   const script=compileScript(descriptor,{id:'gallery-product-order'})
   const api={gallery:async()=>{calls.push('gallery');return arts},presentationCatalog:async()=>{calls.push('presentation');return {regularCards:[],filterProducts:products}}}
   const imports={vue:Vue,
+    './i18n/useCardText':{cardTitle:card=>card.nameZh},'./i18n/language':{preferred:Vue.ref('zh'),ui:value=>value},
     './cardLookup':evaluate(fs.readFileSync(path.join(project,'src/l12/cardLookup.ts'),'utf8'),{}),
     './cardPresentation':{cardTypeFilterKey:type=>type,cardTypeLabel:type=>type,isHorizontalCardType:type=>type==='master'},
     './cardArchiveVersions':{compareArchiveVersions:(a,b)=>a.number.localeCompare(b.number,'zh-CN',{numeric:true}),groupArchiveCards:cards=>cards.map(c=>({logicalId:c.id,defaultVersion:c,versions:[c]}))},

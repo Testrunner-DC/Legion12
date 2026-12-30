@@ -1382,6 +1382,13 @@ watch(plazaPageCount, total => {
   .plaza-grid .plaza-card-actions>button:first-child{padding-inline:6px}
   .plaza-card-stats{gap:4px 7px}
 }
+/* Keep long translated legality labels clear of the deck and like controls. */
+.plaza-grid:where(:lang(en),:lang(ja)) footer {
+  display:flex;flex-wrap:wrap;align-items:center;
+}
+.plaza-grid:where(:lang(en),:lang(ja)) .plaza-card-stats { flex:1 0 100%;flex-wrap:wrap }
+.plaza-grid:where(:lang(en),:lang(ja)) .plaza-card-actions { margin-inline-start:auto;max-width:100%;flex-wrap:wrap }
+.plaza-grid:where(:lang(en),:lang(ja)) footer .season-compliance { line-height:1.45;align-self:center }
 </style>
 
 <style scoped src="../browseControls.css"></style>

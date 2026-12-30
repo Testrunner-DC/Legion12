@@ -14,19 +14,38 @@ const componentTextProps = new Set([
 const safeKeys = /^(?:item|tab|entry|action|mode|stage|phase|group|option|choice|topicItem|field|filter|button|step|setting)\.label$/
 const gameKeys = /^(?:label\(choice\)|label|promptTitle|prompt\.presentation\.title|combatStageLabel|handInstruction|handConsequence|handAlternative|mobileTurn\.label|mobileTurn\.title|combat\.attacker\.name|combat\.targetName|mobileTrialAbilityCard\.name|inlinePromptRange\(\w+\)|decisionTitle\(\w+\)|promptSituationCopy\(\w+\)|promptSubmissionCopy\(\w+\))$/
 const fields: Record<string, string[]> = {
-  SingleCardPicker: ['title','factionLabel(key)'],
+  SingleCardPicker: ['title','factionLabel(key)','card.name'],
+  CardTile: ['card.name'],
+  MasterMatchupMatrix: ['master.name'],
+  CounterDock: ['card.name','model.card.name','item.name'],
+  DisasterDraft: ['card.name','selectedCard?.name',"entry.card?.name ?? (entry.hidden ? '未公开' : entry.current ? waiting ? '进行中' : '待确认' : '—')"],
+  GraveyardOverlay: ['card.name'],
+  GraveyardSelectionPanel: ['preview.card.name'],
+  LibraryOrder: ['card.name'],
+  MobileHandDrawer: ['card.name'],
+  PlayerMat: ["canShowCardFace(card) ? card.name : '盖伏卡牌'"],
+  BattlePlayerIdentity: ["player.master.masterName || '未知主宰'"],
   GmPanel: ['label','card.name',"selectedCatalogCard?.nameZh || '选择卡片'","selectedCatalogCard?.number || '从完整卡牌图鉴筛选'"],
   PhaseTrack: ['line'],
   VariantModePicker: ['m.label','activeRule','titleOf(m)'],
   TeamActions: ['primaryAction.label','signal.label','validNotice.label','lockStatusText'],
   VariantBoardBar: ['actionLabel','lockLabel','cityStatus'],
   CardArchive: ['typeLabels[key]','factionLabel(key)','value','activeFilterSummary'],
-  L12DeckEditor: ['typeLabels[key]','factionLabel(key)','editorSaveState','detailContext','trial.nameZh'],
+  L12DeckEditor: ['typeLabels[key]','factionLabel(key)','editorSaveState','detailContext','trial.nameZh','copy.card.nameZh','selectedMaster.nameZh','group.presentation.art?.displayName || entry.card.nameZh'],
   TournamentHubPage: ['notice','item[1]','group.title','status.label','sectionLabel'],
   TournamentSummaryList: ['group.title'],
   BattleHubPage: ['faction.name','pendingFactionName','option.label'],
-  RankingsPage: ['filterSummary','headingScope','item.name','item','row.faction','row.masterName','faction.name','row.league'],
-  NewsPage: ['pageCopy.title','pageCopy.all','pageCopy.search','pageCopy.empty','loadError || pageCopy.empty'],
+  RankingsPage: ['row.favoriteMasterName || row.favoriteMasterId','filterSummary','headingScope','item.name','item','row.faction','row.masterName','faction.name','row.league'],
+  DeckLibraryPage: ['seasonRequirement(entry).label','seasonRequirement(entry).reason'],
+  DeckCover: ['resolvedMasterName','presentation.label'],
+  DeckProfile: ['masterName'],
+  DeckConstructionBrowser: ['byId.get(entry.cardId)?.nameZh || entry.cardId'],
+  SavedDeckSelector: ['byId.get(id)?.nameZh || id'],
+  PublicDeckDetailPage: ['masterName(selectedVersion.deck.masterId)','masterName(stat.masterId)','masterName(stat.opponentMasterId)','copy.card!.nameZh'],
+  RulesCardSummary: ['cardName(id)','cardName(group.cardId)','cardName(rule.masterId)'],
+  FriendHistoryPanel: ["match.masterName || '未知主宰'","match.opponentMasterName || '未知主宰'"],
+  VariantRoster: ['masterNameOf(seat)'],
+  NewsPage: ['entry.category','selectedArticle.category','item.name','pageCopy.title','pageCopy.all','pageCopy.search','pageCopy.empty','loadError || pageCopy.empty'],
   TutorialPreviewPage: ['chapter.title','current[0]','current[1]','part[0]',"practice?.label ?? '返回规则中心'","practice?.title ?? '进攻主宰'"],
   TutorialGuidanceOverlay: ['coachText',"explanation?.title ?? '教学说明'",'explanation.body',"visibleGuide?.eyebrow || '新手教学'",'visibleGuide?.title || lessonTitle','visibleGuide?.body','anchorUnavailable'],
   TutorialPage: ['practice?.title ?? chapter.title','formal?.goal ?? hook','practice.label','act(i)','act(index)','item.title','availabilityCopy','chapter.title','chapter.hook','item.hook','current.title','current.hook','chapterLabel'],
@@ -37,11 +56,12 @@ const fields: Record<string, string[]> = {
   BattleResult: ['resultMode','reason','title','metric.label'],
   L12SettingsModal: ['notificationPermissionLabel', 'notificationActionLabel'],
   RuleCenterPage: ['ruleExercise(item.id)','tabLabels[tab]', 'item.description', 'keyword', 'item.kind', 'item.category', 'value', 'tag', 'topic', 'category'],
-  OfficialHomePage: ['newsHeading', 'productHeading', 'videoHeading'],
-  ProfilePage: ['authSubmitLabel', 'statisticsRangeLabel'],
+  OfficialHomePage: ['homeNews[0]!.category','item.category','featuredProduct.category','newsHeading', 'productHeading', 'videoHeading'],
+  ProfilePage: ['art.baseCardName || art.baseCardId','authSubmitLabel', 'statisticsRangeLabel'],
   BattleEventLog: ['row.result', 'item.value', 'row.side', 'row.effectText', 'detail.effectText', 'display(part.text)', 'row.attacker.name', 'row.defender.name'],
 }
 function visibleExpression(s: string, file: string) {
+  if (file === 'DeckCover' && s === 'meta') return 'l12DeckCounts'
   if (file === 'GraveyardSelectionPanel' && s === 'label(id)') return 'l12BattleText'
   if (file === 'BattleEventLog' && (fields.BattleEventLog.includes(s) || s.startsWith('row.round ?') || s.startsWith('teamTurns?.get('))) return 'l12BattleText'
   if (file === 'RuleCenterPage' && (fields.RuleCenterPage.includes(s) || safeKeys.test(s))) return 'l12RuleText'
@@ -76,6 +96,28 @@ export function playerLanguage(): Plugin {
       const helpers = new Set<string>()
       const literal = (s: string) => JSON.stringify(s).replaceAll('<','\\u003c').replaceAll('&','\\u0026')
       type Node = (typeof template.ast.children)[number]
+      // Limit duplicate heading suppression to plain sibling text. Keep custom
+      // editorial subtitles, callbacks and conditional branches untouched.
+      function headingPair(top: Node, heading: Node | undefined) {
+        if (top.type !== 1 || top.tag !== 'small' || top.props.some(p => p.type !== 6 || p.name !== 'class')
+            || heading?.type !== 1 || !/^h[12]$/.test(heading.tag)
+            || top.children.length !== 1 || heading.children.length !== 1) return
+        const a = top.children[0], b = heading.children[0]
+        if (!a || !b) return
+        let args = ''
+        if (a.type === 2 && b.type === 2 && /^[A-Z .&0-9/-]+$/.test(a.content) && han.test(b.content)) {
+          args = literal(a.content) + ',' + literal(b.content)
+        } else if (a.type === 5 && b.type === 5 && a.content.type === 4 && b.content.type === 4) {
+          const key = a.content.content.trim() + ',' + b.content.content.trim()
+          if (file === 'NewsPage' && key === 'pageCopy.eyebrow,pageCopy.title') args = key
+          if (file === 'OfficialHomePage' && ["composition.newsEyebrow || 'NEWS',newsHeading",
+            'composition.productEyebrow,productHeading','videoEyebrow,videoHeading'].includes(key)) args = key
+        }
+        if (!args) return
+        helpers.add('l12DistinctHeading')
+        const offset = top.loc.start.offset + '<small'.length
+        changes.push([offset, offset, ' v-if="l12DistinctHeading(' + args.replaceAll('"','&quot;') + ')"'])
+      }
       function walk(node: Node, option = false) {
         if (node.type === 1) {
           if (node.tag === 'pre' || node.tag === 'code' || node.tag === 'textarea' ||
@@ -97,7 +139,10 @@ export function playerLanguage(): Plugin {
               }
             }
           }
-          for (const child of node.children) walk(child, implicit)
+          node.children.forEach((child, index) => {
+            if (child.type === 1 && child.tag === 'small') headingPair(child, node.children[index + 1])
+            walk(child, implicit)
+          })
         } else if (node.type === 2 && han.test(node.content)) {
           const raw = node.loc.source
           const key = node.content.trim()
@@ -117,6 +162,8 @@ export function playerLanguage(): Plugin {
       for (const child of template.ast.children) walk(child)
       if (!changes.length) return
       const imports = [...helpers].map(h => h === 'l12UiText' ? 'ui as l12UiText' :
+        h === 'l12DistinctHeading' ? 'distinctHeading as l12DistinctHeading' :
+        h === 'l12DeckCounts' ? 'deckCounts as l12DeckCounts' :
         h === 'l12RuleText' ? 'ruleText as l12RuleText' : h === 'l12NavText' ? 'navText as l12NavText' :
         h === 'l12PhaseText' ? 'phaseText as l12PhaseText' : 'battleText as l12BattleText')
       const offset = scriptSetup.loc.start.offset

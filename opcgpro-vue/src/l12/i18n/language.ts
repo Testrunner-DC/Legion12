@@ -110,6 +110,19 @@ export function ruleText(value?: string) {
   return translated ?? ui(key)
 }
 
+export function distinctHeading(eyebrow: string, title: string) {
+  const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
+  return normalize(eyebrow) !== normalize(ui(title))
+}
+
+// Numeric deck summaries are display text. Names, authors and user notes are separate fields.
+export function deckCounts(value: string) {
+  const counts = /^(\d+(?:\(\d+\))?) (?:张)?主牌 · (\d+) (?:张)?士气$/.exec(value)
+  if (!counts || preferred.value === 'zh') return value
+  const cost = preferred.value === 'en' ? 'Cost Cards' : '士気'
+  return counts[1] + ' ' + ui('主牌') + ' · ' + counts[2] + ' ' + cost
+}
+
 export function searchFields(...values: (string | undefined)[]) {
   return values.flatMap(value => value ? [value, ruleText(value)] : []).join(' ')
 }

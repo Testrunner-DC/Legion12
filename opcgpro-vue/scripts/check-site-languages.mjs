@@ -49,13 +49,20 @@ try{
  assert.match(sample,/<OtherPanel :label="label" :title="label"/)
  assert.match(sample,/<button :title="l12BattleText\(label\(choice\)\)"/)
  assert.match(sample,/:alt="l12UiText\(card.nameZh\)"/)
- let components=0,phrases=0
+ for(const [name,key] of [['SingleCardPicker','card.name'],['CardTile','card.name'],['DeckCover','resolvedMasterName'],
+   ['game/GraveyardSelectionPanel','preview.card.name'],['site/DeckLibraryPage','seasonRequirement(entry).label']]){
+   assert.ok(compile(name+'.vue').includes('l12UiText('+key+')'),name+' · '+key)
+ }
+ assert.ok(!compile('DeckCover.vue').includes('l12UiText(name)'),'preserve deck titles')
+ assert.ok(!compile('site/OfficialHomePage.vue').includes('l12UiText(item.title)'),'preserve authored titles')
+ let components=0,phrases=0,duplicates=0
  for(const name of fs.readdirSync(src,{recursive:true}).filter(file=>file.endsWith('.vue'))){
    const id=path.join(src,name)
    const result=compiler.transform(fs.readFileSync(id,'utf8'),id)
    if(!result)continue
    components++
    const template=parse(result.code).descriptor.template.content
+   duplicates+=(template.match(/v-if="l12DistinctHeading\(/g)||[]).length
    for(const match of template.matchAll(/l12UiText\(("(?:[^"\\]|\\.)*")\)/g)){
      const phrase=JSON.parse(match[1])
      assert(keys.has(phrase),name+' · '+phrase)
@@ -63,10 +70,57 @@ try{
    }
  }
  assert(components>0&&phrases>0)
+ assert.ok(duplicates>=19,'heading guards across player views')
+ console.log('PASS',duplicates,'heading pairs checked by language')
  console.log('PASS',components,'components,',phrases,'fixed bindings')
  await server.listen()
  const base='http://127.0.0.1:'+server.httpServer.address().port
  browser=await chromium.launch({headless:true,channel:'msedge'})
+ // Public category labels follow the interface, while publication text is untouched.
+ const article={id:'qa',kind:'news',title:'测试刊名',category:'官方公告',categoryId:'a',body:'测试正文',
+  summary:'测试摘要',publishedAt:'2026-12-01T12:00:00Z',updatedAt:'2026-12-01T12:00:00Z',coverUrl:'',link:''}
+ const news=[article,{...article,id:'qa2',title:'另一篇测试稿'}]
+ const mediaPage=await browser.newPage({viewport:{width:1366,height:840}})
+ mediaPage.setDefaultTimeout(6500)
+ const problems=[]
+ mediaPage.on('pageerror',e=>problems.push(e.message))
+ await mediaPage.route('**/*',route=>{
+   const u=new URL(route.request().url())
+   const responses={
+     '/api/site/home-summary':{composition:'{}',legal:'{}',news,products:[],videos:[],media:[]},
+     '/api/site/categories':[{id:'a',name:'官方公告',kind:'news'}],
+     '/api/articles/summaries':news,'/api/articles/by-key/qa':article,
+   }
+   if(responses[u.pathname])return route.fulfill({json:responses[u.pathname]})
+   if(u.origin!==base)return route.abort()
+   if(u.pathname.startsWith('/api/'))return route.fulfill({status:401,json:{}})
+   return route.continue()
+ })
+ try{
+   for(const [lang,category] of [['en','Official Announcement'],['ja','公式告知'],['zh','官方公告']]){
+     if(mediaPage.url()!=='about:blank')await mediaPage.evaluate(l=>localStorage.setItem('l12-language-v1',l),lang)
+     await mediaPage.goto(base+'/')
+     const home=mediaPage.locator('#news')
+     await home.locator('.featured-editorial-main').waitFor()
+     await mediaPage.evaluate(async lang=>(await import('/src/l12/i18n/language.ts')).setLanguage(lang),lang)
+     assert.equal(await home.locator('header small').count(),lang==='en'?0:1)
+     assert.equal((await home.textContent()).split(category).length-1,2)
+     assert.ok((await home.textContent()).includes(article.title))
+     await home.screenshot({path:path.join(out,'news-'+lang+'.png')})
+     await mediaPage.goto(base+'/news')
+     await mediaPage.locator('.entry-meta').first().waitFor()
+     await mediaPage.waitForFunction(c=>document.querySelector('.entry-meta')?.textContent.includes(c),category)
+     assert.equal(await mediaPage.locator('.news-page>header small').count(),lang==='en'?0:1)
+     assert.ok((await mediaPage.locator('.category-tabs').textContent()).includes(category))
+     await mediaPage.goto(base+'/news/qa')
+     await mediaPage.waitForFunction(c=>document.querySelector('.article-meta')?.textContent.includes(c),category)
+   }
+   assert.deepEqual(problems,[])
+   console.log('PASS home headlines, official labels, list, category tab, article and source titles')
+ }catch(e){
+   console.log(problems,(await mediaPage.locator('body').innerText()).slice(0,400))
+   throw e
+ }finally{await mediaPage.close()}
  for(const width of [1366,390,844]){
   const page=await browser.newPage({viewport:{width,height:width===844?390:840}})
   const errors=[]

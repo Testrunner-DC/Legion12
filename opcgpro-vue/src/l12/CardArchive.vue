@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { cardTitle } from './i18n/useCardText'
+import { preferred, ui } from './i18n/language'
 import { matchesCardLookup } from './cardLookup'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cardTypeFilterKey, cardTypeLabel, isHorizontalCardType } from './cardPresentation'
@@ -226,8 +228,13 @@ function isGalleryVariant(card: CatalogCard) {
     && (Boolean(card.archiveBaseCardId) || card.id === 'S02-05C1A')
 }
 
+function archiveLabel(card: CatalogCard) {
+  return cardTitle(card) + ui('，按回车打开详情')
+}
+
 function matchesFilters(card: CatalogCard, keyword: string) {
   const matchesQuery = matchesCardLookup(card, keyword, displayCardNumber(card))
+    || (preferred.value !== 'zh' && cardTitle(card).toLocaleLowerCase(preferred.value).includes(keyword))
   return matchesQuery
     && (type.value === 'all' || cardTypeFilterKey(card.cardType) === type.value)
     && (faction.value === 'all' || card.faction === faction.value)
@@ -250,7 +257,7 @@ function compareVisibleCards(left: CatalogCard, right: CatalogCard) {
     return rank(left) - rank(right) || left.number.localeCompare(right.number, 'zh-CN', { numeric: true })
       || left.id.localeCompare(right.id)
   }
-  if (sort.value === 'name') return left.nameZh.localeCompare(right.nameZh, 'zh-CN')
+  if (sort.value === 'name') return cardTitle(left).localeCompare(cardTitle(right), preferred.value === 'zh' ? 'zh-CN' : preferred.value)
   if (sort.value === 'cost') return (filterableCardCost(left) ?? 99) - (filterableCardCost(right) ?? 99) || left.number.localeCompare(right.number)
   if (sort.value === 'troops') return (right.troops ?? -1) - (left.troops ?? -1) || left.number.localeCompare(right.number)
   return left.number.localeCompare(right.number)
@@ -454,12 +461,12 @@ function resetFilters() {
       <div id="archive-results" class="archive-grid" role="list" :aria-labelledby="page === 'gallery' ? 'archive-gallery-tab' : 'archive-catalog-tab'">
         <template v-if="page === 'catalog'">
           <article v-for="entry in filteredCatalog" :key="entry.logicalId" role="listitem" tabindex="0" class="archive-card"
-            :aria-label="`${displayedVersion(entry).nameZh}，按回车打开详情`"
+            :aria-label="archiveLabel(displayedVersion(entry))"
             :class="[{ selected: selectedLogicalId === entry.logicalId, 'landscape-thumbnail': isHorizontalCardType(displayedVersion(entry).cardType) }, `faction-${displayedVersion(entry).faction}`]"
             @click="selectLogicalFromPointer(entry, $event)" @keydown.enter.prevent="selectLogical(entry); openDetail(displayedVersion(entry), $event, entry.versions)" @keydown.space.prevent="selectLogical(entry)">
             <div class="archive-card-image">
               <div class="archive-image-open" @dblclick.stop="openDetail(displayedVersion(entry), $event, entry.versions)">
-                <MobileDeferredCardImage :card-id="displayedVersion(entry).id" :legacy-url="archiveListImageUrl(displayedVersion(entry))" :alt="displayedVersion(entry).nameZh"/>
+                <MobileDeferredCardImage :card-id="displayedVersion(entry).id" :legacy-url="archiveListImageUrl(displayedVersion(entry))" :alt="cardTitle(displayedVersion(entry))"/>
               </div>
               <b v-if="hasCostDimension(displayedVersion(entry))" class="archive-cost">{{ displayedVersion(entry).cost }}</b>
               <b v-if="displayedVersion(entry).disasterLevel" class="archive-disaster">{{ displayedVersion(entry).disasterLevel }}</b>
@@ -470,25 +477,25 @@ function resetFilters() {
                 <b class="archive-version-count">{{ displayedVersionIndex(entry) + 1 }}/{{ entry.versions.length }}</b>
               </template>
             </div>
-            <span>{{ displayedVersion(entry).nameZh }}</span><small>{{ displayCardNumber(displayedVersion(entry)) }} · {{ cardTypeLabel(displayedVersion(entry).cardType, displayedVersion(entry).isCounterTactic) }}</small>
+            <span :title="cardTitle(displayedVersion(entry))">{{ cardTitle(displayedVersion(entry)) }}</span><small>{{ displayCardNumber(displayedVersion(entry)) }} · {{ cardTypeLabel(displayedVersion(entry).cardType, displayedVersion(entry).isCounterTactic) }}</small>
           </article>
           <div v-if="!filteredCatalog.length" class="archive-empty">没有符合条件的卡牌。</div>
         </template>
 
         <template v-else>
           <article v-for="card in filteredGallery" :key="card.id" role="listitem" tabindex="0" class="archive-card archive-gallery-card"
-            :aria-label="`${card.nameZh}，按回车打开详情`"
+            :aria-label="archiveLabel(card)"
             :class="[{ selected: selectedGalleryId === card.id, 'landscape-thumbnail': isHorizontalCardType(card.cardType) }, `faction-${card.faction}`]"
             @click="selectGalleryFromPointer(card, $event)" @keydown.enter.prevent="selectGallery(card); openDetail(card, $event)" @keydown.space.prevent="selectGallery(card)">
             <div class="archive-card-image">
               <div class="archive-image-open" @dblclick.stop="openDetail(card, $event)">
-                <MobileDeferredCardImage :card-id="card.id" :legacy-url="archiveListImageUrl(card)" :alt="card.nameZh"/>
+                <MobileDeferredCardImage :card-id="card.id" :legacy-url="archiveListImageUrl(card)" :alt="cardTitle(card)"/>
               </div>
               <b v-if="hasCostDimension(card)" class="archive-cost">{{ card.cost }}</b>
               <b v-if="card.disasterLevel" class="archive-disaster">{{ card.disasterLevel }}</b>
               <b v-if="card.troops" class="archive-troops">{{ card.troops }}</b>
             </div>
-            <span>{{ card.nameZh }}</span><small>{{ displayCardNumber(card) }} · {{ card.galleryStandalone ? '联动卡' : `异画 · ${cardTypeLabel(card.cardType, card.isCounterTactic)}` }}</small>
+            <span :title="cardTitle(card)">{{ cardTitle(card) }}</span><small>{{ displayCardNumber(card) }} · {{ card.galleryStandalone ? ui('联动卡') : `${ui('异画')} · ${ui(cardTypeLabel(card.cardType, card.isCounterTactic))}` }}</small>
           </article>
           <div v-if="!filteredGallery.length" class="archive-empty">没有符合条件的异画。</div>
         </template>
