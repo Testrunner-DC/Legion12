@@ -4,10 +4,83 @@ namespace TwelveLegions.Server;
 internal static class L12RankedBotStrategy
 {
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
-        int Style = 0, int GuardPlan = 0);
+        int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent);
+
+    // A minimal-card block is enough. Start with the strongest possible set of that size,
+    // then save expensive cards whenever the remaining total still covers the attack.
+    internal static List<string> SelectBlock(IReadOnlyList<L12CardInstance> hand, L12PendingDefense attack,
+        int hp, Model model, int defense)
+    {
+        if (attack.SureHit || attack.Target.Type != "master" || attack.AttackValue <= 0) return [];
+        int spare = hand.Count - attack.DefenseExtraDiscardRequired;
+        if (spare <= 0) return [];
+        bool lethal = hp <= attack.MasterDamage;
+        int limit = lethal ? spare : Math.Min(spare, defense switch
+        {
+            1 => hp <= attack.MasterDamage + 1 || attack.MasterDamage > 1 ? 1 : 0,
+            2 => hp <= attack.MasterDamage + 1 ? 2 : spare >= 3 || attack.MasterDamage > 1 ? 1 : 0,
+            _ => hp <= 3 || attack.MasterDamage > 1 ? 2 : 1
+        });
+        if (limit <= 0) return [];
+        var units = hand.Where(c => c.CardType == "legion" && c.CurrentTroops > 0)
+            .OrderByDescending(c => c.CurrentTroops).ToArray();
+        int total = 0, count = 0;
+        while (total < attack.AttackValue && count < Math.Min(limit, units.Length))
+            total += units[count++].CurrentTroops;
+        if (total < attack.AttackValue) return [];
+        int Value(L12CardInstance c) => c.CurrentTroops / 100 + model.Keep.GetValueOrDefault(c.CardId,50);
+        for (int i = 0; i < count; i++)
+        {
+            int best = i;
+            for (int j = count; j < units.Length; j++)
+                if (total - units[i].CurrentTroops + units[j].CurrentTroops >= attack.AttackValue &&
+                    Value(units[j]) < Value(units[best])) best = j;
+            total += units[best].CurrentTroops - units[i].CurrentTroops;
+            (units[i], units[best]) = (units[best], units[i]);
+        }
+        return units.Take(count).Select(c => c.InstanceId).ToList();
+    }
+
+    // Score all legal attacker/target pairs together. Only the public board and the
+    // acting seat's own hand enter the estimate. Responses still go through the engine.
+    internal static L12Command? ChooseAttack(L12GameSnapshot view, L12CardInstance[] allies,
+        L12CardInstance[] foes, int enemyHp, int handCount, int plan, bool finishOnly)
+    {
+        var options = allies.Where(c => view.LegalAttackTargets.TryGetValue(c.InstanceId, out var targets)
+            && targets.Length != 0 && (handCount > 0 || !L12StructuredCardRules.RequiresStarterDisasterAttackDiscard(
+                (view.ActiveDisaster as L12CardInstance)?.CardId, c))).ToArray();
+        int direct = options.Count(c => view.LegalAttackTargets[c.InstanceId].Contains("master"));
+        bool finish = direct >= enemyHp;
+        if (finishOnly && !finish) return null;
+        L12Command? best = null;
+        int high = int.MinValue;
+        foreach (var unit in options)
+        foreach (string id in view.LegalAttackTargets[unit.InstanceId])
+        {
+            int score;
+            if (id == "master")
+            {
+                int pressure = plan switch { 1 => 150, 2 => 95, 3 => 60, _ => 35 };
+                score = (finish ? 500 : pressure + (enemyHp <= direct + 1 ? 22 : 0)) + unit.CurrentTroops / 1000;
+            }
+            else
+            {
+                var target = foes.FirstOrDefault(c => c.InstanceId == id);
+                if (target == null) continue;
+                int margin = unit.CurrentTroops - target.CurrentTroops;
+                // Prefer a surviving attacker and remove larger threats with less overkill.
+                score = (margin > 0 ? 105 : margin == 0 ? 67 : 0)
+                    + Math.Min(30, target.CurrentTroops / 500) - Math.Abs(margin) / 1000;
+            }
+            if (score <= high) continue;
+            high = score;
+            best = new("attack", unit.InstanceId, Target: id == "master" ? new("master") : new("legion",id));
+        }
+        return best;
+    }
 
     internal sealed class Memory
     {
@@ -57,7 +130,15 @@ internal static class L12RankedBotStrategy
             var enemies = medjed ? ((object?[][])((dynamic)view.Players[1 - view.You]).field)
                 .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray() : [];
             // The public trigger supplies only the owner's eligible tomb guards and the decline option.
-            if (medjed && options.Contains("mode:none") &&
+            if (w.Economy != 0 && (string?)p.SourceCardId == "S01-04M1" && kind == "target-morale")
+                chosen = options.Take((int)p.MaxChoose).ToList();
+            else if (w.Economy != 0 && (string?)p.SourceCardId == "S01-04M1" && n == 1 &&
+                kind is "active-target" or "public-enemy-after-declared-cost-debuff" &&
+                ((object?[][])((dynamic)view.Players[1-view.You]).field).SelectMany(r => r).OfType<L12CardInstance>()
+                    .Where(c => options.Contains(c.InstanceId) && c.CurrentCost <= 1)
+                    .MaxBy(c => c.CurrentTroops) is { } victim)
+                chosen = [victim.InstanceId];
+            else if (medjed && options.Contains("mode:none") &&
                 ((L12CardInstance[])player.Graveyard).FirstOrDefault(c => c.CardId == "S01-0212" &&
                     options.Contains(c.InstanceId)) is { } guard)
                 chosen = [guard.InstanceId];
@@ -119,6 +200,8 @@ internal static class L12RankedBotStrategy
                 model.Keep.GetValueOrDefault(c.CardId, 50) < w.KeepThreshold).Select(c => c.InstanceId).ToList());
         if (view.PendingDefense is L12PendingDefense defense)
         {
+            if (w.Defense != 0)
+                return new("resolveDefense", CardInstanceIds: SelectBlock(hand,defense,(int)player.master.Hp,model,w.Defense));
             var blocker = !defense.SureHit && defense.Target.Type == "master" && hand.Length >= Math.Max(3, 1 + defense.DefenseExtraDiscardRequired) &&
                 (w.Style == 0 ? defense.AttackValue >= w.BlockAt || model.DefensePercent >= 35
                     : defense.AttackValue >= 6000 || memory.PreferBlock(model.DefensePercent))
@@ -131,9 +214,18 @@ internal static class L12RankedBotStrategy
         var foes = ((object?[][])((dynamic)view.Players[1 - view.You]).field)
             .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
         var allies = field.SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
+        int enemyHp = ((dynamic)view.Players[1-view.You]).master.Hp;
+        if (w.Combat != 0 && ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,true) is { } finish)
+            return finish;
         L12CardInstance[] grave = player.Graveyard;
         bool TargetAvailable(string key) => key switch
         {
+            "amaterasuKill" when w.Economy != 0 => foes.Any(c => c.CurrentCost <= 1),
+            "amaterasuReady" when w.Economy != 0 => hand.Length > 0 &&
+                (((object[])player.morale).Any(c => (bool)((dynamic)c).Tapped) || allies.Length > 1),
+            "mengpoSilence" when w.Economy != 0 => foes.Length > 0 && hand.Length <= 5 &&
+                ((object[])player.morale).Length >= (w.Economy == 1 ? 4 : 6),
+            "ankhReady" when w.Economy != 0 => hand.Length > 0 && allies.Any(c => c.CardId == "S01-0212" && c.Tapped),
             "wukongTransform" => ((object[])player.morale).Length >= w.TransformAt && field[0].Contains(null),
             "amaterasuKill" or "medjedDebuff" or "kusanagiDebuff" or "S01-0010" or "S01-0011" or "S02-0011" => foes.Length > 0,
             "kusanagiStrong" or "frontBuff" => allies.Length > 0,
@@ -152,18 +244,22 @@ internal static class L12RankedBotStrategy
             return a == null ? null : new("activateAbility", id, Ability: a.Id);
         }
         var master = Ability($"master-{view.You}", (IEnumerable<L12AbilityView>)player.master.abilities);
-        if (master != null) return master;
-        if (player.Relic is L12CardInstance relic)
+        bool deployFirst = w.Economy != 0 && field[0].Contains(null)
+            && hand.Any(c => c.CardType == "legion" && CanPlay(c));
+        if (master != null && !deployFirst) return master;
+        if (!deployFirst && player.Relic is L12CardInstance relic)
         {
             if (Ability(relic.InstanceId, relic.Abilities) is { } use) return use;
         }
-        else if (hand.FirstOrDefault(c => c.CardType == "artifact" && CanPlay(c)) is { } artifact)
+        else if (!deployFirst && hand.FirstOrDefault(c => c.CardType == "artifact" && CanPlay(c)) is { } artifact)
             return new("playCard", artifact.InstanceId);
         int slot = Array.IndexOf(field[0], null);
         if (slot >= 0)
         {
             var card = hand.Where(c => c.CardType == "legion" && CanPlay(c))
-                .OrderByDescending(c => w.BodyWeight * c.CurrentTroops / 1000
+                .OrderByDescending(c => w.Economy == 2
+                    ? 4 * c.CurrentTroops / 1000 - 3 * (c.PlayCost ?? c.CurrentCost) : 0)
+                .ThenByDescending(c => w.BodyWeight * c.CurrentTroops / 1000
                     + (previous == null ? model.Opening.GetValueOrDefault(c.CardId) :
                         Math.Min(20, model.Combo.GetValueOrDefault(previous + ">" + c.CardId)))
                     + (available > c.PlayCost ? model.ReservePercent / 10 : 0)).FirstOrDefault();
@@ -180,6 +276,8 @@ internal static class L12RankedBotStrategy
             if (response != null && model.Response.GetValueOrDefault(response.CardId) > 0)
                 return new("playCard", response.InstanceId, 1, back);
         }
+        if (w.Combat != 0)
+            return ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,false) ?? new("endTurn");
         foreach (var (id, targets) in view.LegalAttackTargets)
         {
             var attacker = field.SelectMany(r => r).OfType<L12CardInstance>().Single(c => c.InstanceId == id);
