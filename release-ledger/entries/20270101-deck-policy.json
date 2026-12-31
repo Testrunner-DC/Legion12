@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-deck-policy",
+  "date": "2027-01-01",
+  "audience": "players",
+  "title": "跨赛季牌库提示",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/L12DeckEditor.vue",
+        "opcgpro-vue/src/l12/site/DeckLibraryPage.vue",
+        "opcgpro-vue/src/l12/useDeckSeasonPolicy.ts"
+      ],
+      "text": "切换赛季时，已经打开的牌库和编辑器会随新赛季规则更新禁限提示，无需刷新页面。"
+    }
+  ]
+}

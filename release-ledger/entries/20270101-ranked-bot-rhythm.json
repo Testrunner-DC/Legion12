@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-ranked-bot-rhythm",
+  "date": "2027-01-01",
+  "audience": "internal",
+  "reason": "补登排位陪练的连续动作与守卫判断。沿用现有配置，本批保持陪练关闭。",
+  "paths": ["服务端WebSocket/TwelveLegions/L12RankedBotRhythm.cs"]
+}

@@ -804,6 +804,7 @@ async function unavailablePrivateCacheDoesNotBlockPublicLibrary() {
     loadOfficialPresetDecks: async () => [deck('公开预组')],
     publicDeckApi: { list: async () => [{ id: 'public-card', deck: deck('公开牌库') }] },
     getEffectiveOperationsPolicy: async () => ({ defaultPresetDeckIds: [] }),
+    acceptInitialPolicy: value => { policy.value = value },
     deckErrorBelongsToCurrentAccount: decksModule.deckErrorBelongsToCurrentAccount,
     loadSavedDecksState: decksModule.loadSavedDecksState,
     // 2026-11-26 起首次快照前先等本机牌库就绪：这层夹具用真实实现即可（未初始化时会自行失败）。
@@ -869,6 +870,7 @@ await unavailablePrivateCacheDoesNotBlockPublicLibrary()
       catalog: snapshot, saved: { value: {} }, ownedAlternateArts: snapshot, operationsPolicy: snapshot, notice, noticeKind: { value: 'info' },
       platformState: { account: { id: 'synthetic-owner' } }, deckErrorBelongsToCurrentAccount: () => true,
       getEffectiveOperationsPolicy: async () => null, nextTick: async () => {},
+      acceptInitialPolicy: value => { snapshot.value = value },
       sessionStorage: { getItem: () => null }, route: { fullPath: '/decks' },
     }
     const applyCache = script.statements.find(item => ts.isFunctionDeclaration(item) && item.name?.text === 'applyLibraryCacheSnapshot')

@@ -16,7 +16,8 @@ import {
   loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, saveDeck, validateDeck, initializeDeckCache, loadLegacyDeckImports, legacyDeckCacheCandidates, legacyDeckImportWarning, deckCacheReady, whenDeckCacheReady, type DeckCard,
   type PrivateDeckSummary, type PrivateDeckSummaryPage, type SavedL12Deck,
 } from './decks'
-import { alternateArtApi, getEffectiveOperationsPolicy, platformState, publicDeckApi, type AlternateArt, type OperationsCardRestriction } from './platform'
+import { alternateArtApi, getEffectiveOperationsPolicy, platformState, publicDeckApi, type AlternateArt } from './platform'
+import { useDeckSeasonPolicy } from './useDeckSeasonPolicy'
 import CardImage from './CardImage.vue'
 import CardDetailContent from './CardDetailContent.vue'
 import DeckCostCurve from './DeckCostCurve.vue'
@@ -232,8 +233,10 @@ function onAlternateArtResource() { void refreshOwnedAlternateArts() }
 onMounted(() => window.addEventListener('l12-resource-alternateArtNotifications', onAlternateArtResource))
 const alternateArtSelections = ref<Record<string, string>>({})
 const alternateArtCopies = ref<Record<string, string[]>>({})
-const operationsRestrictions = ref<OperationsCardRestriction[]>([])
-const operationsPolicyLoaded = ref(false)
+const { operationsPolicy, acceptInitialPolicy } = useDeckSeasonPolicy()
+const operationsRestrictions = computed(() =>
+  operationsPolicy.value?.rankedCardRestrictions ?? operationsPolicy.value?.cardRestrictions ?? [])
+const operationsPolicyLoaded = computed(() => !!operationsPolicy.value)
 const workspace = ref<'gallery' | 'stats' | 'hand' | 'content'>('gallery')
 const mobilePane = ref<'pool' | 'deck' | 'insights'>('pool')
 const mobileDetailOpen = ref(false)
@@ -318,10 +321,7 @@ onMounted(async () => {
     await Promise.all([
       loadSavedDirectory(1), refreshOwnedAlternateArts(),
       getEffectiveOperationsPolicy().then(policy => {
-        if (isCurrentEditorContext(loadingContext)) {
-          operationsRestrictions.value = policy.rankedCardRestrictions ?? policy.cardRestrictions
-          operationsPolicyLoaded.value = true
-        }
+        if (isCurrentEditorContext(loadingContext)) acceptInitialPolicy(policy)
       }).catch(() => undefined),
     ])
     if (!isCurrentEditorContext(loadingContext) || editorContentRevision.value !== loadingContentRevision) return

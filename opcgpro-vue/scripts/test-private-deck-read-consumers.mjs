@@ -395,6 +395,7 @@ function mountRuntime(account) {
     ensureOfficialPrebuiltDecks: async () => { calls.full++; return { Guest: body('guest', 1, 'Guest') } },
     alternateArtApi: { mine: async () => [] }, catalog, saved, ownedAlternateArts, operationsPolicy, notice, noticeKind: ref('info'),
     getEffectiveOperationsPolicy: async () => null, loadOwnReferences: () => {}, nextTick: async () => {},
+    acceptInitialPolicy: value => { operationsPolicy.value = value },
     sessionStorage: { getItem: () => null }, route: { fullPath: '/decks?tab=mine' }, listScrollHost: () => null,
     deckErrorBelongsToCurrentAccount: () => true,
   })
