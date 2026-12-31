@@ -1,11 +1,11 @@
 namespace TwelveLegions.Server;
 
 // Consume the same player projection in training and ranked rooms.
-internal static class L12RankedBotStrategy
+internal static partial class L12RankedBotStrategy
 {
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
-        int Lookahead = 0, int Reserve = 0, int GuardTempo = 0);
+        int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent);
@@ -218,8 +218,11 @@ internal static class L12RankedBotStrategy
             var medjed = w.GuardPlan > 0 && (string?)p.SourceCardId == "S01-02M3";
             var enemies = medjed ? ((object?[][])((dynamic)view.Players[1 - view.You]).field)
                 .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray() : [];
-            // The public trigger supplies only the owner's eligible tomb guards and the decline option.
-            if (w.Economy != 0 && (string?)p.SourceCardId == "S01-04M1" && kind == "target-morale")
+            if ((w.Sequence != 0 || w.Counters != 0) && PlanPrompt(catalog,view,w,model,
+                (string?)p.SourceCardId,kind,options,n,(int)p.MaxChoose,(IReadOnlyDictionary<string,string>)p.Data)
+                is { } planned)
+                chosen = planned;
+            else if (w.Economy != 0 && (string?)p.SourceCardId == "S01-04M1" && kind == "target-morale")
                 chosen = options.Take((int)p.MaxChoose).ToList();
             else if (w.Economy != 0 && (string?)p.SourceCardId == "S01-04M1" && n == 1 &&
                 kind is "active-target" or "public-enemy-after-declared-cost-debuff" &&
@@ -344,6 +347,9 @@ internal static class L12RankedBotStrategy
             return a == null ? null : new("activateAbility", id, Ability: a.Id);
         }
         var master = Ability($"master-{view.You}", (IEnumerable<L12AbilityView>)player.master.abilities);
+        if (w.Sequence != 0)
+            return PlanSequence(view,model,w,hand,field,allies,foes,grave,available,master,Attack(false),CanPlay,Ability)
+                ?? new("endTurn");
         bool deployFirst = w.Economy != 0 && field[0].Contains(null)
             && hand.Any(c => c.CardType == "legion" && CanPlay(c));
         if (master != null && !deployFirst) return master;
@@ -371,9 +377,9 @@ internal static class L12RankedBotStrategy
         int back = Array.IndexOf(field[1], null);
         if (back >= 0)
         {
-            var response = hand.Where(c => c.IsCounterTactic && CanPlay(c))
-                .MaxBy(c => model.Response.GetValueOrDefault(c.CardId));
-            if (response != null && model.Response.GetValueOrDefault(response.CardId) > 0)
+            int Priority(L12CardInstance c) => CounterValue(c,model,w.Counters,true,hand.Length,(int)player.master.Hp);
+            var response = hand.Where(c => c.IsCounterTactic && CanPlay(c)).MaxBy(Priority);
+            if (response != null && Priority(response) > 0)
                 return new("playCard", response.InstanceId, 1, back);
         }
         if (w.Lookahead > 0 || w.Combat != 0)

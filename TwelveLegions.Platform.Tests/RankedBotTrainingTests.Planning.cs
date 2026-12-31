@@ -66,9 +66,76 @@ public sealed partial class RankedBotTrainingTests
         Assert.Equal("legion",Choose().Target!.Type);
     }
 
-    private static IEnumerable<Weights> PlanningCandidates(Weights previous, bool guards)
+    [Fact]
+    public void UseProjectedTargetsAndSpentMoraleForMasterChoices()
+    {
+        var g = new L12GameEngine(Catalog,"plans","test",17,["A","B"],new int[]{0,0},skipPreparation:true);
+        var owner=g.State.Players[0];
+        owner.Morale.Clear();
+        for(int i=0;i<6;i++)
+            owner.Morale.Add(new L12MoraleCard {InstanceId="m"+i,CardId="S01-01R1",Tapped=i>=3});
+        var other=g.State.Players[1];
+        other.Hp=5;
+        other.Field[0][0]=Unit("weak",1000);
+        other.Field[0][1]=Unit("threat",4000);
+        var model=new Model([],[],[],[],[],[],0,0,0);
+        var plan=Baseline with {Sequence=2};
+        List<string>? Choose(string source,string[] ids,int min,int max) =>
+            PlanPrompt(Catalog,g.SnapshotFor(0),plan,model,source,"active-target",ids,min,max,new Dictionary<string,string>());
+        Assert.Equal(["threat"],Choose("S01-01M2",["weak","threat"],0,1));
+        Assert.Equal(["weak"],Choose("S01-01M2",["weak"],0,1));
+        Assert.Equal(["m3","m4","m5","m0"],Choose("S02-01M1",owner.Morale.Select(c=>c.InstanceId).ToArray(),2,6));
+        Assert.Equal(["m1","m2"],Choose("S02-01M1",["m2","m1"],2,2));
+        other.Hand.Clear();
+        Assert.Equal(["threat"],Choose("S01-01M2",["weak","threat"],0,1));
+    }
+
+    [Fact]
+    public void ConsiderUnobservedCountersAndPreserveTheLastDiscardForDanger()
+    {
+        var model=new Model([],[],[],[],[],[],0,0,0);
+        var card=new L12CardInstance {InstanceId="c",CardId="S01-0016",CardType="tactic",
+            Name="counter",Faction="neutral",IsCounterTactic=true};
+        Assert.Equal(0,CounterValue(card,model,0,true,1,1));
+        Assert.True(CounterValue(card,model,1,false,3,4)>0);
+        Assert.Equal(0,CounterValue(card,model,2,false,3,4));
+        Assert.True(CounterValue(card,model,2,true,3,4)>0);
+        Assert.True(CounterValue(card,model,2,false,1,1)>0);
+        var g = new L12GameEngine(Catalog,"guard","test",18,["A","B"],new int[]{0,0},skipPreparation:true);
+        foreach (string[] offered in new[] { new[]{"pass"}, new[]{"missing","pass"} })
+            Assert.Equal(["pass"],PlanPrompt(Catalog,g.SnapshotFor(0),Baseline with {Counters=2},
+                model,null,"response",offered,1,1,new Dictionary<string,string>()));
+        g.State.Players[0].Graveyard.Add(Unit("guard",2000));
+        List<string>? Select(string[] options) => PlanPrompt(Catalog,g.SnapshotFor(0),Baseline with {Counters=2},
+            model,"S01-0223","optional-card",options,1,1,new Dictionary<string,string>());
+        Assert.Equal(["guard"],Select(["mode:none","guard"]));
+        Assert.Null(Select(["mode:none"]));
+    }
+
+    [Fact]
+    public void SequenceAndCounterPlansCompleteRealGamesWithOnlyPlayerViews()
+    {
+        var config = L12OperationsPolicyDefaults.FromCatalog(Catalog);
+        var date=DateTimeOffset.Parse("2027-01-01T00:00:00+08:00");
+        var policy=Policy(new Draft("sandbox",1,"draft",date,date.AddDays(10),config.DisasterCardIds.ToArray(),[]));
+        var model=new Model([],[],[],[],[],[],50,20,10);
+        var picks=Catalog.PresetDecks.Where(d=>L12DeckValidator.TryValidatePreset(Catalog,d,out _)).Take(2).Select(d=>new Selection(d,0,0,[],[])).ToArray();
+        var plans=new[]{Baseline with {Sequence=1,Counters=2,Lookahead=1},Baseline with {Sequence=2,Counters=1,Lookahead=2}};
+        for(int seat=0;seat<2;seat++)
+            Assert.True(Spar(policy,picks,[model,model],0,1,seat,99001,plans[0],[],[],plans).Commands>0);
+    }
+
+
+    private static IEnumerable<Weights> PlanningCandidates(Weights previous, bool guards, bool sequences)
     {
         yield return previous;
+        if (sequences)
+        {
+            foreach (int sequence in new[] {0,1,2})
+            foreach (int counters in new[] {0,1,2})
+                yield return previous with {Sequence=sequence, Counters=counters};
+            yield break;
+        }
         foreach (int depth in new[]{0,1,2})
         foreach (int reserve in new[]{0,1,2})
         {
@@ -90,7 +157,8 @@ public sealed partial class RankedBotTrainingTests
         if (Environment.GetEnvironmentVariable("L12_PLANNING_SOURCE") is not { } root) return;
         string archive = Environment.GetEnvironmentVariable("L12_PLANNING_HISTORY")!;
         string dest = Environment.GetEnvironmentVariable("L12_PLANNING_OUTPUT")!;
-        const int seed = 820000;
+        bool sequences = Environment.GetEnvironmentVariable("L12_TRAIN_SEQUENCES") == "1";
+        int seed = sequences ? 950000 : 820000;
         Assert.True(Path.IsPathFullyQualified(dest) && !Directory.EnumerateFileSystemEntries(dest).Any());
         var draft = JsonSerializer.Deserialize<Draft>(File.ReadAllText(Path.Join(root,"draft.json")),Json)!;
         var policy = Policy(draft);
@@ -139,7 +207,7 @@ public sealed partial class RankedBotTrainingTests
             }
             return new(plan,wins,losses,pairs*2,invalid,actions,multi,longest,net);
         }
-        var grids = prior.Select((w,i) => PlanningCandidates(w, Masters[i]=="S01-02M3").Distinct().ToArray()).ToArray();
+        var grids = prior.Select((w,i) => PlanningCandidates(w, Masters[i]=="S01-02M3", sequences).Distinct().ToArray()).ToArray();
         Trial[][] Round(Weights[][] pool, Weights[] rivals, int offset, int pairs)
         {
             var trials = pool.Select(row => new Trial[row.Length]).ToArray();
