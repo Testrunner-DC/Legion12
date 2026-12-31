@@ -58,12 +58,60 @@ const dependencies = {
   route: { fullPath: '/deck-editor', query: {} }, router: { currentRoute: ref({ query: {} }) },
   loadDeckCatalog: async () => [], ensureOfficialPrebuiltDecks: actualDecks.ensureOfficialPrebuiltDecks,
   refreshOwnedAlternateArts: async () => undefined, getEffectiveOperationsPolicy: async () => ({ cardRestrictions: [] }),
+  acceptInitialPolicy: policy => { assert.deepEqual(policy.cardRestrictions, []) },
   loadSavedDecks: () => ({}), loadDeck: () => undefined, refreshLocalDraft: () => undefined,
   resolvePublishedDeck: async () => undefined, deckErrorBelongsToCurrentAccount: () => true,
   authenticatedEditor: ref(true), editorContext: () => ({ accountId: platformState.account.id, token: platformState.token, route: '/deck-editor' }),
   isCurrentEditorContext: () => true, editorAlive: true,
   loadSavedDirectory: async () => undefined, loadRequestedSavedDeck: async () => undefined,
 }
+await check('live season policy supersedes pending reads without duplicate directory refreshes', async () => {
+  const eventName = 'l12-resource-operationsPolicy'
+  const listeners = new Map()
+  let dispose, finishRead, requests = 0, invalidations = 0, refreshes = 0
+  const l12State = { status: 'online', operationsPolicy: null }
+  const usePolicy = execute(functionText('src/l12/useDeckSeasonPolicy.ts', ['useDeckSeasonPolicy']), {
+    l12State, shallowRef: require('vue').shallowRef,
+    onMounted: fn => fn(), onBeforeUnmount: fn => { dispose = fn },
+    window: {
+      addEventListener: (name, fn) => listeners.set(name, fn),
+      removeEventListener: (name, fn) => { if (fn === listeners.get(name)) listeners.delete(name) },
+    },
+    invalidatePrivateDeckSummaryCache: () => { invalidations++ },
+    getEffectiveOperationsPolicy: () => new Promise(resolve => { requests++; finishRead = resolve }),
+  }, 'useDeckSeasonPolicy')
+  const { operationsPolicy, acceptInitialPolicy } = usePolicy(() => { refreshes++ })
+  const old = { version: 7, season: { id: 'old' }, cardRestrictions: [{ cardId: 'card', maxCopies: 0 }] }
+  const next = { ...old, version: 8, season: { id: 'next' }, rankedCardRestrictions: [] }
+  const receive = listeners.get(eventName)
+  acceptInitialPolicy(old)
+  l12State.status = 'offline'
+  const fallback = receive({ detail: { fallback: true } })
+  await receive({ detail: { fallback: true } })
+  assert.equal(requests, 1)
+  l12State.status = 'online'
+  l12State.operationsPolicy = next
+  await receive({ detail: { revision: 1 } })
+  finishRead(old)
+  await fallback
+  acceptInitialPolicy(old)
+  acceptInitialPolicy({ ...old, version: 8 })
+  assert.equal(operationsPolicy.value, next)
+  await receive({ detail: { revision: 2 } })
+  assert.deepEqual([requests, invalidations, refreshes], [1, 1, 1])
+  l12State.status = 'offline'
+  const last = receive({ detail: { fallback: true } })
+  dispose()
+  finishRead({ ...old, version: 9 })
+  await last
+  assert.equal(operationsPolicy.value, next)
+  assert.equal(listeners.has(eventName), false)
+  for (const file of [editorPath, 'src/l12/site/DeckLibraryPage.vue']) {
+    assert.match(read(file), /useDeckSeasonPolicy\(/)
+    assert.match(read(file), /acceptInitialPolicy\(policy\)/)
+  }
+})
+
 await check('actual authenticated editor mount never expands the full private collection', async () => {
   await mounted(dependencies)()
   assert.equal(requests.filter(requestPath => requestPath === '/api/decks').length, 0,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DeckDeleteDialog from './DeckDeleteDialog.vue'
+import { useDeckSeasonPolicy } from '../useDeckSeasonPolicy'
 import UiNotice from './UiNotice.vue'
 import { handleDialogKeydown } from '../dialogFocus'
 import CardChoiceField from '../CardChoiceField.vue'
@@ -8,7 +9,7 @@ import { createDeckImagePreview, type DeckImagePreview } from './deckImagePrevie
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createDeckImageBlob, decodeDeckCode, downloadDeckImage, encodeDeckCode } from './deckShare'
 import { captureDeckAccountGuard, deckCountSummary, deleteDeck as deleteSavedDeck, ensureOfficialPrebuiltDecks, initializeDeckCache, loadDeckCatalog, whenDeckCacheReady, loadPrivateDeckBody, loadPrivateDeckSummaryPage, uniqueDeckCopyName, loadPrivatePublicationSource, loadSavedDecks, loadSavedDecksState, deckErrorBelongsToCurrentAccount, saveDeck, validateDeck, type DeckCard, type PrivateDeckSummary, type PrivateDeckSummaryPage, type PrivateDeckSummaryQuery, type SavedL12Deck } from '@/l12/decks'
-import { alternateArtApi, deckLibraryApi, getEffectiveOperationsPolicy, platformState, publicDeckApi, publicDeckReadApi, type AlternateArt, type EffectiveOperationsPolicy, type PublishedDeck, type PublicDeckGuide, type PublicDeckMatchup, type PublicDeckSummary, type PublicDeckSummaryPage, type PublicDeckSummaryQuery, type OwnPublicDeckReference } from '@/l12/platform'
+import { alternateArtApi, deckLibraryApi, getEffectiveOperationsPolicy, platformState, publicDeckApi, publicDeckReadApi, type AlternateArt, type PublishedDeck, type PublicDeckGuide, type PublicDeckMatchup, type PublicDeckSummary, type PublicDeckSummaryPage, type PublicDeckSummaryQuery, type OwnPublicDeckReference } from '@/l12/platform'
 import { useRoute, useRouter } from 'vue-router'
 import DeckCover from '@/l12/DeckCover.vue'
 import DeckMotionDiagnostics from './DeckMotionDiagnostics.vue'
@@ -63,7 +64,13 @@ const referenceError = ref('')
 const updatedSince = ref<string | undefined>()
 let libraryMounted = false
 let libraryDisposed = false
-const operationsPolicy = ref<EffectiveOperationsPolicy | null>(null)
+const { operationsPolicy, acceptInitialPolicy } = useDeckSeasonPolicy(() => {
+  privateDirectoryRequests.clear()
+  privateDirectorySequence++
+  if (!libraryMounted || libraryDisposed) return
+  if (tab.value === 'plaza') void loadSummarySources()
+  else if (platformState.account) void loadMineDirectory()
+})
 const query = ref('')
 const importCode = ref('')
 const importError = ref('')
@@ -379,7 +386,7 @@ onMounted(async () => {
     ownedAlternateArts.value = arts
     const policy = await loadPolicy().catch(() => null)
     if (libraryDisposed || !libraryContextCurrent(context, false)) return
-    operationsPolicy.value = policy
+    acceptInitialPolicy(policy)
     void loadOwnReferences()
     await nextTick()
     const savedScroll = sessionStorage.getItem(`l12:deck-library:scroll:${route.fullPath}`)
