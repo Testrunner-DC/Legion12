@@ -83,7 +83,7 @@ internal sealed class L12RankedBots
             w.Economy is < 0 or > 2 || w.Defense is < 0 or > 3 || w.Lookahead is < 0 or > 2 ||
             w.Reserve is < 0 or > 2 || w.GuardTempo is < 0 or > 2 ||
             w.Sequence is < 0 or > 2 || w.Counters is < 0 or > 2 || w.Finish is < 0 or > 2 ||
-            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3 || w.Rollout is < 0 or > 5 || w.Battle is < 0 or > 3;
+            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3 || w.Rollout is < 0 or > 5 || w.Battle is < 0 or > 3 || w.Planner is < 0 or > 23;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");

@@ -6,7 +6,7 @@ internal static partial class L12RankedBotStrategy
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
         int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0,
-        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0, int Battle = 0);
+        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0, int Battle = 0, int Planner = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent,
@@ -224,7 +224,15 @@ internal static partial class L12RankedBotStrategy
             var medjed = w.GuardPlan > 0 && (string?)p.SourceCardId == "S01-02M3";
             var enemies = medjed ? ((object?[][])((dynamic)view.Players[1 - view.You]).field)
                 .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray() : [];
-            if ((w.Sequence != 0 || w.Counters != 0) && PlanPrompt(catalog,view,w,model,
+            bool useTargets=(w.Planner & Targeting)!=0;
+            if (w.Planner>=8 && (string?)p.SourceCardId=="S01-03C1" && options.Contains("mode:use") &&
+                ((IReadOnlyDictionary<string,string>)p.Data).GetValueOrDefault("operation")=="heal-master")
+                chosen=["mode:use"];
+            else if (useTargets && (string?)p.SourceCardId=="S01-01M2" && kind=="active-target" &&
+                (int)p.MaxChoose==1 && SuppressionTarget(view,options) is { } victimId)
+                chosen=[victimId];
+            else if ((useTargets || w.Sequence != 0 || w.Counters != 0) && PlanPrompt(catalog,view,
+                useTargets && w.Sequence==0 ? w with { Sequence=1 } : w,model,
                 (string?)p.SourceCardId,kind,options,n,(int)p.MaxChoose,(IReadOnlyDictionary<string,string>)p.Data)
                 is { } planned)
                 chosen = planned;
@@ -321,9 +329,10 @@ internal static partial class L12RankedBotStrategy
             .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
         var allies = field.SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
         int enemyHp = ((dynamic)view.Players[1-view.You]).master.Hp;
-        bool search = w.Rollout>0 && model.PositionValue is { Length: Position.Width };
+        bool reply=(w.Planner & Reply)!=0;
+        bool search = reply || w.Rollout>0 && model.PositionValue is { Length: Position.Width };
         L12Command? Attack(bool finishOnly) => search && !finishOnly
-            ? SearchCombat(view,allies,foes,model.PositionValue!,w.Rollout,attackRates)
+            ? SearchCombat(view,allies,foes,model.PositionValue ?? ReplyPrior,w.Rollout==0 ? 2 : w.Rollout,attackRates,reply)
             : w.Lookahead > 0
             ? PlanAttacks(view,allies,foes,enemyHp,hand.Length,w.Lookahead,finishOnly,attackRates)
             : ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,finishOnly,attackRates);
@@ -340,7 +349,7 @@ internal static partial class L12RankedBotStrategy
         bool canStrike = w.GuardTempo > 0 && allies.Any(c => c.CardId == "S01-0212" &&
             view.LegalAttackTargets.TryGetValue(c.InstanceId, out var targets) && targets.Length > 0);
         L12CardInstance[] grave = player.Graveyard;
-        bool checkCosts = w.CheckCosts || w.Finish != 0 || w.Depth != 0;
+        bool checkCosts = (w.Planner & Chain)!=0 || w.CheckCosts || w.Finish != 0 || w.Depth != 0;
         bool TargetAvailable(string key) => (!checkCosts || Feasible(view,memory,key,allies,foes,field)) && key switch
         {
             "amaterasuKill" when w.Economy != 0 => foes.Any(c => c.CurrentCost <= 1),
@@ -373,10 +382,26 @@ internal static partial class L12RankedBotStrategy
             var a = abilities.FirstOrDefault(a => a.Enabled && TargetAvailable(a.Id) && !a.TriggerOnly && !memory.Attempted.Contains(id + "/" + a.Id));
             return a == null ? null : new("activateAbility", id, Ability: a.Id);
         }
+        L12Command? faction=null;
+        if (w.Planner>=8)
+        {
+            bool CanUse(L12AbilityView a) => a.Id switch
+            {
+                "factionZeroRecovery" => ((object[])player.morale).Length==0 && (int)player.MoraleDeck.Count>=2,
+                "factionAddActive" => available>=2 && (int)player.MoraleDeck.Count>0,
+                "factionDrawMove" or "asgardDraw" => available>=2 && (int)player.libraryCount>1,
+                "sunGuard" => available>=2 && field[0].Contains(null) && grave.Any(c=>c.CardId=="S01-0212"),
+                "sunDraw" => available>=1 && hand.Length<=3 && (int)player.libraryCount>1,
+                _ => false
+            };
+            var powers=(IEnumerable<L12AbilityView>)player.factionEffect.abilities;
+            faction=Ability($"faction-{view.You}",powers.Where(CanUse));
+            if (w.Planner>=16 && faction!=null) return faction;
+        }
         var master = Ability($"master-{view.You}", (IEnumerable<L12AbilityView>)player.master.abilities);
-        if (w.Sequence != 0 || w.Depth is 1 or 2)
+        if ((w.Planner & Chain)!=0 || w.Sequence != 0 || w.Depth is 1 or 2)
             return PlanSequence(view,model,w,hand,field,allies,foes,grave,available,master,Attack(false),CanPlay,Ability)
-                ?? new("endTurn");
+                ?? faction ?? new("endTurn");
         bool deployFirst = w.Economy != 0 && field[0].Contains(null)
             && hand.Any(c => c.CardType == "legion" && CanPlay(c));
         if (master != null && !deployFirst) return master;
@@ -413,7 +438,7 @@ internal static partial class L12RankedBotStrategy
                 return new("playCard", response.InstanceId, 1, back);
         }
         if (search || w.Lookahead > 0 || w.Combat != 0)
-            return Attack(false) ?? new("endTurn");
+            return Attack(false) ?? faction ?? new("endTurn");
         foreach (var (id, targets) in view.LegalAttackTargets)
         {
             var attacker = field.SelectMany(r => r).OfType<L12CardInstance>().Single(c => c.InstanceId == id);
@@ -433,7 +458,7 @@ internal static partial class L12RankedBotStrategy
                 return new("attack", id, Target: new("master"));
             if (enemy != null) return new("attack", id, Target: new("legion", enemy));
         }
-        return new("endTurn");
+        return faction ?? new("endTurn");
     }
 
 }

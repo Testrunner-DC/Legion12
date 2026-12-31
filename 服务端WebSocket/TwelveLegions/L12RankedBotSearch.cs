@@ -136,6 +136,15 @@ internal static partial class L12RankedBotStrategy
                     if (weights.Future==2 && c.CurrentCost<=nextMana && c.CardType=="legion" && danger==0)
                         score-=model.Keep.GetValueOrDefault(c.CardId,50)/3;
                 }
+                if ((weights.Planner & Chain)!=0)
+                {
+                    // Encourage preparing a cheap attack before spending the remaining
+                    // morale. Keep a last blocker when under pressure.
+                    if (m.Attacks && cmd.Target?.Type=="master") score+=20;
+                    if (cmd.Ability=="frontBuff" && a<0 && moves.Any(option=>option.Attacks)) score+=32;
+                    if (c?.CardType=="legion" && threat>0 && hand.Length==1 && front<field[0].Length) score-=50;
+                    if (c!=null && depth>1 && left==m.Cost) score+=12;
+                }
                 int value=score*10;
                 if (depth<3)
                 {

@@ -7,7 +7,7 @@ internal static partial class L12RankedBotStrategy
     // Frozen legal edges approximate a short attack sequence. Only the first edge
     // is submitted. Replan after every response, replacement or change to the field.
     internal static L12Command? SearchCombat(L12GameSnapshot view, L12CardInstance[] allies,
-        L12CardInstance[] foes, double[] weights, int mode, BattleRates? rates=null)
+        L12CardInstance[] foes, double[] weights, int mode, BattleRates? rates=null, bool reply=false)
     {
         if (view.LegalAttackTargets.Count==0) return null;
         var start=Position.From(view);
@@ -41,7 +41,7 @@ internal static partial class L12RankedBotStrategy
             }
         }
         if (moves.Count==0) return null;
-        int[] mine=allies.Select(c=>c.CurrentTroops).ToArray(), theirs=foes.Select(c=>c.CurrentTroops).ToArray();
+        int[] mine=allies.Select(c=>c.CurrentTroops).ToArray(), theirs=foes.Select(c=>c.Hidden ? 0 : c.CurrentTroops).ToArray();
         var used=new bool[mine.Length];
         static Side Update(Side side,int[] power,L12CardInstance[] units)
         {
@@ -54,6 +54,20 @@ internal static partial class L12RankedBotStrategy
                     largest=Math.Max(largest,power[i]);
                 }
             return side with {Units=count,Troops=sum,Largest=largest};
+        }
+
+        var hits=reply ? foes.Select(c=>c.Hidden ? 0 : Math.Max(0,PredictedHits(c,disaster,view.TurnSerial+1))).ToArray() : [];
+        var sure=reply ? foes.Select(c=>!c.Hidden && c.HasSureHit).ToArray() : [];
+        var guards=reply ? ((L12CardInstance[])((dynamic)view.Players[view.You]).hand)
+            .Where(c=>c.CardType=="legion").Select(c=>c.CurrentTroops).OrderDescending().ToArray() : [];
+        double Leaf(Position position)
+        {
+            double value=position.Score(weights);
+            if (!reply || position.Other.Hp<=0) return value;
+            // Price attack discards pessimistically if the paid card is not yet known.
+            int spent=start.Self.Hand-position.Self.Hand;
+            int guard=spent<guards.Length ? guards[spent] : 0;
+            return value-ReplyRisk(position.Self.Hp,guard,mine,theirs,hits,sure);
         }
 
         int budget=0;
@@ -96,7 +110,7 @@ internal static partial class L12RankedBotStrategy
                     };
             }
             var next=new Position(self,other);
-            double best=next.Score(weights);
+            double best=Leaf(next);
             if (remaining>0 && other.Hp>0)
             foreach (var move in moves)
             {
@@ -110,7 +124,7 @@ internal static partial class L12RankedBotStrategy
             return best+adjustment;
         }
 
-        double score=start.Score(weights);
+        double score=Leaf(start);
         L12Command? choice=null;
         foreach (var root in moves)
         {
