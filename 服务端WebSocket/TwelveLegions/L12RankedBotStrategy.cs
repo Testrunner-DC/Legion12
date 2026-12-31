@@ -6,12 +6,12 @@ internal static partial class L12RankedBotStrategy
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
         int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0,
-        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0);
+        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0, int Battle = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent,
         Dictionary<string,int>? Tempo = null, Dictionary<string,int>? CounterRates = null,
-        double[]? PositionValue = null);
+        double[]? PositionValue = null, BattleRates? Rates = null);
 
     // A minimal-card block is enough. Start with the strongest possible set of that size,
     // then save expensive cards whenever the remaining total still covers the attack.
@@ -51,11 +51,12 @@ internal static partial class L12RankedBotStrategy
     // Score all legal attacker/target pairs together. Only the public board and the
     // acting seat's own hand enter the estimate. Responses still go through the engine.
     internal static L12Command? ChooseAttack(L12GameSnapshot view, L12CardInstance[] allies,
-        L12CardInstance[] foes, int enemyHp, int handCount, int plan, bool finishOnly)
+        L12CardInstance[] foes, int enemyHp, int handCount, int plan, bool finishOnly, BattleRates? rates=null)
     {
         var options = allies.Where(c => view.LegalAttackTargets.TryGetValue(c.InstanceId, out var targets)
             && targets.Length != 0 && (handCount > 0 || !L12StructuredCardRules.RequiresStarterDisasterAttackDiscard(
                 (view.ActiveDisaster as L12CardInstance)?.CardId, c))).ToArray();
+        int opposingHand = rates==null ? 0 : (int)((dynamic)view.Players[1-view.You]).handCount;
         int direct = options.Count(c => view.LegalAttackTargets[c.InstanceId].Contains("master"));
         bool finish = direct >= enemyHp;
         if (finishOnly && !finish) return null;
@@ -68,6 +69,7 @@ internal static partial class L12RankedBotStrategy
             if (id == "master")
             {
                 int pressure = plan switch { 1 => 150, 2 => 95, 3 => 60, _ => 35 };
+                if (rates!=null) pressure+=rates.Pressure(unit.CurrentTroops,enemyHp,opposingHand>0 && !unit.HasSureHit);
                 score = (finish ? 500 : pressure + (enemyHp <= direct + 1 ? 22 : 0)) + unit.CurrentTroops / 1000;
             }
             else
@@ -89,7 +91,7 @@ internal static partial class L12RankedBotStrategy
     // Estimate two attacks from this public position. Issue just the first command,
     // then score again from a fresh projection after blocks, counters and triggers.
     internal static L12Command? PlanAttacks(L12GameSnapshot view, L12CardInstance[] allies,
-        L12CardInstance[] foes, int enemyHp, int handCount, int mode, bool finishOnly)
+        L12CardInstance[] foes, int enemyHp, int handCount, int mode, bool finishOnly, BattleRates? rates=null)
     {
         dynamic opponent = view.Players[1 - view.You];
         int opposingHand = opponent.handCount;
@@ -121,7 +123,8 @@ internal static partial class L12RankedBotStrategy
                 // Hand size indicates possible blocks. Covered cards indicate response
                 // risk only. Never inspect their identity or the opposing hand.
                 int risk = Math.Min(3,opposingHand) * Math.Max(0,6-power) + 6 * covered;
-                return (finish ? 400 : mode == 1 ? 95 : 52) + power - risk;
+                int adjust=finish || rates==null ? 0 : rates.Pressure(unit.CurrentTroops,enemyHp,opposingHand>0 && !unit.HasSureHit);
+                return (finish ? 400 : mode == 1 ? 95 : 52) + power - risk + adjust;
             }
             int margin = unit.CurrentTroops - remaining;
             int threat = Math.Min(30, target.CurrentTroops / 250);
@@ -294,8 +297,12 @@ internal static partial class L12RankedBotStrategy
         if (view.Phase == L12Phase.Mulligan)
             return new("mulligan", CardInstanceIds: hand.Where(c =>
                 Redraw(c,model,w)).Select(c => c.InstanceId).ToList());
+        var attackRates=(w.Battle & 1)!=0 ? model.Rates : null;
+        var guardRates=(w.Battle & 2)!=0 ? model.Rates : null;
         if (view.PendingDefense is L12PendingDefense defense)
         {
+            if (guardRates!=null)
+                return new("resolveDefense",CardInstanceIds:GuardChoice(hand,defense,(int)player.master.Hp,model,guardRates));
             if (w.Finish != 0 && ((int)player.master.Hp <= defense.MasterDamage || w.Finish == 2 &&
                 (int)player.master.Hp <= defense.MasterDamage+1))
                 return new("resolveDefense",CardInstanceIds:SelectBlock(hand,defense,(int)player.master.Hp,model,3));
@@ -316,17 +323,19 @@ internal static partial class L12RankedBotStrategy
         int enemyHp = ((dynamic)view.Players[1-view.You]).master.Hp;
         bool search = w.Rollout>0 && model.PositionValue is { Length: Position.Width };
         L12Command? Attack(bool finishOnly) => search && !finishOnly
-            ? SearchCombat(view,allies,foes,model.PositionValue!,w.Rollout)
+            ? SearchCombat(view,allies,foes,model.PositionValue!,w.Rollout,attackRates)
             : w.Lookahead > 0
-            ? PlanAttacks(view,allies,foes,enemyHp,hand.Length,w.Lookahead,finishOnly)
-            : ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,finishOnly);
-        if (w.Finish != 0 || search)
+            ? PlanAttacks(view,allies,foes,enemyHp,hand.Length,w.Lookahead,finishOnly,attackRates)
+            : ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,finishOnly,attackRates);
+        if (w.Finish != 0 || search || attackRates!=null)
         {
             if (FindFinish(view,allies,enemyHp,hand.Length,Math.Max(1,w.Finish)) is { } strike) return strike;
         }
         else if ((w.Lookahead > 0 || w.Combat != 0) && Attack(true) is { } finish) return finish;
         var reserved = w.Future>0 ? SaveForNextTurn(hand,foes,(int)player.master.Hp,available,
             ((object[])player.morale).Length+1,allies.Length,model,w.Future) : null;
+        if (guardRates!=null)
+            reserved=GuardReserve(hand,foes,(int)player.master.Hp,allies.Length,guardRates) ?? reserved;
         reserved ??= ReserveBlocker(hand, foes, (int)player.master.Hp, allies.Length, w.Reserve);
         bool canStrike = w.GuardTempo > 0 && allies.Any(c => c.CardId == "S01-0212" &&
             view.LegalAttackTargets.TryGetValue(c.InstanceId, out var targets) && targets.Length > 0);

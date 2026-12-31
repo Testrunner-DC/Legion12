@@ -7,7 +7,7 @@ internal static partial class L12RankedBotStrategy
     // Frozen legal edges approximate a short attack sequence. Only the first edge
     // is submitted. Replan after every response, replacement or change to the field.
     internal static L12Command? SearchCombat(L12GameSnapshot view, L12CardInstance[] allies,
-        L12CardInstance[] foes, double[] weights, int mode)
+        L12CardInstance[] foes, double[] weights, int mode, BattleRates? rates=null)
     {
         if (view.LegalAttackTargets.Count==0) return null;
         var start=Position.From(view);
@@ -72,8 +72,11 @@ internal static partial class L12RankedBotStrategy
                 {
                     // Estimate a possible one-card block from the public hand count.
                     var blocked=new Position(self,pos.Other with {Hand=pos.Other.Hand-1});
-                    adjustment=0.4*(blocked.Score(weights)-new Position(self,other).Score(weights));
+                    double risk=rates==null ? 0.4 : rates.Risk(before,pos.Other.Hp)/100d;
+                    adjustment=risk*(blocked.Score(weights)-new Position(self,other).Score(weights));
                 }
+                if (rates!=null)
+                    adjustment+=rates.Pressure(before,pos.Other.Hp,!m.Safe && pos.Other.Hand>0)/100d;
             }
             else
             {
