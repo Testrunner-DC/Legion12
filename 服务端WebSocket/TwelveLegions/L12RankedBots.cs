@@ -79,7 +79,8 @@ internal sealed class L12RankedBots
             w.Style is < 0 or > 2 || w.GuardPlan is < 0 or > 3 || w.Combat is < 0 or > 4 ||
             w.Economy is < 0 or > 2 || w.Defense is < 0 or > 3 || w.Lookahead is < 0 or > 2 ||
             w.Reserve is < 0 or > 2 || w.GuardTempo is < 0 or > 2 ||
-            w.Sequence is < 0 or > 2 || w.Counters is < 0 or > 2;
+            w.Sequence is < 0 or > 2 || w.Counters is < 0 or > 2 || w.Finish is < 0 or > 2 ||
+            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");
@@ -101,6 +102,8 @@ internal sealed class L12RankedBots
             if (data.VersionId != $"offline-{season.SeasonId}-{season.Revision}" || data.Selection.Deck.MasterId != master
                 || !L12DeckValidator.TryValidatePreset(catalog, data.Selection.Deck, out _, season.Restrictions)
                 || data.Model is not { Keep: not null, Opening: not null, Combo: not null, Ban: not null, Pick: not null, Response: not null }
+                || data.Model.Tempo?.Values.Any(v=>v is < 0 or > 100)==true
+                || data.Model.CounterRates?.Values.Any(v=>v is < 0 or > 100)==true
                 || Invalid(data.Candidate) || Invalid(data.Baseline))
                 throw new InvalidDataException("排位机器人训练版本或构筑无效");
             return new Entry(data.Selection.Deck, data.Model, data.After >= data.Before ? data.Candidate : data.Baseline);

@@ -5,10 +5,12 @@ internal static partial class L12RankedBotStrategy
 {
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
-        int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0);
+        int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0,
+        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
-        Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent);
+        Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent,
+        Dictionary<string,int>? Tempo = null, Dictionary<string,int>? CounterRates = null);
 
     // A minimal-card block is enough. Start with the strongest possible set of that size,
     // then save expensive cards whenever the remaining total still covers the attack.
@@ -290,9 +292,12 @@ internal static partial class L12RankedBotStrategy
         L12CardInstance[] hand = player.hand;
         if (view.Phase == L12Phase.Mulligan)
             return new("mulligan", CardInstanceIds: hand.Where(c =>
-                model.Keep.GetValueOrDefault(c.CardId, 50) < w.KeepThreshold).Select(c => c.InstanceId).ToList());
+                Redraw(c,model,w)).Select(c => c.InstanceId).ToList());
         if (view.PendingDefense is L12PendingDefense defense)
         {
+            if (w.Finish != 0 && ((int)player.master.Hp <= defense.MasterDamage || w.Finish == 2 &&
+                (int)player.master.Hp <= defense.MasterDamage+1))
+                return new("resolveDefense",CardInstanceIds:SelectBlock(hand,defense,(int)player.master.Hp,model,3));
             if (w.Defense != 0)
                 return new("resolveDefense", CardInstanceIds: SelectBlock(hand,defense,(int)player.master.Hp,model,w.Defense));
             var blocker = !defense.SureHit && defense.Target.Type == "master" && hand.Length >= Math.Max(3, 1 + defense.DefenseExtraDiscardRequired) &&
@@ -311,12 +316,19 @@ internal static partial class L12RankedBotStrategy
         L12Command? Attack(bool finishOnly) => w.Lookahead > 0
             ? PlanAttacks(view,allies,foes,enemyHp,hand.Length,w.Lookahead,finishOnly)
             : ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,finishOnly);
-        if ((w.Lookahead > 0 || w.Combat != 0) && Attack(true) is { } finish) return finish;
-        var reserved = ReserveBlocker(hand, foes, (int)player.master.Hp, allies.Length, w.Reserve);
+        if (w.Finish != 0)
+        {
+            if (FindFinish(view,allies,enemyHp,hand.Length,w.Finish) is { } strike) return strike;
+        }
+        else if ((w.Lookahead > 0 || w.Combat != 0) && Attack(true) is { } finish) return finish;
+        var reserved = w.Future>0 ? SaveForNextTurn(hand,foes,(int)player.master.Hp,available,
+            ((object[])player.morale).Length+1,allies.Length,model,w.Future) : null;
+        reserved ??= ReserveBlocker(hand, foes, (int)player.master.Hp, allies.Length, w.Reserve);
         bool canStrike = w.GuardTempo > 0 && allies.Any(c => c.CardId == "S01-0212" &&
             view.LegalAttackTargets.TryGetValue(c.InstanceId, out var targets) && targets.Length > 0);
         L12CardInstance[] grave = player.Graveyard;
-        bool TargetAvailable(string key) => key switch
+        bool checkCosts = w.CheckCosts || w.Finish != 0 || w.Depth != 0;
+        bool TargetAvailable(string key) => (!checkCosts || Feasible(view,memory,key,allies,foes,field)) && key switch
         {
             "amaterasuKill" when w.Economy != 0 => foes.Any(c => c.CurrentCost <= 1),
             "amaterasuReady" when w.Economy != 0 => hand.Length > 0 &&
@@ -334,7 +346,9 @@ internal static partial class L12RankedBotStrategy
             "kusanagiStrong" or "frontBuff" => allies.Length > 0,
             "ankhReady" => allies.Any(c => c.Tapped) && hand.Length > 0,
             "artifactSearch" => player.Relic is L12CardInstance { Tapped: false },
-            "S01-0318" => grave.Any(c => c.CardType == "legion" && catalog.Cards[c.CardId].Faction == "asgard" && c.CurrentCost <= 5),
+            "S01-0318" => (!checkCosts || (int)player.master.Hp > 1 && (field[0].Contains(null)
+                    || field[1].Contains(null) && !L12ActiveDisasterRules.ForbidsBackRowLegionPlacement((view.ActiveDisaster as L12CardInstance)?.CardId)))
+                && grave.Any(c => c.CardType == "legion" && catalog.Cards[c.CardId].Faction == "asgard" && c.CurrentCost <= 5),
             "S01-0319" => grave.Length >= 4 && foes.Any(c => c.CurrentTroops <= 6000),
             "S01-0418" => foes.Any(c => c.CurrentCost <= 7),
             _ => true
@@ -347,7 +361,7 @@ internal static partial class L12RankedBotStrategy
             return a == null ? null : new("activateAbility", id, Ability: a.Id);
         }
         var master = Ability($"master-{view.You}", (IEnumerable<L12AbilityView>)player.master.abilities);
-        if (w.Sequence != 0)
+        if (w.Sequence != 0 || w.Depth is 1 or 2)
             return PlanSequence(view,model,w,hand,field,allies,foes,grave,available,master,Attack(false),CanPlay,Ability)
                 ?? new("endTurn");
         bool deployFirst = w.Economy != 0 && field[0].Contains(null)
@@ -362,6 +376,9 @@ internal static partial class L12RankedBotStrategy
         int slot = Array.IndexOf(field[0], null);
         if (slot >= 0)
         {
+            if (w.Depth == 3 && DeploymentOrder(hand.Where(c=>c.CardType=="legion" && CanPlay(c)).ToArray(),
+                field,available,((object[])player.morale).Length+1,model,w,previous,
+                foes.Length+1-(int)player.master.Hp) is { } deployment) return deployment;
             var card = hand.Where(c => c.CardType == "legion" && CanPlay(c))
                 .OrderByDescending(c => w.Economy == 2
                     ? 4 * c.CurrentTroops / 1000 - 3 * (c.PlayCost ?? c.CurrentCost) : 0)

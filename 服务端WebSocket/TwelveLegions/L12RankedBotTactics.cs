@@ -152,7 +152,8 @@ internal static partial class L12RankedBotStrategy
             {
                 var profile=L12StructuredCardRules.CombatProfile(card,1);
                 bool ranged=profile.HasRangeBonus && profile.HasRangedNoLoss;
-                int row=ranged && back>=0 && (leader=="S01-02M3" || front<0 || w.Sequence==2) ? 1 : 0;
+                int row=ranged && back>=0 && (!w.CheckCosts && w.Finish==0 && w.Depth==0 ||
+                    !L12ActiveDisasterRules.ForbidsBackRowLegionPlacement((view.ActiveDisaster as L12CardInstance)?.CardId)) && (leader=="S01-02M3" || front<0 || w.Sequence==2) ? 1 : 0;
                 int slot=row==0 ? front : back;
                 if (slot<0) continue;
                 value+=70+card.CurrentTroops/200-2*cost;
@@ -182,6 +183,9 @@ internal static partial class L12RankedBotStrategy
             }
         }
         if (moves.Count==0) return null;
+        if (w.Depth!=0)
+            return BestSequence(moves,mana,field,hand,model,w,((object[])player.morale).Length+1,
+                foes.Length+1-(int)player.master.Hp,w.Read>0 ? ResponseRisk(view,model) : 0);
         int PairValue(MoveChoice first)
         {
             int next = 0;

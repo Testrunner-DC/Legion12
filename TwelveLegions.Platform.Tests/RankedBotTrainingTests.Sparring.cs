@@ -31,7 +31,7 @@ public sealed partial class RankedBotTrainingTests
     private sealed record Outcome(int Value, int Commands, int Plays, int Attacks, int Responses, int Rejected, int Abilities);
     private static Outcome Spar(L12OperationsPolicySnapshot policy, Selection[] picks, Model[] models,
         int index, int rival, int seat, int seed, Weights weights, List<double> timings, HashSet<string> seen,
-        Weights[]? opponents = null, Action<L12Command, L12GameSnapshot>? observe = null)
+        Weights[]? opponents = null, Action<L12Command, L12GameSnapshot>? observe = null, Attempts? attempts = null)
     {
         int[] order = seat == 0 ? [index, rival] : [rival, index];
         var g = new L12GameEngine(Catalog, "local-" + seed, "OFFLINE", seed, ["A", "B"],
@@ -50,7 +50,7 @@ public sealed partial class RankedBotTrainingTests
             if (turn != s.TurnSerial) { turn = s.TurnSerial; turnCommands = 0; }
             // Full prior-policy opponents can sustain long games. Require ongoing turn
             // progress past 500 commands and cap both a single turn and the whole game.
-            int limit = opponents == null ? 500 : Math.Clamp(20 * s.TurnSerial, 500, 1500);
+            int limit = attempts != null ? 1500 : opponents == null ? 500 : Math.Clamp(20 * s.TurnSerial, 500, 1500);
             if (++commands > limit || ++turnCommands > 150) throw new InvalidOperationException($"stalled {index}/{rival}/{seat}/{seed} turn={s.TurnSerial} attacks={attacks} plays={plays} rejected={rejected} abilities={abilities} {s.PendingPrompts.FirstOrDefault()?.Continuation}");
             if (s.ActiveDisaster is { } disaster)
             {
@@ -86,6 +86,7 @@ public sealed partial class RankedBotTrainingTests
             if (command.Type == "attack") attacks++;
             if (command.Type == "endTurn") last[actor] = null;
             var result = g.Handle(actor, command);
+            if (actor == seat) attempts?.Note(command,snapshot,result.Accepted ? null : result.Error ?? "unknown");
             if (!result.Accepted && command.Type is "activateAbility" or "playCard" && s.Revision == snapshot.Revision)
             {
                 if (command.Type == "playCard") plays--;
