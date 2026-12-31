@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-ranked-bot-strategy",
+  "date": "2027-01-01",
+  "audience": "internal",
+  "reason": "补登上次正式版本之后的排位陪练决策实现，随原有功能默认关闭。此次赛季修复不启用陪练。",
+  "paths": [
+    "服务端WebSocket/TwelveLegions/L12RankedBotBattleRates.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotPlanner.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotPosition.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotRollout.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotSearch.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedBotTactics.cs"
+  ]
+}

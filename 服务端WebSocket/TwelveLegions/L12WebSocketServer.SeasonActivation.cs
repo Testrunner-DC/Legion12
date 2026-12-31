@@ -2,7 +2,9 @@ namespace TwelveLegions.Server;
 
 public sealed partial class L12WebSocketServer
 {
-    private static readonly TimeSpan SeasonActivationLeaseDuration = TimeSpan.FromSeconds(30);
+    // 领用时间早于平台快照持久化和房间最终复核。大库下两步可超过一分钟。
+    // 结算和开季共用有限窗口，超时仍由存储层拒绝旧执行者并允许接管。
+    private static readonly TimeSpan SeasonActivationLeaseDuration = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan SeasonActivationRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SeasonActivationMaximumSleep = TimeSpan.FromHours(1);
     private readonly string _seasonActivationWorkerId = $"season-worker:{Guid.NewGuid():N}";
