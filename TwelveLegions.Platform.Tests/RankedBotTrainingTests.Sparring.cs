@@ -65,6 +65,8 @@ public sealed partial class RankedBotTrainingTests
             var started = Stopwatch.GetTimestamp();
             var actingWeights = actor == seat ? weights : opponents?[order[actor]] ?? Baseline;
             var command = Decide(Catalog, snapshot, models[order[actor]], actingWeights, memory[actor]);
+            if (actor==seat && attempts!=null)
+                attempts.Before(command,snapshot,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             if (!checkedHidden && command.Type == "mulligan")
             {
                 var rivalState = s.Players[1 - actor];

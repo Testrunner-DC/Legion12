@@ -2,6 +2,12 @@ namespace TwelveLegions.Server;
 
 internal static partial class L12RankedBotStrategy
 {
+    private static int PredictedHits(L12CardInstance c,string? disaster,int turn) =>
+        1 + (L12StructuredCardSemantics.HasEffectiveStrongAttack(c) ? 1 : 0)
+        + (c.DisasterLevel > 0 && L12ActiveDisasterRules.DisasterLegionMasterDamageBonus(disaster) ? 1 : 0)
+        + (c.MasterAttackDamageBonusUntilTurn == turn ? c.MasterAttackDamageBonus : 0)
+        + (c.CardId == "S02-0607" && c.GawainMasterDamageBonusUntilTurn == turn ? c.GawainMasterDamageBonus : 0);
+
     // Direct damage is a public upper bound before responses. Attack legality, blocks,
     // actual damage and all triggers still come from the engine after each decision.
     internal static L12Command? FindFinish(L12GameSnapshot view, L12CardInstance[] allies,
@@ -15,10 +21,7 @@ internal static partial class L12RankedBotStrategy
             if (!view.LegalAttackTargets.TryGetValue(c.InstanceId,out var targets) || !targets.Contains("master")) continue;
             int tax = L12StructuredCardRules.RequiresStarterDisasterAttackDiscard(disaster,c) ? 1 : 0;
             if (tax > hand) continue;
-            int damage = 1 + (L12StructuredCardSemantics.HasEffectiveStrongAttack(c) ? 1 : 0)
-                + (c.DisasterLevel > 0 && L12ActiveDisasterRules.DisasterLegionMasterDamageBonus(disaster) ? 1 : 0)
-                + (c.MasterAttackDamageBonusUntilTurn == view.TurnSerial ? c.MasterAttackDamageBonus : 0)
-                + (c.CardId == "S02-0607" && c.GawainMasterDamageBonusUntilTurn == view.TurnSerial ? c.GawainMasterDamageBonus : 0);
+            int damage = PredictedHits(c,disaster,view.TurnSerial);
             if (damage > 0) moves.Add((c,damage,tax));
         }
         if (moves.Sum(m => m.Damage) < hp) return null;
@@ -73,7 +76,9 @@ internal static partial class L12RankedBotStrategy
             "kusanagiDebuff" => Available("kusanagiStrong"),
             "shennongReset" => relic is { Tapped:false } && morale.Length>0 &&
                 memory.Attempted.Any(id=>id.StartsWith($"master-{view.You}/",StringComparison.Ordinal)),
-            "ankhReady" or "ankhDraw" => relic is { Tapped:false },
+            "ankhReady" => relic is { Tapped:false } && allies.Any(c=>L12StructuredCardSemantics.IsTombGuard(c.CardId)
+                && c.Tapped && c.CannotReadyByEffectUntilTurn<view.TurnSerial),
+            "ankhDraw" => relic is { Tapped:false },
             "artifactSearch" => ((L12CardInstance[])player.hand).Length>0,
             "artifactDraw" => relic is { Tapped:false } && morale.Any(c=>!(bool)((dynamic)c).Tapped),
             "S02-0011" => foes.Any(c=>c.OriginalTroops<=2000),

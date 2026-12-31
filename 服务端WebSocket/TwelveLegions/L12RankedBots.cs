@@ -73,6 +73,9 @@ internal sealed class L12RankedBots
         return LoadOne(catalog, directory, alternatives);
     }
 
+    internal static bool ValidValue(double[]? values,bool required) => values is null ? !required :
+        values.Length==Position.Width && values.All(v=>double.IsFinite(v) && Math.Abs(v)<=10);
+
     private static L12RankedBots LoadOne(L12Catalog catalog, string directory, params L12RankedBots[] alternatives)
     {
         static bool Invalid(Weights? w) => w is null || w.TransformAt is < 2 or > 8 ||
@@ -80,7 +83,7 @@ internal sealed class L12RankedBots
             w.Economy is < 0 or > 2 || w.Defense is < 0 or > 3 || w.Lookahead is < 0 or > 2 ||
             w.Reserve is < 0 or > 2 || w.GuardTempo is < 0 or > 2 ||
             w.Sequence is < 0 or > 2 || w.Counters is < 0 or > 2 || w.Finish is < 0 or > 2 ||
-            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3;
+            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3 || w.Rollout is < 0 or > 5;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");
@@ -104,7 +107,8 @@ internal sealed class L12RankedBots
                 || data.Model is not { Keep: not null, Opening: not null, Combo: not null, Ban: not null, Pick: not null, Response: not null }
                 || data.Model.Tempo?.Values.Any(v=>v is < 0 or > 100)==true
                 || data.Model.CounterRates?.Values.Any(v=>v is < 0 or > 100)==true
-                || Invalid(data.Candidate) || Invalid(data.Baseline))
+                || Invalid(data.Candidate) || Invalid(data.Baseline)
+                || !ValidValue(data.Model.PositionValue,data.Candidate.Rollout!=0 || data.Baseline.Rollout!=0))
                 throw new InvalidDataException("排位机器人训练版本或构筑无效");
             return new Entry(data.Selection.Deck, data.Model, data.After >= data.Before ? data.Candidate : data.Baseline);
         }).ToArray(), alternatives);

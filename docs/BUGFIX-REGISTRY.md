@@ -1,5 +1,11 @@
 # Legion12 Bug 修复记录
 
+## RANK-BOT-15-GUARD｜陪练估算安卡神碑可选目标
+
+- 离线训练中，梅杰德在同一局面的两种候选走法都提交了被拒的重置。引擎正确拒绝，陪练重新选招。未发现卡牌结算错误。
+- 核对 L12S1FactionEffects 的发动条件和 L12AuthorityEvents 的 CanReadyCardByEffect。陪练原先仅校验圣物、手牌及休整，漏查守卫当前不能被效果重置的期限。扫描 L12RankedBot 系列中所有 ankhReady 路径，统一在 L12RankedBotSearch 的费用与目标预检中检查，保留 ankhDraw 独立条件。
+- RankedBotTrainingTests.Value 的 GuardLockedAgainstReadyingIsNotAnAvailableTarget 覆盖期限当天和到期后。重新运行两条原始换座实验记录，测试席指令拒绝均由一次降为零。仅更新离线陪练决策，未上线。
+
 ## PLATFORM-20261231-BOTREOPEN｜陪练排位结算后平台快照无法重载
 
 - 状态：57370cab 已通过完整验证并恢复测试服。原快照隔离启停通过，原有排位数据核验一致。正式服未切版。

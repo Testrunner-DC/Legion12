@@ -9,9 +9,19 @@ public sealed partial class RankedBotTrainingTests
 {
     private sealed record LeagueGame(int Master, int Opponent, int Seat, int Seed, Weights Policy, Weights Rival);
     private sealed record Window(long Revision, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
-    private sealed record Experiment(string Input, string Season, LeagueGame[] Trials, int Workers);
-    private sealed class Attempts
+    private sealed record Experiment(string Input, string Season, LeagueGame[] Trials, int Workers, bool Sample = false);
+    private sealed class Attempts(bool sample=false)
     {
+        public List<double[]>? Positions { get; } = sample ? [] : null;
+        public List<double> Decisions { get; } = [];
+        public void Before(L12Command cmd,L12GameSnapshot snapshot,double elapsed)
+        {
+            Decisions.Add(elapsed);
+            if (Positions is null || cmd.Type!="endTurn") return;
+            var row=new double[Position.Width];
+            Position.From(snapshot).Encode(row);
+            Positions.Add(row);
+        }
         public int Commands { get; private set; }
         public Dictionary<string,int> Errors { get; } = [];
         public void Note(L12Command command, L12GameSnapshot view, string? error)
@@ -52,11 +62,13 @@ public sealed partial class RankedBotTrainingTests
             Assert.InRange(t.Seat,0,1);
             var timings = new List<double>();
             var seen = new HashSet<string>();
-            var stats = new Attempts();
+            var stats = new Attempts(job.Sample);
             var result = Spar(policy,picks,models,t.Master,t.Opponent,t.Seat,t.Seed,t.Policy,
                 timings,seen,Enumerable.Repeat(t.Rival,6).ToArray(),attempts:stats);
             timings.Sort();
-            answers[i] = new { result.Value, result.Commands, result.Rejected, own=stats.Commands, stats.Errors,
+            var micros = stats.Decisions.Select(ms=>(int)Math.Ceiling(ms*1000))
+                .GroupBy(t=>t).ToDictionary(g=>g.Key,g=>g.Count());
+            answers[i] = new { result.Value, result.Commands, result.Rejected, own=stats.Commands, stats.Errors, stats.Positions, micros,
                 disasters=seen.Order().ToArray(), p95=timings[timings.Count*95/100] };
             int n = Interlocked.Increment(ref completed);
             if (n%500==0) lock (answers) File.AppendAllText(path+".progress",$"{n} {watch.Elapsed.TotalSeconds:F1}\n");

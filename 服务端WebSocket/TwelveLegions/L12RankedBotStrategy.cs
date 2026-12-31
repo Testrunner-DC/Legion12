@@ -6,11 +6,12 @@ internal static partial class L12RankedBotStrategy
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
         int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0,
-        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false);
+        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent,
-        Dictionary<string,int>? Tempo = null, Dictionary<string,int>? CounterRates = null);
+        Dictionary<string,int>? Tempo = null, Dictionary<string,int>? CounterRates = null,
+        double[]? PositionValue = null);
 
     // A minimal-card block is enough. Start with the strongest possible set of that size,
     // then save expensive cards whenever the remaining total still covers the attack.
@@ -313,12 +314,15 @@ internal static partial class L12RankedBotStrategy
             .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
         var allies = field.SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
         int enemyHp = ((dynamic)view.Players[1-view.You]).master.Hp;
-        L12Command? Attack(bool finishOnly) => w.Lookahead > 0
+        bool search = w.Rollout>0 && model.PositionValue is { Length: Position.Width };
+        L12Command? Attack(bool finishOnly) => search && !finishOnly
+            ? SearchCombat(view,allies,foes,model.PositionValue!,w.Rollout)
+            : w.Lookahead > 0
             ? PlanAttacks(view,allies,foes,enemyHp,hand.Length,w.Lookahead,finishOnly)
             : ChooseAttack(view,allies,foes,enemyHp,hand.Length,w.Combat,finishOnly);
-        if (w.Finish != 0)
+        if (w.Finish != 0 || search)
         {
-            if (FindFinish(view,allies,enemyHp,hand.Length,w.Finish) is { } strike) return strike;
+            if (FindFinish(view,allies,enemyHp,hand.Length,Math.Max(1,w.Finish)) is { } strike) return strike;
         }
         else if ((w.Lookahead > 0 || w.Combat != 0) && Attack(true) is { } finish) return finish;
         var reserved = w.Future>0 ? SaveForNextTurn(hand,foes,(int)player.master.Hp,available,
@@ -399,7 +403,7 @@ internal static partial class L12RankedBotStrategy
             if (response != null && Priority(response) > 0)
                 return new("playCard", response.InstanceId, 1, back);
         }
-        if (w.Lookahead > 0 || w.Combat != 0)
+        if (search || w.Lookahead > 0 || w.Combat != 0)
             return Attack(false) ?? new("endTurn");
         foreach (var (id, targets) in view.LegalAttackTargets)
         {
