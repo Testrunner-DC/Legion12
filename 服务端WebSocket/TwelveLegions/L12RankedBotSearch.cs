@@ -117,6 +117,8 @@ internal static partial class L12RankedBotStrategy
                     var previous=options[prev];
                     if (previous.Card!=null && c!=null)
                         score+=Math.Min(32,model.Combo.GetValueOrDefault(previous.Card.CardId+">"+c.CardId));
+                    if (previous.Card!=null && c!=null)
+                        score+=FollowBonus(model,weights,previous.Card.CardId,c);
                     if (previous.Move.Action.Ability=="frontBuff" && m.Attacks) score+=32;
                     if (previous.Card!=null && cmd.Ability=="amaterasuReady") score+=24;
                 }
@@ -173,7 +175,7 @@ internal static partial class L12RankedBotStrategy
             int value=50+Math.Clamp(c.CurrentTroops/150,0,70)-Math.Max(0,cost)*2;
             if (previous!=null) value+=Math.Min(24,model.Combo.GetValueOrDefault(previous+">"+c.CardId));
             else value+=model.Opening.GetValueOrDefault(c.CardId)/5;
-            moves.Add(new(new("playCard",c.InstanceId,0,slot),value,cost));
+            moves.Add(new(new("playCard",c.InstanceId,0,slot),value+FollowBonus(model,plan,previous,c),cost));
         }
         return BestSequence(moves,available,field,cards,model,plan,next,threat,0);
     }

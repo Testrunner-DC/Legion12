@@ -83,7 +83,7 @@ internal sealed class L12RankedBots
             w.Economy is < 0 or > 2 || w.Defense is < 0 or > 3 || w.Lookahead is < 0 or > 2 ||
             w.Reserve is < 0 or > 2 || w.GuardTempo is < 0 or > 2 ||
             w.Sequence is < 0 or > 2 || w.Counters is < 0 or > 2 || w.Finish is < 0 or > 2 ||
-            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3 || w.Rollout is < 0 or > 5 || w.Battle is < 0 or > 3 || w.Planner is < 0 or > 23;
+            w.Depth is < 0 or > 3 || w.Read is < 0 or > 2 || w.Future is < 0 or > 3 || w.Rollout is < 0 or > 5 || w.Battle is < 0 or > 3 || w.Planner is < 0 or > 23 || w.Rhythm is < 0 or > 15;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         T Read<T>(string file) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, file + ".json")), json)
             ?? throw new InvalidDataException("排位机器人训练文件为空");
@@ -108,6 +108,8 @@ internal sealed class L12RankedBots
                 || data.Model.Tempo?.Values.Any(v=>v is < 0 or > 100)==true
                 || data.Model.CounterRates?.Values.Any(v=>v is < 0 or > 100)==true
                 || Invalid(data.Candidate) || Invalid(data.Baseline)
+                || data.Model.Follow?.Values.Any(x=>x is < 0 or > 32)==true
+                || data.Model.Follow==null && ((data.Candidate.Rhythm | data.Baseline.Rhythm) & 2)!=0
                 || data.Model.Rates is { Valid:false }
                 || data.Model.Rates==null && (data.Candidate.Battle!=0 || data.Baseline.Battle!=0)
                 || !ValidValue(data.Model.PositionValue,data.Candidate.Rollout!=0 || data.Baseline.Rollout!=0))

@@ -14,6 +14,12 @@ public sealed partial class RankedBotTrainingTests
     {
         public List<double[]>? Positions { get; } = sample ? [] : null;
         public Dictionary<string,int>? Skips { get; } = sample ? [] : null;
+        public Dictionary<string,int>? Actions { get; } = sample ? [] : null;
+        private int lastTransform=-1;
+        private void Count(string key)
+        {
+            if (Actions!=null) Actions[key]=Actions.GetValueOrDefault(key)+1;
+        }
         public List<double> Decisions { get; } = [];
         public void Before(L12Command cmd,L12GameSnapshot snapshot,double elapsed)
         {
@@ -38,6 +44,26 @@ public sealed partial class RankedBotTrainingTests
         public void Note(L12Command command, L12GameSnapshot view, string? error)
         {
             Commands++;
+            if (Actions!=null)
+            {
+                if (error!=null && command.Ability=="kusanagiStrong")
+                {
+                    var units=((object?[][])((dynamic)view.Players[view.You]).field)
+                        .SelectMany(r=>r).OfType<L12CardInstance>().Where(c=>c.CardType=="legion");
+                    foreach (var c in units) Count(c.Hidden ? "covered" : "visible/"+c.Faction);
+                }
+                if (error==null && command.Ability=="wukongTransform")
+                {
+                    Count("transform");
+                    if (lastTransform==view.TurnSerial) Count("repeat");
+                    lastTransform=view.TurnSerial;
+                }
+                if (error==null && command.Ability=="shennongReset") Count("reset");
+                if (error==null && command.Type=="attack" &&
+                    ((object?[][])((dynamic)view.Players[view.You]).field).SelectMany(r=>r).OfType<L12CardInstance>()
+                    .Any(c=>c.IsMasterLegion && c.InstanceId==command.CardInstanceId))
+                    Count("strike/"+command.Target?.Type);
+            }
             if (error == null) return;
             var hand = (L12CardInstance[])((dynamic)view.Players[view.You]).hand;
             string label = command.Ability ?? hand.FirstOrDefault(c => c.InstanceId == command.CardInstanceId)?.CardId ?? command.Type;
@@ -85,7 +111,7 @@ public sealed partial class RankedBotTrainingTests
             timings.Sort();
             var micros = stats.Decisions.Select(ms=>(int)Math.Ceiling(ms*1000))
                 .GroupBy(t=>t).ToDictionary(g=>g.Key,g=>g.Count());
-            answers[i] = new { result.Value, result.Commands, result.Rejected, own=stats.Commands, stats.Errors, stats.Positions, stats.Skips, micros,
+            answers[i] = new { result.Value, result.Commands, result.Rejected, own=stats.Commands, stats.Errors, stats.Positions, stats.Skips, stats.Actions, micros,
                 disasters=seen.Order().ToArray(), p95=timings[timings.Count*95/100] };
             int n = Interlocked.Increment(ref completed);
             if (n%500==0) lock (answers) File.AppendAllText(path+".progress",$"{n} {watch.Elapsed.TotalSeconds:F1}\n");

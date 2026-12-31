@@ -6,12 +6,12 @@ internal static partial class L12RankedBotStrategy
     internal sealed record Weights(int KeepThreshold, int BodyWeight, int AttackBias, int TransformAt = 2, int BlockAt = 3000,
         int Style = 0, int GuardPlan = 0, int Combat = 0, int Economy = 0, int Defense = 0,
         int Lookahead = 0, int Reserve = 0, int GuardTempo = 0, int Sequence = 0, int Counters = 0,
-        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0, int Battle = 0, int Planner = 0);
+        int Finish = 0, int Depth = 0, int Read = 0, int Future = 0, bool CheckCosts = false, int Rollout = 0, int Battle = 0, int Planner = 0, int Rhythm = 0);
     internal sealed record Model(Dictionary<string, int> Keep, Dictionary<string, int> Opening,
         Dictionary<string, int> Combo, Dictionary<string, int> Ban, Dictionary<string, int> Pick,
         Dictionary<string, int> Response, int FacePercent, int DefensePercent, int ReservePercent,
         Dictionary<string,int>? Tempo = null, Dictionary<string,int>? CounterRates = null,
-        double[]? PositionValue = null, BattleRates? Rates = null);
+        double[]? PositionValue = null, BattleRates? Rates = null, Dictionary<string,int>? Follow = null);
 
     // A minimal-card block is enough. Start with the strongest possible set of that size,
     // then save expensive cards whenever the remaining total still covers the attack.
@@ -180,6 +180,7 @@ internal static partial class L12RankedBotStrategy
     internal sealed class Memory
     {
         private int _turn = -1;
+        public bool ResetTried { get; private set; }
         public int Debuff { get; private set; } = 1000;
         private int _attacks, _face, _defenses, _blocked;
         // Track only this seat's public decisions. Repeated reads of a snapshot have no side effects.
@@ -192,10 +193,13 @@ internal static partial class L12RankedBotStrategy
             if (_turn == turn) return;
             _turn = turn;
             Attempted.Clear();
+            ResetTried=false;
             Previous = null;
         }
         public void Record(L12Command cmd, L12GameSnapshot snap)
         {
+            if (cmd.Type=="activateAbility" && cmd.Ability is "shennongReset" or "wukongTransform")
+                ResetTried=cmd.Ability=="shennongReset";
             if (cmd.Type == "activateAbility" && cmd.Ability == "medjedDebuff") Debuff = 1000;
             if (cmd.CardInstanceIds is ["mode:strong"]) Debuff = 3000;
             if (cmd.Type == "attack") { _attacks++; if (cmd.Target?.Type == "master") _face++; }
@@ -213,6 +217,9 @@ internal static partial class L12RankedBotStrategy
     {
         memory.Begin(view.TurnSerial);
         var previous = memory.Previous;
+        bool transform=(w.Rhythm & TransformPlan)!=0;
+        bool guardPlan=(w.Rhythm & GuardPlan)!=0;
+        bool preferTrade=(w.Rhythm & StrikePlan)!=0;
         dynamic player = view.Players[view.You];
         if (view.Prompts.FirstOrDefault() is { } prompt)
         {
@@ -225,7 +232,20 @@ internal static partial class L12RankedBotStrategy
             var enemies = medjed ? ((object?[][])((dynamic)view.Players[1 - view.You]).field)
                 .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray() : [];
             bool useTargets=(w.Planner & Targeting)!=0;
-            if (w.Planner>=8 && (string?)p.SourceCardId=="S01-03C1" && options.Contains("mode:use") &&
+            if (transform && (string?)p.SourceCardId=="S02-01M1" && kind=="active-target" && n==2 &&
+                TransformPayment(view,options,(int)p.MaxChoose,preferTrade) is { } payment)
+                chosen=payment;
+            else if (transform && (string?)p.SourceCardId is "S02-01M1" or "S01-01C1" or "S02-0104" &&
+                options.Contains("mode:use") && options.Contains("mode:none") &&
+                ((string?)p.SourceCardId!="S02-0104" || (int)player.libraryCount>1))
+                chosen=["mode:use"];
+            else if (guardPlan && kind=="response" && options.Contains("pass") &&
+                view.EffectStack.Count(e=>(int)((dynamic)e).Controller!=view.You && !(bool)((dynamic)e).Negated)>0 &&
+                view.EffectStack.Length>=2 && ((object?[][])player.field).SelectMany(row=>row)
+                    .OfType<L12CardInstance>().Concat((L12CardInstance[])player.hand)
+                    .FirstOrDefault(c=>c.CardId=="S01-0016" && options.Contains(c.InstanceId)) is { } counter)
+                chosen=[counter.InstanceId];
+            else if (w.Planner>=8 && (string?)p.SourceCardId=="S01-03C1" && options.Contains("mode:use") &&
                 ((IReadOnlyDictionary<string,string>)p.Data).GetValueOrDefault("operation")=="heal-master")
                 chosen=["mode:use"];
             else if (useTargets && (string?)p.SourceCardId=="S01-01M2" && kind=="active-target" &&
@@ -309,6 +329,8 @@ internal static partial class L12RankedBotStrategy
         var guardRates=(w.Battle & 2)!=0 ? model.Rates : null;
         if (view.PendingDefense is L12PendingDefense defense)
         {
+            if (guardPlan && GuardNow(view,defense,(int)player.master.Hp))
+                return new("resolveDefense",CardInstanceIds:SelectBlock(hand,defense,(int)player.master.Hp,model,3));
             if (guardRates!=null)
                 return new("resolveDefense",CardInstanceIds:GuardChoice(hand,defense,(int)player.master.Hp,model,guardRates));
             if (w.Finish != 0 && ((int)player.master.Hp <= defense.MasterDamage || w.Finish == 2 &&
@@ -325,9 +347,12 @@ internal static partial class L12RankedBotStrategy
         }
         object?[][] field = player.field;
         int available = player.spendableResourceCount;
+        // Preserve the frozen benchmark. New policies follow current field roles,
+        // including masters and relics temporarily fighting as legions.
+        bool OnBoard(L12CardInstance c) => w.Rhythm==0 ? c.CardType=="legion" : BattleUnit(c);
         var foes = ((object?[][])((dynamic)view.Players[1 - view.You]).field)
-            .SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
-        var allies = field.SelectMany(row => row).OfType<L12CardInstance>().Where(c => c.CardType == "legion").ToArray();
+            .SelectMany(row => row).OfType<L12CardInstance>().Where(OnBoard).ToArray();
+        var allies = field.SelectMany(row => row).OfType<L12CardInstance>().Where(OnBoard).ToArray();
         int enemyHp = ((dynamic)view.Players[1-view.You]).master.Hp;
         bool reply=(w.Planner & Reply)!=0;
         bool search = reply || w.Rollout>0 && model.PositionValue is { Length: Position.Width };
@@ -341,6 +366,8 @@ internal static partial class L12RankedBotStrategy
             if (FindFinish(view,allies,enemyHp,hand.Length,Math.Max(1,w.Finish)) is { } strike) return strike;
         }
         else if ((w.Lookahead > 0 || w.Combat != 0) && Attack(true) is { } finish) return finish;
+        if (transform && MasterStrike(view,allies,foes,enemyHp,hand.Length,preferTrade) is { } strikeNow)
+            return strikeNow;
         var reserved = w.Future>0 ? SaveForNextTurn(hand,foes,(int)player.master.Hp,available,
             ((object[])player.morale).Length+1,allies.Length,model,w.Future) : null;
         if (guardRates!=null)
@@ -363,7 +390,9 @@ internal static partial class L12RankedBotStrategy
             "medjedDebuff" when w.GuardTempo > 0 => foes.Any(c => c.CurrentTroops <= 1000 ||
                 c.CurrentTroops <= 3000 && (!canStrike || w.GuardTempo == 2)),
             "ankhReady" when w.Economy != 0 => hand.Length > 0 && allies.Any(c => c.CardId == "S01-0212" && c.Tapped),
-            "wukongTransform" => ((object[])player.morale).Length >= w.TransformAt && field[0].Contains(null),
+            "wukongTransform" => ((object[])player.morale).Length >= w.TransformAt && field[0].Contains(null)
+                && (!transform || !allies.Any(c=>c.IsMasterLegion)),
+            "shennongReset" when transform => !allies.Any(c=>c.IsMasterLegion) && ((object[])player.morale).Length>=1,
             "amaterasuKill" or "medjedDebuff" or "kusanagiDebuff" or "S01-0010" or "S01-0011" or "S02-0011" => foes.Length > 0,
             "kusanagiStrong" or "frontBuff" => allies.Length > 0,
             "ankhReady" => allies.Any(c => c.Tapped) && hand.Length > 0,
@@ -379,7 +408,9 @@ internal static partial class L12RankedBotStrategy
             && TargetAvailable(card.CardId) && card.PlayBlockedReason is null && (card.PlayCost ?? card.CurrentCost) <= available;
         L12Command? Ability(string id, IEnumerable<L12AbilityView> abilities)
         {
-            var a = abilities.FirstOrDefault(a => a.Enabled && TargetAvailable(a.Id) && !a.TriggerOnly && !memory.Attempted.Contains(id + "/" + a.Id));
+            var a = abilities.FirstOrDefault(a => a.Enabled && TargetAvailable(a.Id) && !a.TriggerOnly &&
+                (!memory.Attempted.Contains(id + "/" + a.Id) ||
+                    transform && a.Id=="wukongTransform" && memory.ResetTried));
             return a == null ? null : new("activateAbility", id, Ability: a.Id);
         }
         L12Command? faction=null;
@@ -399,12 +430,33 @@ internal static partial class L12RankedBotStrategy
             if (w.Planner>=16 && faction!=null) return faction;
         }
         var master = Ability($"master-{view.You}", (IEnumerable<L12AbilityView>)player.master.abilities);
+        if (transform && !allies.Any(c=>c.IsMasterLegion))
+        {
+            if (player.Relic is not L12CardInstance &&
+                hand.FirstOrDefault(c=>c.CardId=="S02-0104" && CanPlay(c)) is { } cauldron)
+                return new("playCard",cauldron.InstanceId);
+            if (master?.Ability=="wukongTransform" && field[0].Count(c=>c==null)==1) return master;
+        }
+        if ((w.Rhythm & FollowPlan)!=0 && previous!=null)
+        {
+            var next=hand.Where(c=>!c.IsCounterTactic && CanPlay(c) &&
+                (c.CardType=="tactic" || c.CardType=="legion" && field[0].Contains(null)))
+                .MaxBy(c=>FollowBonus(model,w,previous,c));
+            if (next!=null && FollowBonus(model,w,previous,next)>=8)
+                return next.CardType=="legion"
+                    ? new("playCard",next.InstanceId,0,Array.IndexOf(field[0],null))
+                    : new("playCard",next.InstanceId);
+        }
         if ((w.Planner & Chain)!=0 || w.Sequence != 0 || w.Depth is 1 or 2)
             return PlanSequence(view,model,w,hand,field,allies,foes,grave,available,master,Attack(false),CanPlay,Ability)
                 ?? faction ?? new("endTurn");
         bool deployFirst = w.Economy != 0 && field[0].Contains(null)
             && hand.Any(c => c.CardType == "legion" && CanPlay(c));
-        if (master != null && !deployFirst) return master;
+        if (master != null && !deployFirst)
+        {
+            if (transform && master.Ability=="wukongTransform" && faction?.Ability=="factionAddActive") return faction;
+            return master;
+        }
         if (!deployFirst && player.Relic is L12CardInstance relic)
         {
             if (Ability(relic.InstanceId, relic.Abilities) is { } use) return use;
@@ -418,8 +470,8 @@ internal static partial class L12RankedBotStrategy
                 field,available,((object[])player.morale).Length+1,model,w,previous,
                 foes.Length+1-(int)player.master.Hp) is { } deployment) return deployment;
             var card = hand.Where(c => c.CardType == "legion" && CanPlay(c))
-                .OrderByDescending(c => w.Economy == 2
-                    ? 4 * c.CurrentTroops / 1000 - 3 * (c.PlayCost ?? c.CurrentCost) : 0)
+                .OrderByDescending(c => FollowBonus(model,w,previous,c)+(w.Economy == 2
+                    ? 4 * c.CurrentTroops / 1000 - 3 * (c.PlayCost ?? c.CurrentCost) : 0))
                 .ThenByDescending(c => w.BodyWeight * c.CurrentTroops / 1000
                     + (previous == null ? model.Opening.GetValueOrDefault(c.CardId) :
                         Math.Min(20, model.Combo.GetValueOrDefault(previous + ">" + c.CardId)))
@@ -427,7 +479,7 @@ internal static partial class L12RankedBotStrategy
             if (card != null) return new("playCard", card.InstanceId, 0, slot);
         }
         var tactic = hand.Where(c => c.CardType == "tactic" && !c.IsCounterTactic && CanPlay(c))
-            .MaxBy(c => model.Opening.GetValueOrDefault(c.CardId));
+            .MaxBy(c => model.Opening.GetValueOrDefault(c.CardId)+FollowBonus(model,w,previous,c));
         if (tactic != null) return new("playCard", tactic.InstanceId);
         int back = Array.IndexOf(field[1], null);
         if (back >= 0)
