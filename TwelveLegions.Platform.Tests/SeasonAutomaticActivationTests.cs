@@ -850,7 +850,11 @@ public sealed class SeasonAutomaticActivationTests
             Assert.Empty(rolledBack.Archives);
             Assert.Equal(oldSeasonId, store.OperationsConfig(admin).Config.Season.Id);
 
-            activationTime = now.AddMinutes(1).AddSeconds(31);
+            var expiry = rolledBack.Next.ActivationPlan.LeaseExpiresAt!.Value;
+            Assert.Equal(activationTime.AddMinutes(3), expiry);
+            activationTime = expiry.AddTicks(-1);
+            Assert.False(await server.RunSeasonActivationOnceAsync(activationTime));
+            activationTime = expiry;
             Assert.True(await server.RunSeasonActivationOnceAsync(activationTime));
             Assert.Equal("S-auto", store.SeasonCatalog(admin).Current.SeasonId);
             Assert.Single(store.SeasonArchives(admin));
@@ -1005,6 +1009,56 @@ public sealed class SeasonAutomaticActivationTests
         finally { Cleanup(root); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlowCutoverFinalCheckCanFinishOnceWithinBoundedLease(bool finalization)
+    {
+        var root = TempRoot();
+        try
+        {
+            var due = new DateTimeOffset(2026, 10, 1, 7, 0, 0, TimeSpan.Zero);
+            var endsAt = finalization ? due : due.AddHours(-7);
+            var clock = endsAt;
+            var (store, admin, catalog) = PrepareArmedStore(root, endsAt.AddHours(7),
+                endsAt.AddHours(-1), currentEndsAt: endsAt);
+            await using var recorder = new MatchRecorder(Path.Combine(root, "matches.db"), () => clock);
+            await recorder.InitializeAsync();
+            var rooms = new L12RoomManager(catalog, recorder, store, () => clock);
+            await using var server = new L12WebSocketServer(rooms, recorder, store, catalog,
+                seasonActivationUtcNow: () => clock);
+            if (!finalization)
+            {
+                Assert.True(await server.RunSeasonFinalizationOnceAsync(endsAt));
+                clock = due;
+            }
+            rooms.RankedSeasonCutoverFinalCheckInjector = () =>
+            {
+                clock = due.AddSeconds(90);
+                return Task.CompletedTask;
+            };
+
+            if (finalization)
+            {
+                Assert.True(await server.RunSeasonFinalizationOnceAsync(due));
+                Assert.Equal(due.AddSeconds(90), store.SeasonCatalog(admin, clock).Current.FinalizedAt);
+                Assert.False(await server.RunSeasonFinalizationOnceAsync(clock));
+                Assert.False(await server.RunSeasonActivationOnceAsync(clock));
+                Assert.Empty(store.SeasonArchives(admin));
+                Assert.NotNull(store.RankedEntryBlock("account", clock));
+            }
+            else
+            {
+                Assert.True(await server.RunSeasonActivationOnceAsync(due));
+                Assert.Equal(due.AddSeconds(90), clock);
+                Assert.False(await server.RunSeasonActivationOnceAsync(clock));
+                Assert.Equal("S-auto", store.SeasonCatalog(admin, clock).Current.SeasonId);
+                Assert.Single(store.SeasonArchives(admin));
+            }
+        }
+        finally { Cleanup(root); }
+    }
+
     [Fact]
     public async Task CrossLeaseTakeoverInvalidatesDelayedWorkerAtFinalCheck()
     {
@@ -1022,8 +1076,9 @@ public sealed class SeasonAutomaticActivationTests
             L12SeasonActivationClaim? takeover = null;
             rooms.RankedSeasonCutoverFinalCheckInjector = () =>
             {
-                currentTime = due.AddSeconds(31);
-                var originalOwner = store.SeasonCatalog(admin).Next!.ActivationPlan!.LeaseOwner!;
+                var originalPlan = store.SeasonCatalog(admin).Next!.ActivationPlan!;
+                currentTime = originalPlan.LeaseExpiresAt!.Value.AddSeconds(1);
+                var originalOwner = originalPlan.LeaseOwner!;
                 takeover = store.TryClaimDueSeasonActivation(originalOwner, currentTime,
                     TimeSpan.FromMinutes(1));
                 return Task.CompletedTask;

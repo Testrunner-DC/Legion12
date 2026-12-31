@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-season-cutover",
+  "date": "2027-01-01",
+  "audience": "players",
+  "title": "排位赛季交接",
+  "changes": [
+    {
+      "category": "ranking",
+      "paths": ["服务端WebSocket/TwelveLegions/L12WebSocketServer.SeasonActivation.cs"],
+      "text": "修复最后一场排位结束后，赛季结算和下一赛季开启可能长时间等待的问题。"
+    }
+  ]
+}
