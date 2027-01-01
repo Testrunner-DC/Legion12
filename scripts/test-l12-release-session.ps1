@@ -337,6 +337,18 @@ exit 0
         & $scriptFile @options -Phase Resume
         if ($fixture.ends -ne $priorEnds+1){throw 'finish repeated during read-only recovery'}
     }
+    $fixture.commit=$start
+    $fixture.maintenance=$true
+    $manual=$fixture.version
+    $options.OutputRoot="$root/acceptance"
+    $priorEnds=$fixture.ends
+    $priorDeploys=$fixture.deploys
+    Expect-Rejection {& $scriptFile @options -Phase Prepare -HoldForAcceptance -AdoptImmediateVersion $manual}
+    & $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual
+    & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual -HoldForAcceptance
+    if (!$fixture.maintenance -or $fixture.ends -ne $priorEnds -or $fixture.deploys -ne $priorDeploys+1){throw 'premature opening'}
+    & $scriptFile @options -Phase Resume
+    if ($fixture.maintenance -or $fixture.ends -ne $priorEnds+1 -or $fixture.deploys -ne $priorDeploys+1){throw 'repeated publish'}
     # Pre-push Prepare: full local verification and dry-run must not require origin/main to match yet.
     $fixture.afterFinish=''
     $fixture.fail=$false

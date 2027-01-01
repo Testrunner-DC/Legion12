@@ -854,7 +854,7 @@ public sealed partial class L12PlatformStore
         });
 
     internal L12SeasonActivationClaim? TryClaimDueSeasonActivation(string workerId,
-        DateTimeOffset now, TimeSpan leaseDuration)
+        DateTimeOffset now, TimeSpan leaseDuration, TimeSpan? staleRetryDuration = null)
         => ExecuteAdminTransaction(() =>
         {
             lock (_gate)
@@ -892,7 +892,9 @@ public sealed partial class L12PlatformStore
 
                 plan.Status = "executing";
                 plan.LeaseOwner = workerId;
-                plan.LeaseExpiresAt = now + leaseDuration;
+                var duration = plan.LastErrorCode == "season_activation_claim_stale"
+                    && staleRetryDuration is { } retry && retry > leaseDuration ? retry : leaseDuration;
+                plan.LeaseExpiresAt = now + duration;
                 plan.AttemptCount++;
                 plan.LastAttemptAt = now;
                 plan.LastErrorCode = null;
@@ -958,14 +960,16 @@ public sealed partial class L12PlatformStore
     }
 
     internal L12SeasonFinalizationClaim? TryClaimDueSeasonFinalization(string workerId,
-        DateTimeOffset now, TimeSpan leaseDuration)
+        DateTimeOffset now, TimeSpan leaseDuration, TimeSpan? staleRetryDuration = null)
         => ExecuteSeasonFinalizationStorageMutation((connection, transaction) =>
         {
             var current = _data.SeasonDefinitions.Single(row => row.LifecycleStatus == "active");
             if (current.FinalizedAt is not null || current.EndsAt is not { } endsAt || endsAt > now)
                 return new SeasonFinalizationStorageMutation<L12SeasonFinalizationClaim?>(false, null);
 
-            var leaseExpiresAt = now + leaseDuration;
+            var duration = current.FinalizationErrorCode == "season_finalization_claim_stale"
+                && staleRetryDuration is { } retry && retry > leaseDuration ? retry : leaseDuration;
+            var leaseExpiresAt = now + duration;
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """

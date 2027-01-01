@@ -1012,6 +1012,48 @@ public sealed class SeasonAutomaticActivationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task StaleClaimIsRejectedAndOnlyTheNextClaimGetsTimeForLargeHistory(bool finalization)
+    {
+        var root = TempRoot();
+        try
+        {
+            var due = new DateTimeOffset(2026, 10, 1, 7, 0, 0, TimeSpan.Zero);
+            var endsAt = finalization ? due : due.AddHours(-7);
+            var clock = endsAt;
+            var (store, admin, catalog) = PrepareArmedStore(root, endsAt.AddHours(7),
+                endsAt.AddHours(-1), currentEndsAt: endsAt);
+            await using var recorder = new MatchRecorder(Path.Combine(root, "matches.db"), () => clock);
+            await recorder.InitializeAsync();
+            var rooms = new L12RoomManager(catalog, recorder, store, () => clock);
+            await using var server = new L12WebSocketServer(rooms, recorder, store, catalog,
+                seasonActivationUtcNow: () => clock);
+            if (!finalization)
+            {
+                Assert.True(await server.RunSeasonFinalizationOnceAsync(endsAt));
+                clock = due;
+            }
+            rooms.RankedSeasonCutoverFinalCheckInjector = () =>
+            {
+                clock = clock.AddMinutes(7);
+                return Task.CompletedTask;
+            };
+            Task<bool> Run() => finalization ? server.RunSeasonFinalizationOnceAsync(clock)
+                : server.RunSeasonActivationOnceAsync(clock);
+            Assert.False(await Run());
+            Assert.Empty(store.SeasonArchives(admin));
+            Assert.True(await Run());
+            Assert.False(await Run());
+            if (finalization)
+                Assert.Equal(due.AddMinutes(14), store.SeasonCatalog(admin, clock).Current.FinalizedAt);
+            else
+                Assert.Single(store.SeasonArchives(admin));
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task SlowCutoverFinalCheckCanFinishOnceWithinBoundedLease(bool finalization)
     {
         var root = TempRoot();

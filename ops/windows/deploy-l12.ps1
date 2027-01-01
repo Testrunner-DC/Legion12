@@ -635,6 +635,8 @@ try {
     else {
         Write-Host "[L12 部署] 启用主页与资讯分享信息路由..."
         $forcePrefix = if (-not $Rollback -or $AllowActivityDuringDrain) { 'L12_DEPLOY_ALLOW_ACTIVITY=1 ' } else { '' }
+        # Production may need over 90s to read the live snapshot and reconcile ranked history.
+        if (-not $Rollback) { $forcePrefix += 'L12_DEPLOY_HEALTH_ATTEMPTS=240 ' }
         if ($SnapshotCodec -ne 'default') { $forcePrefix += "L12_SNAPSHOT_CODEC=$SnapshotCodec " }
         if ($PruneRuntimeBackups -and -not $Rollback) { $forcePrefix = 'L12_PRUNE_RUNTIME_BACKUPS=1 ' + $forcePrefix }
         if (-not $Rollback -and -not $AllowActivityDuringDrain) {

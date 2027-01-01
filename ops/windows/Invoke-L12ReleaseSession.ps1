@@ -26,6 +26,7 @@ param(
     # The operator must explicitly assign this exact, already active config version
     # to the release. Never infer ownership from an enabled maintenance switch.
     [ValidateRange(0,9223372036854775807)][long]$AdoptImmediateVersion=0,
+    [switch]$HoldForAcceptance,
     [switch]$ProductionAuthorized
 )
 $ErrorActionPreference='Stop'
@@ -187,6 +188,7 @@ function Assert-PublicCandidate {
     }finally{$page.RawContentStream.Dispose()}
 }
 if (($PruneRuntimeBackups -and $Phase -ne 'Publish') -or ($ReclaimGroups -and $Phase -ne 'Prepare') -or
+    ($HoldForAcceptance -and ($Phase -ne 'Publish' -or $AdoptImmediateVersion -le 0)) -or
     ($BeforeWatchdogFinish -and $Phase -ne 'Resume')) {throw '发布选项与阶段不符'}
 Push-Location $repo
 try {
@@ -318,6 +320,11 @@ try {
         $actual=Get-CurrentReleaseState $head
         if ($actual.immediate -and $actual.version -ne $held) {throw '维护归属已变更'}
         Assert-PublicCandidate
+        if ($HoldForAcceptance) {
+            Assert-ManualHold $actual $held
+            Save-ReleaseEvent 'awaiting-acceptance' $held
+            return
+        }
         if ($actual.immediate) {
             $final=Complete-ReleaseHold $head $held '正式服版本更新完成'
         } else {

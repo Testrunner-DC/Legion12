@@ -512,10 +512,14 @@ public sealed partial class L12RoomManager
             ? await _recorder.ListRankedSettlementReconciliationAsync()
             : matchId is not null ? await _recorder.PendingRankedSettlementForMatchAsync(matchId)
                 : await _recorder.ListPendingRankedSettlementsAsync();
+        var verified = includeApplied && matchId is null ? _platform.VerifyCleanRankedHistory(entries) : null;
         foreach (var item in entries
                      .Where(item => matchId is null || string.Equals(item.MatchId, matchId,
                          StringComparison.OrdinalIgnoreCase)))
         {
+            // Avoid opening a separate SQLite writer to clear an already-null error.
+            // Late errors remain visible to the final readiness check.
+            if (verified?.Contains(item) == true) continue;
             if (item.LoadError is not null || item.Payload is null)
             {
                 failed++;

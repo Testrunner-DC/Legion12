@@ -175,70 +175,112 @@ public sealed partial class L12PlatformStore
     {
         lock (_gate)
         {
-            var settlements = _data.RankedSettlements.Where(row => string.Equals(row.MatchId,
-                payload.MatchId, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (payload.Winner is { } winner)
-            {
-                if (settlements.Length != 2)
-                    throw new InvalidDataException("排位结算账本必须恰有两席记录");
-                var first = settlements.SingleOrDefault(row => row.AccountId == payload.FirstAccountId);
-                var second = settlements.SingleOrDefault(row => row.AccountId == payload.SecondAccountId);
-                if (first is null || second is null || first.Won != (winner == 0)
-                    || second.Won != (winner == 1)
-                    || !string.Equals(first.Outcome, winner == 0 ? "win" : "loss",
-                        StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(second.Outcome, winner == 1 ? "win" : "loss",
-                        StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("排位结算账本与 outbox 胜负载荷冲突");
-            }
-            else if (L12GameEngine.IsRankedDrawConclusion(payload.ConclusionKind))
-            {
-                if (settlements.Length != 2)
-                    throw new InvalidDataException("排位平局结算账本必须恰有两席记录");
-                var first = settlements.SingleOrDefault(row => row.AccountId == payload.FirstAccountId);
-                var second = settlements.SingleOrDefault(row => row.AccountId == payload.SecondAccountId);
-                if (first is null || second is null
-                    || !string.Equals(first.Outcome, "draw", StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(second.Outcome, "draw", StringComparison.OrdinalIgnoreCase)
-                    || first.Delta != 0 || second.Delta != 0
-                    || first.Before != first.After || second.Before != second.After)
-                    throw new InvalidOperationException("排位平局账本与 outbox 载荷冲突");
-            }
-            else if (settlements.Length != 0)
-            {
-                throw new InvalidOperationException("无效排位不得存在七曜结算记录");
-            }
-
-            var audits = _data.RankedIntegrityAudits.Where(row => string.Equals(row.MatchId,
-                payload.MatchId, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (audits.Length != 1)
-                throw new InvalidDataException("排位完整性账本必须恰有一条对应记录");
-            var audit = audits[0];
-            var duration = Math.Max(0L, (long)(payload.EndedAt - payload.StartedAt).TotalMilliseconds);
-            if ((!string.IsNullOrWhiteSpace(payload.SeasonId)
-                    && !string.Equals(audit.SeasonId, payload.SeasonId, StringComparison.OrdinalIgnoreCase))
-                || audit.FirstAccountId != payload.FirstAccountId
-                || audit.SecondAccountId != payload.SecondAccountId
-                || audit.Winner != payload.Winner
-                || !string.Equals(audit.FirstMasterId, payload.FirstMasterId,
-                    StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(audit.SecondMasterId, payload.SecondMasterId,
-                    StringComparison.OrdinalIgnoreCase)
-                || audit.DurationMs != duration
-                || audit.MeaningfulCommandCount != payload.MeaningfulCommandCount
-                || !string.Equals(audit.ConclusionKind, payload.ConclusionKind,
-                    StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(audit.FirstNetworkFingerprint,
-                    NormalizeNetworkFingerprint(payload.FirstNetworkFingerprint), StringComparison.Ordinal)
-                || !string.Equals(audit.SecondNetworkFingerprint,
-                    NormalizeNetworkFingerprint(payload.SecondNetworkFingerprint), StringComparison.Ordinal)
-                || audit.EvidenceVersion >= 2 && (!string.Equals(audit.FirstBrowserFingerprint,
-                        NormalizeBrowserFingerprint(payload.FirstBrowserFingerprint), StringComparison.Ordinal)
-                    || !string.Equals(audit.SecondBrowserFingerprint,
-                        NormalizeBrowserFingerprint(payload.SecondBrowserFingerprint), StringComparison.Ordinal)
-                    || audit.FinalRound != payload.FinalRound))
-                throw new InvalidOperationException("排位完整性账本与 outbox 幂等载荷冲突");
+            VerifyRankedSettlementRows(payload,
+                _data.RankedSettlements.Where(row => string.Equals(row.MatchId, payload.MatchId,
+                    StringComparison.OrdinalIgnoreCase)).ToArray(),
+                _data.RankedIntegrityAudits.Where(row => string.Equals(row.MatchId, payload.MatchId,
+                    StringComparison.OrdinalIgnoreCase)).ToArray());
         }
+    }
+
+    // One locked view of both ledgers per startup/cutover. The lookups retain
+    // duplicates. Neither the indexes nor a verdict survives this reconciliation.
+    internal HashSet<L12RankedSettlementOutboxEntry> VerifyCleanRankedHistory(
+        IReadOnlyList<L12RankedSettlementOutboxEntry> entries)
+    {
+        var verified = new HashSet<L12RankedSettlementOutboxEntry>(ReferenceEqualityComparer.Instance);
+        if (!entries.Any(IsClean)) return verified;
+        lock (_gate)
+        {
+            var settlements = _data.RankedSettlements.ToLookup(row => row.MatchId, StringComparer.OrdinalIgnoreCase);
+            var audits = _data.RankedIntegrityAudits.ToLookup(row => row.MatchId, StringComparer.OrdinalIgnoreCase);
+            var identities = entries.ToLookup(entry => entry.MatchId, StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
+            {
+                if (!IsClean(entry) || identities[entry.MatchId].Count() != 1) continue;
+                var payload = entry.Payload!;
+                try
+                {
+                    VerifyRankedSettlementRows(payload, settlements[payload.MatchId].ToArray(),
+                        audits[payload.MatchId].ToArray());
+                    verified.Add(entry);
+                }
+                catch (Exception error) when (error is InvalidDataException or InvalidOperationException)
+                {
+                    // Re-read conflicts on the existing replay/quarantine path.
+                }
+            }
+        }
+        return verified;
+
+        static bool IsClean(L12RankedSettlementOutboxEntry item)
+            => item.Status == "applied" && !item.HasRecordedError && item.LoadError is null
+                && item.Payload is not null && string.Equals(item.Payload.MatchId, item.MatchId,
+                    StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void VerifyRankedSettlementRows(L12RankedSettlementEnvelope payload,
+        RankedSettlementRow[] settlements, RankedIntegrityAuditRow[] audits)
+    {
+        if (payload.Winner is { } winner)
+        {
+            if (settlements.Length != 2)
+                throw new InvalidDataException("排位结算账本必须恰有两席记录");
+            var first = settlements.SingleOrDefault(row => row.AccountId == payload.FirstAccountId);
+            var second = settlements.SingleOrDefault(row => row.AccountId == payload.SecondAccountId);
+            if (first is null || second is null || first.Won != (winner == 0)
+                || second.Won != (winner == 1)
+                || !string.Equals(first.Outcome, winner == 0 ? "win" : "loss",
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(second.Outcome, winner == 1 ? "win" : "loss",
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("排位结算账本与 outbox 胜负载荷冲突");
+        }
+        else if (L12GameEngine.IsRankedDrawConclusion(payload.ConclusionKind))
+        {
+            if (settlements.Length != 2)
+                throw new InvalidDataException("排位平局结算账本必须恰有两席记录");
+            var first = settlements.SingleOrDefault(row => row.AccountId == payload.FirstAccountId);
+            var second = settlements.SingleOrDefault(row => row.AccountId == payload.SecondAccountId);
+            if (first is null || second is null
+                || !string.Equals(first.Outcome, "draw", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(second.Outcome, "draw", StringComparison.OrdinalIgnoreCase)
+                || first.Delta != 0 || second.Delta != 0
+                || first.Before != first.After || second.Before != second.After)
+                throw new InvalidOperationException("排位平局账本与 outbox 载荷冲突");
+        }
+        else if (settlements.Length != 0)
+        {
+            throw new InvalidOperationException("无效排位不得存在七曜结算记录");
+        }
+
+        if (audits.Length != 1)
+            throw new InvalidDataException("排位完整性账本必须恰有一条对应记录");
+        var audit = audits[0];
+        var duration = Math.Max(0L, (long)(payload.EndedAt - payload.StartedAt).TotalMilliseconds);
+        if ((!string.IsNullOrWhiteSpace(payload.SeasonId)
+                && !string.Equals(audit.SeasonId, payload.SeasonId, StringComparison.OrdinalIgnoreCase))
+            || audit.FirstAccountId != payload.FirstAccountId
+            || audit.SecondAccountId != payload.SecondAccountId
+            || audit.Winner != payload.Winner
+            || !string.Equals(audit.FirstMasterId, payload.FirstMasterId,
+                StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(audit.SecondMasterId, payload.SecondMasterId,
+                StringComparison.OrdinalIgnoreCase)
+            || audit.DurationMs != duration
+            || audit.MeaningfulCommandCount != payload.MeaningfulCommandCount
+            || !string.Equals(audit.ConclusionKind, payload.ConclusionKind,
+                StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(audit.FirstNetworkFingerprint,
+                NormalizeNetworkFingerprint(payload.FirstNetworkFingerprint), StringComparison.Ordinal)
+            || !string.Equals(audit.SecondNetworkFingerprint,
+                NormalizeNetworkFingerprint(payload.SecondNetworkFingerprint), StringComparison.Ordinal)
+            || audit.EvidenceVersion >= 2 && (!string.Equals(audit.FirstBrowserFingerprint,
+                    NormalizeBrowserFingerprint(payload.FirstBrowserFingerprint), StringComparison.Ordinal)
+                || !string.Equals(audit.SecondBrowserFingerprint,
+                    NormalizeBrowserFingerprint(payload.SecondBrowserFingerprint), StringComparison.Ordinal)
+                || audit.FinalRound != payload.FinalRound))
+            throw new InvalidOperationException("排位完整性账本与 outbox 幂等载荷冲突");
     }
 
     internal bool CanReplayMissingRankedSettlement(L12RankedSettlementEnvelope payload,

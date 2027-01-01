@@ -26,7 +26,7 @@ internal sealed record L12RankedSettlementEnvelope(
 
 internal sealed record L12RankedSettlementOutboxEntry(
     string MatchId, L12RankedSettlementEnvelope? Payload, string PayloadHash, string Status, int Attempts,
-    string? LoadError);
+    string? LoadError, bool HasRecordedError = false);
 
 internal sealed record L12RankedRecoverySource(
     string MatchId, string RoomCode, int Seed, string[] PlayerNames, string[] AccountIds,
@@ -355,7 +355,7 @@ public sealed partial class MatchRecorder
         await connection.OpenAsync();
         var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT o.match_id,o.payload_json,o.payload_hash,o.status,o.attempts,m.season_id
+            SELECT o.match_id,o.payload_json,o.payload_hash,o.status,o.attempts,m.season_id,o.last_error IS NOT NULL
             FROM ranked_settlement_outbox o
             JOIN matches m ON m.match_id=o.match_id AND m.mode_id='ranked'
             WHERE (o.status='pending' OR ($includeApplied=1 AND o.status='applied'))
@@ -393,7 +393,7 @@ public sealed partial class MatchRecorder
                 loadError = SafePersistenceError(error.Message);
             }
             result.Add(new L12RankedSettlementOutboxEntry(reader.GetString(0), payload, hash,
-                reader.GetString(3), reader.GetInt32(4), loadError));
+                reader.GetString(3), reader.GetInt32(4), loadError, reader.GetBoolean(6)));
         }
         return result;
     }

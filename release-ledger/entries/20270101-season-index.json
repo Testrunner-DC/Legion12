@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-season-index",
+  "date": "2027-01-01",
+  "audience": "internal",
+  "reason": "补充本日已登记的排位赛季交接修复与发布验收保护，未增加新的玩家功能。",
+  "paths": [
+    "TwelveLegions.Platform.Tests/RankedReconciliationIndexTests.cs",
+    "TwelveLegions.Platform.Tests/SeasonAutomaticActivationTests.cs",
+    "ops/windows/Invoke-L12ReleaseSession.ps1",
+    "ops/windows/deploy-l12.ps1",
+    "scripts/test-l12-release-session.ps1",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.Seasons.cs",
+    "服务端WebSocket/TwelveLegions/L12RankedIntegrity.cs",
+    "服务端WebSocket/TwelveLegions/L12RoomManager.RankedPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.SeasonActivation.cs",
+    "服务端WebSocket/TwelveLegions/MatchRecorder.RankedPersistence.cs"
+  ]
+}
