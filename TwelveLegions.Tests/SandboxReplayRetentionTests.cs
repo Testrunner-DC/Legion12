@@ -487,6 +487,54 @@ public sealed class SandboxReplayRetentionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SandboxRetirementDoesNotHoldUpUnrelatedRecovery(bool blockCommit)
+    {
+        var now = new DateTimeOffset(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
+        await using var recorder = new MatchRecorder(Path.Combine(TestDirectory("slow-sandbox"), "matches.db"), () => now);
+        await recorder.InitializeAsync();
+        var manager = new L12RoomManager(Catalog(), recorder, utcNow: () => now);
+        var owner = Guid.NewGuid();
+        manager.Connect(owner, "unavailable-owner", "退出");
+        var created = await manager.CreateSandboxForTestsAsync(owner, new L12SandboxRequest());
+        var code = StateFor(owner, created).GetProperty("roomCode").GetString()!;
+        var rooms = typeof(L12RoomManager).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(manager)!;
+        var room = rooms.GetType().GetProperty("Item")!.GetValue(rooms, [code])!;
+        var gate = (SemaphoreSlim)room.GetType().GetProperty("Gate")!.GetValue(room)!;
+        manager.Disconnect(owner);
+        now += L12RoomManager.SandboxReconnectGrace;
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var finish = new ManualResetEventSlim(false);
+        if (!blockCommit) await gate.WaitAsync();
+        recorder.StorageFailureInjector = stage =>
+        {
+            if (stage != "before-sandbox-abandon-commit") return;
+            started.TrySetResult(true);
+            if (!finish.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException();
+        };
+        var sweep = Task.Run(() => manager.RunSandboxReplayMaintenanceAsync());
+        try
+        {
+            if (blockCommit) await started.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            else await sweep.WaitAsync(TimeSpan.FromSeconds(2));
+            var connection = await manager.ConnectAsync(Guid.NewGuid(), "unrelated", "乙")
+                .WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(connection.Recovered);
+        }
+        finally
+        {
+            if (!blockCommit) gate.Release();
+            finish.Set();
+            await sweep;
+        }
+        Assert.Equal(blockCommit ? 0 : 1, manager.RuntimeStats().RoomCount);
+        if (!blockCommit)
+            Assert.True((await manager.ConnectAsync(Guid.NewGuid(), "unavailable-owner", "重连")).Recovered);
+    }
+
     [Fact]
     public async Task ExactReconnectBoundaryIsSerializedWithoutRevivingAnAbandonedRecording()
     {

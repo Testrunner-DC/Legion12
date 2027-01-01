@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "20270101-recovery",
+  "date": "2027-01-01",
+  "audience": "players",
+  "title": "对战恢复与赛季资料",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RankedClock.cs"
+      ],
+      "text": "修复其他房间长时间繁忙时，服务器短暂重启后可能误判本局双方掉线的问题。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "服务端WebSocket/TwelveLegions/L12RoomManager.cs",
+        "服务端WebSocket/TwelveLegions/L12RoomManager.RankedPersistence.cs",
+        "服务端WebSocket/TwelveLegions/MatchRecorder.cs"
+      ],
+      "text": "修复好友房和赛事房开局失败后，重新连接仍可能进入未成功创建的对局的问题。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/App.vue",
+        "opcgpro-vue/src/l12/net.ts"
+      ],
+      "text": "修复裁判暂停时提交操作，恢复比赛后可能仍无法出牌的问题。需要修改用户名时，页面会提示先完成改名。"
+    },
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue"
+      ],
+      "text": "切换赛季后，已打开的对战大厅会更新排位资料和卡组限制。"
+    }
+  ]
+}

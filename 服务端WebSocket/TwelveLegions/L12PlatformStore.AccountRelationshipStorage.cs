@@ -45,44 +45,24 @@ public sealed partial class L12PlatformStore
     // Runs once per open, after the throttles have been hydrated. The tables are the authority; a
     // snapshot that still carries relationships (schema 14, or a database whose split never
     // committed) is copied into them inside one transaction.
-    private DataFile EnsureAndHydrateAccountRelationshipStorage(SqliteConnection connection, DataFile data)
+    private DataFile EnsureAndHydrateAccountRelationshipStorage(SqliteConnection connection, SqliteTransaction split, DataFile data)
     {
-        var storedFriendRows = ReadFriendRows(connection, transaction: null);
+        var storedFriendRows = ReadFriendRows(connection, transaction: split);
         var storedFriends = storedFriendRows.Select(entry => entry.Row).ToList();
-        var storedBlocks = ReadBlockedAccountRows(connection, transaction: null);
+        var storedBlocks = ReadBlockedAccountRows(connection, transaction: split);
         var friendsStale = storedFriends.Count == 0 && data.Friends.Count != 0;
         var blocksStale = storedBlocks.Count == 0 && data.BlockedAccounts.Count != 0;
         if (friendsStale || blocksStale)
         {
             // A schema-14 program rejects a schema-15 database while constructing the store, so
             // this copy is the only path back to the previous binary.
-            WriteAccountRelationshipSplitBackup();
-            using var split = connection.BeginTransaction(deferred: false);
+            EnsureSplitBackup(AccountRelationshipSplitBackupSuffix);
             if (friendsStale) SynchronizeFriendRows(connection, split, data.Friends);
             if (blocksStale) SynchronizeBlockedAccountRows(connection, split, data.BlockedAccounts);
-            SetStorageSchemaVersion(connection, split, PlatformStorageSchemaVersion);
-            split.Commit();
-            return data;
-        }
-
-        using (var transaction = connection.BeginTransaction(deferred: false))
-        {
-            SetStorageSchemaVersion(connection, transaction, PlatformStorageSchemaVersion);
-            transaction.Commit();
         }
         if (storedFriends.Count != 0) data.Friends = storedFriends;
         if (storedBlocks.Count != 0) data.BlockedAccounts = storedBlocks;
         return data;
-    }
-
-    private void WriteAccountRelationshipSplitBackup()
-    {
-        var path = _databasePath + AccountRelationshipSplitBackupSuffix;
-        _migrationBackupPath = path;
-        if (File.Exists(path)) return;
-        using var source = OpenDatabase(_databasePath, readOnly: true);
-        using var destination = OpenDatabase(path, readOnly: false, initialize: false);
-        source.BackupDatabase(destination);
     }
 
     // Every path that rebuilds in-memory state from a stored snapshot calls this: the core snapshot

@@ -42,6 +42,65 @@ public sealed partial class L12RoomManager
         return (null, null);
     }
 
+    // Only the room gate owner can publish the pair (engine, clock). A live Room is
+    // also read by lobby/observation code while SQLite may still be waiting for a writer.
+    private async Task CommitRoomStartLockedAsync(Room room, L12GameEngine game,
+        IReadOnlyList<Session> members, IReadOnlyList<L12PresetDeckDefinition> decks)
+    {
+        var candidate = new Room
+        {
+            Code = room.Code, OperationsPolicy = room.OperationsPolicy, Options = room.Options,
+            TournamentTimeControl = room.TournamentTimeControl, TournamentClockPaused = room.TournamentClockPaused,
+            TournamentClockPauseReason = room.TournamentClockPauseReason, Game = game,
+            RankedCheckpointGeneration = room.RankedCheckpointGeneration
+        };
+        candidate.Sessions.AddRange(room.Sessions);
+        try
+        {
+            InitializeRankedClock(candidate);
+            await StartRecordedGameAsync(candidate, members, decks);
+        }
+        catch (L12StartOutcomeUnknownException)
+        {
+            room.UnconfirmedStart = candidate;
+            throw;
+        }
+        catch
+        {
+            if (room.TournamentId is null) Array.Clear(room.Ready);
+            throw;
+        }
+        PublishRoomStartLocked(room, candidate);
+    }
+
+    private async Task ResolveUnconfirmedStartLockedAsync(Room room)
+    {
+        if (room.UnconfirmedStart is not { } candidate) return;
+        var game = candidate.Game!;
+        if (!await _recorder.ConfirmInitialCommitAsync(game))
+        {
+            room.UnconfirmedStart = null;
+            if (room.TournamentId is null) Array.Clear(room.Ready);
+            return;
+        }
+        if (room.Closed || !candidate.Sessions.SequenceEqual(room.Sessions))
+            throw new InvalidOperationException("建局复核时席位已变化，保留原始记录");
+        _recorder.FinishInitialCommit(game);
+        PublishRoomStartLocked(room, candidate);
+    }
+
+    private void PublishRoomStartLocked(Room room, Room candidate)
+    {
+        room.StartedAt = candidate.StartedAt;
+        room.MeaningfulCommandCount = 0;
+        room.CompletionRecorded = room.RankedResultReported = false;
+        room.RankedCheckpointGeneration = candidate.RankedCheckpointGeneration;
+        room.RankedClock = candidate.RankedClock;
+        room.Game = candidate.Game;
+        room.UnconfirmedStart = null;
+        RefreshOpponentChatScopeLocked(room);
+    }
+
     private async Task StartRecordedGameAsync(Room room, IReadOnlyList<Session> members,
         IReadOnlyList<L12PresetDeckDefinition> decks)
     {
@@ -65,7 +124,6 @@ public sealed partial class L12RoomManager
             {
                 await _recorder.StartAsync(room.Game, room.Options.MatchModeId,
                     members[0].AccountId, members[1].AccountId, decks, bindings);
-                RefreshOpponentChatScopeLocked(room);
                 return;
             }
             if (members.Count != 2 || decks.Count != 2
@@ -78,7 +136,6 @@ public sealed partial class L12RoomManager
                 await _recorder.StartTimedAsync(room.Game, room.Options.MatchModeId,
                     members[0].AccountId!, members[1].AccountId!, decks,
                     CaptureRankedRuntime(room, _utcNow()), bindings);
-            RefreshOpponentChatScopeLocked(room);
         }
         finally
         {

@@ -91,6 +91,8 @@ public sealed partial class L12RoomManager
         public Dictionary<int, L12TeamCoordination>? Teams { get; set; }
         public bool[] Ready { get; set; } = [false, false];
         public L12GameEngine? Game { get; set; }
+        // Detached until the initial transaction has been confirmed. Never used for projection.
+        public Room? UnconfirmedStart { get; set; }
         public long CommandSequence { get; set; }
         public bool IsSandbox { get; init; }
         public bool TrustedSandboxFixture { get; init; }
@@ -371,6 +373,16 @@ public sealed partial class L12RoomManager
                         }
                         else
                         {
+                        // Resolve against the original seat IDs before replacing the socket.
+                        if (recoveredRoom.UnconfirmedStart is not null)
+                        {
+                            if (admissionHeld)
+                            {
+                                admissionHeld = false;
+                                _sessionRecoveryGate.Release();
+                            }
+                            await ResolveUnconfirmedStartLockedAsync(recoveredRoom);
+                        }
                         var reopeningClosedRoom = recoveredRoom.Closed;
                         if (reopeningClosedRoom
                             && await TryReleasePersistedCompletedRankedRoomAsync(recoveredRoom))
@@ -765,6 +777,7 @@ public sealed partial class L12RoomManager
             acquiredObservationRooms.Clear();
             // Persistence/await stays outside the platform admission gate.
             await StartRecordedGameAsync(room, [other, session], [opponent.Deck, entry.Deck]);
+            RefreshOpponentChatScopeLocked(room);
             RecordRoomGameplayActivity(room);
         }
         catch
@@ -1257,6 +1270,7 @@ public sealed partial class L12RoomManager
         {
             if (room.Tutorial is not null && room.Closed)
                 return Error(sessionId, "本关记录不可用，请恢复后退出重开", "tutorialRestartRequired");
+            await ResolveUnconfirmedStartLockedAsync(room);
             var tournamentStartBlocked = false;
             if (room.Game is not null)
             {
@@ -1302,6 +1316,7 @@ public sealed partial class L12RoomManager
         {
             if (room.Tutorial is not null && room.Closed)
                 return Error(sessionId, "本关记录不可用，请恢复后退出重开", "tutorialRestartRequired");
+            await ResolveUnconfirmedStartLockedAsync(room);
             var tournamentStartBlocked = false;
             if (room.Game is not null)
             {
@@ -1961,6 +1976,7 @@ public sealed partial class L12RoomManager
 
     private async Task<bool> StartTournamentGameIfReadyLockedAsync(Room room)
     {
+        await ResolveUnconfirmedStartLockedAsync(room);
         if (room.Game is not null || room.TournamentId is null
             || !room.Sessions.All(id => _sessions.TryGetValue(id, out var member)
                 && !member.IsVirtual && member.Connected)) return false;
@@ -1978,10 +1994,7 @@ public sealed partial class L12RoomManager
             stateFormatVersion: L12PersistenceContract.CurrentStateFormatVersion,
             effectPresentationSnapshot: CaptureEffectPresentationSnapshot(), alternateArtUrls: ResolveAlternateArtUrls(members),
             utcNow: _utcNow, responseModes: responsePreferences.Select(item => item.Mode).ToArray());
-        room.Game = game;
-        InitializeRankedClock(room);
-        // 只有对局记录与权威计时初始快照在同一事务落库后才发布可操作引擎。
-        await StartRecordedGameAsync(room, members, members.Select(SelectedDeck).ToArray());
+        await CommitRoomStartLockedAsync(room, game, members, members.Select(SelectedDeck).ToArray());
         return false;
     }
 
@@ -2051,6 +2064,7 @@ public sealed partial class L12RoomManager
         {
             if (room.Closed || !IsCurrentPlayerMembership(sessionId, session, room))
                 return Error(sessionId, "房间状态已变化，请重新进入");
+            await ResolveUnconfirmedStartLockedAsync(room);
             if (room.Game?.State.Phase == L12Phase.GameOver)
             {
                 return Error(sessionId, "请先离开结算页面返回大厅，再开启新对局");
@@ -2097,7 +2111,7 @@ public sealed partial class L12RoomManager
                 var responsePreferences = await ResolveResponsePreferencesAsync(startedMembers);
                 room.ResponsePreferenceSyncPending[0] = responsePreferences[0].SyncPending;
                 room.ResponsePreferenceSyncPending[1] = responsePreferences[1].SyncPending;
-                room.Game = new L12GameEngine(
+                var game = new L12GameEngine(
                     _catalog, Guid.NewGuid().ToString("N"), room.Code, Random.Shared.Next(),
                     playerNames, selectedDecks,
                     disasterMode: room.Options.DisasterMode, operationsPolicy: room.OperationsPolicy,
@@ -2105,15 +2119,12 @@ public sealed partial class L12RoomManager
                     effectPresentationSnapshot: CaptureEffectPresentationSnapshot(),
                     alternateArtUrls: ResolveAlternateArtUrls(room.Sessions.Select(id => _sessions[id])),
                     utcNow: _utcNow, responseModes: responsePreferences.Select(item => item.Mode).ToArray());
-                InitializeRankedClock(room);
                 try
                 {
-                    await StartRecordedGameAsync(room, startedMembers, selectedDecks);
+                    await CommitRoomStartLockedAsync(room, game, startedMembers, selectedDecks);
                 }
                 catch (L12RankedSeasonChangedException seasonError)
                 {
-                    room.Game = null;
-                    room.Ready[0] = room.Ready[1] = false;
                     return Error(sessionId, seasonError.Message, "roomSeasonExpired");
                 }
             }

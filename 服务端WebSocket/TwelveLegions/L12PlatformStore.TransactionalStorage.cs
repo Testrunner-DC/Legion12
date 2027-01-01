@@ -246,9 +246,15 @@ public sealed partial class L12PlatformStore
             var captured = EnsureAndHydrateDeckDomainStorage(connection, data, untouchedChecksum,
                 out var capturedCoreChecksum, out var capturedCoreBytes);
             data = captured;
-            data = EnsureAndHydrateAccountSessionStorage(connection, data);
-            data = EnsureAndHydrateLoginThrottleStorage(connection, data);
-            data = EnsureAndHydrateAccountRelationshipStorage(connection, data);
+            // All three domains share the same rollback generation and one schema transition.
+            using (var split = connection.BeginTransaction(deferred: false))
+            {
+                data = EnsureAndHydrateAccountSessionStorage(connection, split, data);
+                data = EnsureAndHydrateLoginThrottleStorage(connection, split, data);
+                data = EnsureAndHydrateAccountRelationshipStorage(connection, split, data);
+                SetStorageSchemaVersion(connection, split, PlatformStorageSchemaVersion);
+                split.Commit();
+            }
             HydrateRankedBroadcastObjects(connection, data);
             MergeIndependentAudit(connection, data);
             _lastCommittedSnapshot = capturedCoreBytes >= LargeCoreBytes && ReferenceEquals(captured, data)

@@ -1863,6 +1863,173 @@ const tests = [
     net.disconnect()
   }],
 
+  ['a paused tournament rejects only the matching action and never replays it on recovery', async () => {
+    const { timers } = installBrowserEnvironment({ 'l12-auth-token': 'pause-token' })
+    const net = await loadNetModule()
+    const connected = net.connect()
+    function restore(socket, generation, revision) {
+      socket.open()
+      socket.receive({ type: 'session', sessionId: 'pause-session', connectionGeneration: generation,
+        capabilities: { requestIds: true } })
+      socket.receive({ type: 'roomState', roomCode: 'PAUSE', yourPlayerIndex: 0, started: true, players: [] })
+      socket.receive({ type: 'gameState', state: { matchId: 'paused', roomCode: 'PAUSE',
+        revision, phase: 'Main', players: [] }, rankedClock: { paused: false } })
+      socket.receive({ type: 'recoveryComplete', connectionGeneration: generation,
+        roomCode: 'PAUSE', matchId: 'paused', recoveryRevision: revision })
+    }
+    const first = FakeWebSocket.instances[0]
+    restore(first, 101, 1)
+    await connected
+    net.gameAction({ type: 'endTurn' })
+    const requestId = JSON.parse(first.sent.at(-1)).requestId
+    assert.ok(requestId)
+    first.receive({ type: 'tournamentMatchPaused', requestId: 'old', message: 'old rejection' })
+    assert.equal(net.l12State.pendingAction, true)
+    first.receive({ type: 'tournamentMatchPaused', requestId, message: 'paused' })
+    assert.equal(net.l12State.pendingAction, false)
+    assert.equal(net.l12State.notice, 'paused')
+    first.emitClose(1006)
+    await timers.advance(1_000)
+    const next = FakeWebSocket.instances[1]
+    restore(next, 102, 2)
+    const actions = () => next.sent.map(JSON.parse).filter(message => message.type === 'gameAction')
+    assert.equal(actions().length, 0, 'a rejected action must never be replayed')
+    net.gameAction({ type: 'endTurn' })
+    assert.equal(actions().length, 1)
+    assert.notEqual(actions()[0].requestId, requestId)
+    net.disconnect()
+  }],
+
+  ['room and recording notices cannot acknowledge unrelated game actions', async () => {
+    installBrowserEnvironment({ 'l12-auth-token': 'notice-token' })
+    const net = await loadNetModule()
+    const connected = net.connect()
+    const socket = FakeWebSocket.instances[0]
+    sendSuccessfulHandshake(socket, 103)
+    await connected
+    net.gameAction({ type: 'endTurn' })
+    for (const type of ['sandboxRejected', 'roomSeasonExpired', 'sandboxRecordingPending', 'matchCompletionPending']) {
+      socket.receive({ type, message: type })
+      assert.equal(net.l12State.notice, type)
+      assert.equal(net.l12State.pendingAction, true)
+    }
+    net.disconnect()
+  }],
+
+  ['changing the account requirement restarts automatic login with the same verified token', async () => {
+    const filename = join(frontendRoot, 'src/App.vue')
+    const setup = readFileSync(filename, 'utf8').match(/<script setup[^>]*>([\s\S]*?)<\/script>/)?.[1]
+    const file = ts.createSourceFile(filename, setup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+    const registration = file.statements.find(row => ts.isExpressionStatement(row)
+      && ts.isCallExpression(row.expression) && row.expression.expression.getText(file) === 'watch'
+      && row.getText(file).includes('startAutomaticConnection()'))
+    assert.ok(registration)
+    const platform = { token: 'same-token', account: { mustChangeUsername: true, mustChangePassword: false } }
+    const auth = { verified: true }
+    let apply
+    const calls = []
+    const watch = (sources, callback, options) => {
+      apply = () => callback(sources.map(source => source()))
+      if (options.immediate) apply()
+    }
+    const install = new Function('watch', 'platformState', 'authState', 'startAutomaticConnection',
+      'stopAutomaticConnection', compile(registration.getText(file), filename + '.ts'))
+    install(watch, platform, auth, () => calls.push('start'), () => calls.push('stop'))
+    platform.account.mustChangeUsername = false
+    apply()
+    platform.account.mustChangePassword = true
+    apply()
+    platform.account.mustChangePassword = false
+    auth.verified = false
+    apply()
+    assert.deepEqual(calls, ['stop', 'start', 'stop', 'stop'])
+  }],
+
+  ['username change is terminal at handshake just like password change', async () => {
+    for (const type of ['usernameChangeRequired', 'passwordChangeRequired', 'connectionRejected']) {
+      const { timers, events } = installBrowserEnvironment({ 'l12-auth-token': 'account-token' })
+      const net = await loadNetModule()
+      const connected = net.connect()
+      const socket = FakeWebSocket.instances[0]
+      socket.open()
+      socket.receive({ type, message: 'account action required' })
+      assert.equal(socket.closeCalls[0]?.code, 4001, type)
+      await assert.rejects(connected, /account action required/)
+      socket.emitClose(4001)
+      await timers.advance(70_000)
+      assert.equal(net.l12State.connectionIssue, 'authentication')
+      assert.equal(FakeWebSocket.instances.length, 1)
+      assert.equal(events.some(event => event.detail?.fallback), false)
+      net.disconnect()
+    }
+  }],
+
+  ['repeated failed sessions cannot postpone the offline fallback until after recovery', async () => {
+    const { timers, events } = installBrowserEnvironment({ 'l12-auth-token': 'outage-token' })
+    const net = await loadNetModule()
+    const connected = net.connect()
+    const first = FakeWebSocket.instances[0]
+    sendSuccessfulHandshake(first, 104)
+    await connected
+    const signals = () => events.filter(event => event.type === 'l12-resource-changed' && event.detail?.fallback)
+    first.emitClose(1006)
+    let seen = 1
+    for (let second = 1; second <= 120; second++) {
+      await timers.advance(1_000)
+      if (FakeWebSocket.instances.length > seen) {
+        const retry = FakeWebSocket.instances[seen++]
+        retry.open()
+        retry.receive({ type: 'session', sessionId: 'partial', connectionGeneration: 104 + seen })
+        retry.emitClose(1006)
+        await flushPromises()
+      }
+      assert.equal(signals().length, Math.floor(second / 60) * 7)
+    }
+    assert.ok(seen > 3)
+    await timers.advance(15_000)
+    const last = FakeWebSocket.instances[seen]
+    sendSuccessfulHandshake(last, 150)
+    for (let i = 0; i < 6; ++i) {
+      await timers.advance(15_000)
+      last.receive({ type: 'pong' })
+    }
+    assert.equal(signals().length, 14)
+    net.disconnect()
+  }],
+
+  ['hidden outages defer the fallback once until visible, with no polling after logout', async () => {
+    const { timers, events } = installBrowserEnvironment({ 'l12-auth-token': 'hidden-token' })
+    const before = globalThis.document
+    let visible
+    globalThis.document = { hidden: true, addEventListener(type, listener) {
+      if (type === 'visibilitychange') visible = listener
+    } }
+    try {
+      const net = await loadNetModule()
+      const connected = net.connect()
+      const first = FakeWebSocket.instances[0]
+      sendSuccessfulHandshake(first, 151)
+      await connected
+      const signals = () => events.filter(event => event.type === 'l12-resource-changed' && event.detail?.fallback)
+      first.emitClose(1006)
+      await timers.advance(120_000)
+      assert.equal(signals().length, 0)
+      document.hidden = false
+      visible()
+      visible()
+      assert.equal(signals().length, 7)
+      await timers.advance(59_999)
+      assert.equal(signals().length, 7)
+      net.disconnect()
+      await timers.advance(60_000)
+      visible()
+      assert.equal(signals().length, 7)
+    } finally {
+      if (before) globalThis.document = before
+      else delete globalThis.document
+    }
+  }],
+
   ['resource fallback stays silent online and starts only after the WebSocket is unavailable for 60 seconds', async () => {
     const { timers, events } = installBrowserEnvironment({ 'l12-auth-token': 'fallback-token' })
     const net = await loadNetModule()

@@ -184,7 +184,14 @@ function mountedCallback(relative) {
   const callback = statement.expression.arguments[0].getText(file)
   return relative === sources.sandbox
     ? `(() => { const loadingDecks = {value:true}, loadError = {value:''}, trial = {value:null}, route = {query:{}}; ${functionText(relative, 'initializeSandbox')}; return ${callback} })()`
-    : callback
+    : `(() => {
+       let rankedRead = 0, rankedDeferred = false
+       const operationsPolicy = { value: null }
+       const document = { hidden: false, addEventListener() {} }
+       ${functionText(relative, 'refreshRankedOverview')}
+       ${functionText(relative, 'resumeRankedOverview')}
+       return ${callback}
+     })()`
 }
 
 function initializer(relative, name) {
@@ -470,6 +477,7 @@ function createBattleMatchHarness(deckModule, scope = 'ranked', { matchmakingOnl
     ${functionText(sources.battle, 'deckError')}
     ${functionText(sources.battle, 'loadSelectedBody')}
     ${functionText(sources.battle, 'onMatch')}
+    const invalidateRankedOverview = () => { ranked.value = null }
     const onIdentityChanged = ${accountWatcherCallback(sources.battle)}
     return { onMatch, bumpIdentity() { onIdentityChanged([platformState.account?.id, platformState.token]) }, unmount() { componentAlive = false; identityEpoch++; modeActionEpoch++ } }
   `, {
@@ -691,6 +699,93 @@ async function main() {
     current = false
     rank.resolve({ profile: { faction: 'old' } }); await mounted
     assert.equal(ranked.value, null)
+  })
+
+  await check('BattleHub ignores stale policy HTTP replies even when arriving after a newer push', 'negative', async () => {
+    const previous = { version: 3, season: { id: 'S3' } }
+    const pushed = { version: 4, season: { id: 'S4' } }
+    const current = ref(previous), policyError = ref(''), reply = deferred()
+    const l12State = { operationsPolicy: previous }
+    const api = createRuntime(`
+      let refreshingOperationsPolicy = false, roomDefaultsHydrated = true, identityEpoch = 0
+      ${functionText(sources.battle, 'consumeOperationsPolicy')}
+      ${functionText(sources.battle, 'refreshOperationsPolicy')}
+      return { refreshOperationsPolicy, consumeOperationsPolicy }
+    `, { operationsPolicy: current, policyError, platformState, l12State,
+      identityCurrent: () => true, getEffectiveOperationsPolicy: () => reply.promise })
+    const inFlight = api.refreshOperationsPolicy()
+    api.consumeOperationsPolicy(l12State.operationsPolicy = pushed)
+    reply.resolve(previous)
+    await inFlight
+    assert.equal(current.value.season.id, 'S4')
+    assert.equal(l12State.operationsPolicy.season.id, 'S4')
+  })
+
+  await check('BattleHub refreshes a changed season once, ignores stale profiles and defers hidden reads', 'positive', async () => {
+    const l12State = { notice: '' }, document = { hidden: false }
+    const current = ref({ season: { id: 'S3' } }), reads = []
+    const ranked = ref(null), pendingFaction = ref('chaos'), changingFaction = ref(true)
+    const identity = { account: { id: 'active' }, token: 'session' }
+    const profile = (seasonId, accountId = 'active') => ({ profile: { seasonId, accountId } })
+    const file = scriptFile(sources.battle)
+    const seasonWatch = file.statements.find(row => ts.isExpressionStatement(row)
+      && ts.isCallExpression(row.expression) && row.expression.expression.getText(file) === 'watch'
+      && row.expression.arguments[0]?.getText(file) === '() => operationsPolicy.value?.season.id')
+    assert.ok(seasonWatch, 'a mounted lobby must follow season identity changes')
+    const api = createRuntime(`
+      let identityEpoch = 1, componentAlive = true, rankedRead = 0, rankedDeferred = false
+      ${functionText(sources.battle, 'identityCurrent')}
+      ${functionText(sources.battle, 'refreshRankedOverview')}
+      ${functionText(sources.battle, 'invalidateRankedOverview')}
+      ${functionText(sources.battle, 'resumeRankedOverview')}
+      const onSeasonChange = ${seasonWatch.expression.arguments[1].getText(file)}
+      return { refreshRankedOverview, resumeRankedOverview, onSeasonChange }
+    `, { operationsPolicy: current, platformState: identity, l12State, ranked, pendingFaction, changingFaction, document,
+      normalizeRankedOverview: value => value,
+      rankedApi: { overview() { const next = deferred(); reads.push(next); return next.promise } } })
+    const initial = api.refreshRankedOverview()
+    await tick()
+    reads[0].resolve(profile('S3'))
+    await initial
+    assert.equal(ranked.value.profile.seasonId, 'S3')
+    const oldRequest = api.refreshRankedOverview()
+    await tick()
+    current.value = { season: { id: 'S4' } }
+    api.onSeasonChange()
+    api.onSeasonChange()
+    assert.equal(ranked.value, null)
+    assert.equal(pendingFaction.value, null)
+    await tick()
+    assert.equal(reads.length, 3)
+    reads[2].resolve(profile('S4'))
+    await tick()
+    reads[1].resolve(profile('S3'))
+    await oldRequest
+    assert.equal(ranked.value.profile.seasonId, 'S4')
+    document.hidden = true
+    current.value = { season: { id: 'S5' } }
+    api.onSeasonChange()
+    await tick()
+    assert.equal(reads.length, 3)
+    assert.equal(ranked.value, null)
+    document.hidden = false
+    api.resumeRankedOverview()
+    api.resumeRankedOverview()
+    await tick()
+    assert.equal(reads.length, 4)
+    reads[3].resolve(profile('S4'))
+    await tick()
+    assert.equal(ranked.value, null, 'a new request can still receive an obsolete season')
+    const wrongAccount = api.refreshRankedOverview()
+    await tick()
+    reads[4].resolve(profile('S5', 'other'))
+    await wrongAccount
+    assert.equal(ranked.value, null)
+    const currentRequest = api.refreshRankedOverview()
+    await tick()
+    reads[5].resolve(profile('S5'))
+    await currentRequest
+    assert.equal(ranked.value.profile.seasonId, 'S5')
   })
 
   await check('guest mounts retain the official local body seeding path', 'positive', async () => {

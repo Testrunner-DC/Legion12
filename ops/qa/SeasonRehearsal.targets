@@ -1,0 +1,6 @@
+<Project>
+  <!-- Only import with CustomAfterMicrosoftCommonTargets and a private artifacts path. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'TwelveLegions.Platform.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)SeasonRehearsal.cs" />
+  </ItemGroup>
+</Project>

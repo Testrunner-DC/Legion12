@@ -74,6 +74,34 @@ function Assert-ManualHold($State,[long]$Version) {
         throw '手动维护版本、准入或活动状态不匹配'
     }
 }
+function Assert-ReleaseAcceptance($Owner,$State,[string]$Path) {
+    Assert-ManualHold $State $Owner.version
+    if ($Owner.base -cne $Base -or $Owner.commit -cne $head -or
+        $Owner.acceptanceId -isnot [string] -or $Owner.acceptanceId -cnotmatch '^[a-f0-9]{32}$' -or
+        !$State.maintenanceStartedAt -or !$Owner.maintenanceStartedAt -or
+        ([datetimeoffset]$State.maintenanceStartedAt).UtcTicks -ne ([datetimeoffset]$Owner.maintenanceStartedAt).UtcTicks) {
+        throw '业务验收维护归属不匹配'
+    }
+    $file=Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 65536) {
+        throw '业务验收回执无效'
+    }
+    $bytes=[IO.File]::ReadAllBytes($file.FullName)
+    $proof=[Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json -NoEnumerate
+    if ($proof -isnot [pscustomobject] -or $proof.passed -isnot [bool] -or !$proof.passed -or
+        $proof.version -isnot [long] -or $proof.version -ne $Owner.version -or
+        !$proof.maintenanceStartedAt -or
+        ([datetimeoffset]$proof.maintenanceStartedAt).UtcTicks -ne ([datetimeoffset]$Owner.maintenanceStartedAt).UtcTicks -or
+        $proof.checks -isnot [array] -or !$proof.checks.Count) {throw '业务验收未通过或维护版本不符'}
+    foreach ($key in 'base','commit','manifest','acceptanceId') {
+        if ($proof.$key -isnot [string] -or $proof.$key -cne $Owner.$key) {throw '业务验收不属于本次发布'}
+    }
+    foreach ($check in $proof.checks) {
+        if ($check.name -isnot [string] -or [string]::IsNullOrWhiteSpace($check.name) -or
+            $check.passed -isnot [bool] -or !$check.passed) {throw '业务验收分项未通过'}
+    }
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
 function Read-ReleaseCapacity([string]$Stage,$Manifest) {
     # Before building only a lower bound is known. Before maintenance use the
     # existing SHA check and its same connection for a fresh /opt measurement.
@@ -241,7 +269,7 @@ try {
                 $recovery.open -ne $current.version) { throw '无法证实旧版本已恢复，须核对现场' }
             $prior="$dir/prior-$([guid]::NewGuid().ToString('N'))"
             $null=New-Item -ItemType Directory -Path $prior
-            foreach ($name in @('events.jsonl','recovered.json','live.log','owned.json','prepared.json','index.html')){
+            foreach ($name in @('events.jsonl','recovered.json','live.log','owned.json','prepared.json','index.html','business-acceptance.json')){
                 $item=Join-Path $dir $name
                 if (Test-Path -LiteralPath $item -PathType Leaf) {
                     $null=Assert-L12GeneratedPath -Path $item -Purpose '保留旧发布回执'
@@ -299,7 +327,16 @@ try {
             if ($LASTEXITCODE){throw '核对维护回执后再继续，未调用切换'}
             $held=[long]$current.version+1
         }
-        @{version=$held;manifest=$ticket.manifest}|ConvertTo-Json|Set-Content $heldPath -Encoding utf8
+        # Persist the hold decision BEFORE cutover. A failed probe or process exit
+        # must not turn a subsequent Resume into permission to reopen.
+        $owner=[ordered]@{version=$held;manifest=$ticket.manifest;base=$Base;commit=$head;
+            holdForAcceptance=[bool]$HoldForAcceptance}
+        if ($HoldForAcceptance) {
+            if (!$current.maintenanceStartedAt) {throw '等待业务验收须核实维护开始时间'}
+            $owner.maintenanceStartedAt=$current.maintenanceStartedAt
+            $owner.acceptanceId=[guid]::NewGuid().ToString('N')
+        }
+        $owner|ConvertTo-Json|Set-Content $heldPath -Encoding utf8
     }
     $ownership=Get-Content $heldPath -Raw|ConvertFrom-Json
     if ($ownership.manifest -cne $ticket.manifest) {throw '维护与本次候选不匹配'}
@@ -322,10 +359,25 @@ try {
         Assert-PublicCandidate
         if ($HoldForAcceptance) {
             Assert-ManualHold $actual $held
-            Save-ReleaseEvent 'awaiting-acceptance' $held
+            Save-ReleaseEvent 'awaiting-acceptance' @{version=$held;acceptanceId=$ownership.acceptanceId}
             return
         }
         if ($actual.immediate) {
+            if ($preparedVersion -gt 0 -and (!$ownership.PSObject.Properties['holdForAcceptance'] -or
+                $ownership.holdForAcceptance -isnot [bool])) {throw '缺少原业务验收约定，保留手动维护'}
+            if ($preparedVersion -gt 0 -and $ownership.holdForAcceptance) {
+                $proofPath=Assert-L12GeneratedPath -Path "$dir/business-acceptance.json" -Purpose '业务验收回执'
+                $digest=Assert-ReleaseAcceptance $ownership $actual $proofPath
+                Save-ReleaseEvent 'business-accepted' @{sha256=$digest;acceptanceId=$ownership.acceptanceId}
+                $priorGuard=$BeforeWatchdogFinish
+                $BeforeWatchdogFinish={
+                    param($fresh)
+                    if ($priorGuard) { & $priorGuard $fresh }
+                    if ((Assert-ReleaseAcceptance $ownership $fresh $proofPath) -cne $digest) {
+                        throw '业务验收回执已变化'
+                    }
+                }
+            }
             $final=Complete-ReleaseHold $head $held '正式服版本更新完成'
         } else {
             $final=Get-CurrentReleaseState $head

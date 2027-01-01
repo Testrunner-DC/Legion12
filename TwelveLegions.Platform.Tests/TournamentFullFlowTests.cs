@@ -492,7 +492,18 @@ public sealed class TournamentFullFlowTests
                 UseCardRestrictions = false,
             });
             Assert.Equal("error", MessageType(Assert.Single(rulesChange).Payload));
+            // A failed timed start must not be treated as a live game on the next entry.
+            var attemptedStarts = 0;
+            recorder.StorageFailureInjector = stage =>
+            {
+                if (stage == "before-ranked-start-commit" && ++attemptedStarts == 1)
+                    throw new IOException("injected tournament start rollback");
+            };
+            await Assert.ThrowsAsync<IOException>(() =>
+                rooms.EnterTournamentMatchAsync(playerSession, tournament.Id, match.Id));
             var secondEntry = await rooms.EnterTournamentMatchAsync(playerSession, tournament.Id, match.Id);
+            recorder.StorageFailureInjector = null;
+            Assert.Equal(2, attemptedStarts);
             var gameMessage = secondEntry.Single(message => message.SessionId == playerSession
                 && MessageType(message.Payload) == "gameState");
             using (var gameDocument = JsonDocument.Parse(JsonSerializer.Serialize(gameMessage.Payload)))

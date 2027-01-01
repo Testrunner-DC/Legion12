@@ -24,6 +24,10 @@ public sealed partial class L12RoomManager
 {
     private static readonly JsonSerializerOptions RankedSetupCommandJson = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim _rankedClockTickGate = new(1, 1);
+    // Accessed only under _rankedClockTickGate. A missed ordinary sweep is
+    // discarded, never resumed with its old snapshots.
+    private bool _rankedCheckpointCatchUp;
+
     // Owned only by the non-overlapping watchdog sweep. An observed scheduled
     // invalidation must survive a busy gate and the end/cancellation of its window,
     // just as the original waiter retained its captured active policy. Exact Room
@@ -384,7 +388,11 @@ public sealed partial class L12RoomManager
     {
         var messages = new List<OutgoingMessage>();
         var checkpoints = new List<L12RankedRuntimeCheckpoint>();
-        var checkpointBatchComplete = true;
+        // Decide the admission policy before sampling any room. After a busy
+        // sweep, form a fresh catch-up cohort from rooms we can actually lock.
+        var catchUp = _rankedCheckpointCatchUp;
+        var deferred = false;
+        var captureFailed = false;
         var now = utcNow ?? _utcNow();
         foreach (var room in _rooms.Values.Where(room => room.RankedClock is not null && room.Game is not null
                      && (room.Game.State.Phase != L12Phase.GameOver || !room.CompletionRecorded
@@ -392,7 +400,7 @@ public sealed partial class L12RoomManager
         {
             // Busy rooms keep their existing baseline/deadlines; the next sweep charges
             // accumulated UTC time under the same authoritative per-room write gate.
-            if (!room.Gate.Wait(0)) { checkpointBatchComplete = false; continue; }
+            if (!room.Gate.Wait(0)) { deferred = true; continue; }
             try
             {
                 if (room.Closed || room.RankedClock is null || room.Game is null) continue;
@@ -409,19 +417,20 @@ public sealed partial class L12RoomManager
             }
             catch (Exception error)
             {
-                checkpointBatchComplete = false;
+                captureFailed = true;
                 // 一个房间的暂时性存储故障不能阻止其他排位房间的权威计时。
                 L12Log.Error("rankedclock", $"Ranked clock room ({room.Code}): {error.Message}");
             }
             finally { room.Gate.Release(); }
         }
+        _rankedCheckpointCatchUp = deferred;
         try
         {
-            // 所有活跃排位的 1 秒 checkpoint 共用一个 WAL 事务，避免逐房间 fsync。
-            // A deferred/failed cohort member suppresses the entire ordinary checkpoint
-            // batch, never a partial checkpoint commit. Authority + runtime + outbox
-            // conclusions still use their existing individual durable transactions.
-            if (checkpointBatchComplete)
+            // Never publish part of an ordinary batch. During catch-up the
+            // admitted rooms still share one atomic transaction. A capture
+            // error vetoes the whole transaction in either mode. No synthetic
+            // heartbeat or change to a busy room's UTC/disconnect baseline.
+            if (!captureFailed && (!deferred || catchUp))
                 await _recorder.PersistRankedRuntimeBatchAsync(checkpoints);
         }
         catch (Exception error)

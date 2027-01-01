@@ -44,43 +44,65 @@ public sealed partial class L12WebSocketServer
 
     private async Task RunSeasonActivationCoordinatorAsync(CancellationToken cancellationToken)
     {
+        var failures = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var now = _seasonActivationUtcNow();
-            var wakeAt = _platform.NextSeasonActivationWakeAt(now, SeasonActivationRetryDelay);
-            if (wakeAt is null)
-            {
-                await _seasonActivationSignal.WaitAsync(cancellationToken);
-                continue;
-            }
-
-            var delay = wakeAt.Value - now;
-            if (delay > TimeSpan.Zero)
-            {
-                var boundedDelay = delay > SeasonActivationMaximumSleep
-                    ? SeasonActivationMaximumSleep : delay;
-                if (await _seasonActivationSignal.WaitAsync(boundedDelay, cancellationToken)) continue;
-            }
-
-            var progressed = false;
             try
             {
-                progressed = await RunSeasonFinalizationOnceAsync(_seasonActivationUtcNow());
+                // Reading the clock and calculating the next deadline can also fail.
+                var now = _seasonActivationUtcNow();
+                var wakeAt = _platform.NextSeasonActivationWakeAt(now, SeasonActivationRetryDelay);
+                if (wakeAt is null)
+                {
+                    failures = 0;
+                    await _seasonActivationSignal.WaitAsync(SeasonActivationMaximumSleep, cancellationToken);
+                    continue;
+                }
+
+                var delay = wakeAt.Value - now;
+                if (delay > TimeSpan.Zero)
+                {
+                    var boundedDelay = delay > SeasonActivationMaximumSleep
+                        ? SeasonActivationMaximumSleep : delay;
+                    if (await _seasonActivationSignal.WaitAsync(boundedDelay, cancellationToken)) continue;
+                }
+
+                var progressed = await RunSeasonFinalizationOnceAsync(_seasonActivationUtcNow());
                 progressed = await RunSeasonActivationOnceAsync(_seasonActivationUtcNow()) || progressed;
+                failures = 0;
+                if (!progressed)
+                    await _seasonActivationSignal.WaitAsync(SeasonActivationRetryDelay, cancellationToken);
             }
-            catch (Exception error)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                L12Log.Error("season-activation", $"赛季生命周期协调器失败，稍后重试: {error.Message}");
+                break;
             }
-            if (!progressed)
-                await _seasonActivationSignal.WaitAsync(SeasonActivationRetryDelay, cancellationToken);
+            catch (Exception)
+            {
+                failures = Math.Min(30, failures + 1);
+                var seconds = Math.Min(30, 1 << Math.Min(5, failures - 1));
+                L12Log.Error("season-progress", $"season stage=wake failures={failures} retrySeconds={seconds}");
+                await _seasonActivationSignal.WaitAsync(TimeSpan.FromSeconds(seconds), cancellationToken);
+            }
         }
+    }
+
+    private static void RecordSeasonProgress(string stage, long generation, long started,
+        long claimedMs, long? reviewedMs, long? remainingMs, string outcome)
+    {
+        var elapsedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // A pending ranked match is expected. Avoid a log line per second while waiting.
+        if (outcome == "waiting" && elapsedMs < 15000 && remainingMs > 15000) return;
+        L12Log.Info("season-progress",
+            $"season stage={stage} generation={generation} claimMs={claimedMs} reviewMs={reviewedMs} " +
+            $"remainingAtReviewMs={remainingMs} totalMs={elapsedMs} outcome={outcome}");
     }
 
     internal async Task<bool> RunSeasonFinalizationOnceAsync(DateTimeOffset now)
     {
         if (!TryAcquireDeploymentActivityGuard(out var deploymentGuard)) return false;
         using var deployment = deploymentGuard;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         L12SeasonFinalizationClaim? claim;
         try
         {
@@ -93,6 +115,9 @@ public sealed partial class L12WebSocketServer
             return false;
         }
         if (claim is null) return false;
+        var claimedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        long? reviewedMs = null, remainingMs = null;
+        var outcome = "failed";
 
         var actor = new L12AccountView("system:season-finalization", "赛季自动结算", "admin",
             DateTimeOffset.UnixEpoch, false);
@@ -102,6 +127,8 @@ public sealed partial class L12WebSocketServer
             var result = await _rooms.ExecuteRankedSeasonCutoverAsync<L12SeasonFinalizationView?>(readiness =>
             {
                 var commitNow = _seasonActivationUtcNow();
+                reviewedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                remainingMs = (long)(claim.LeaseExpiresAt - commitNow).TotalMilliseconds;
                 if (!readiness.Ready)
                 {
                     _platform.RecordSeasonFinalizationWaiting(claim, commitNow,
@@ -115,7 +142,12 @@ public sealed partial class L12WebSocketServer
                         Reason: "赛季截止且存量排位已全部完成，自动结算赛季",
                         RequestMethod: "SYSTEM", RequestPath: "/internal/seasons/automatic-finalization"));
             });
-            if (result is null) return false;
+            if (result is null)
+            {
+                outcome = "waiting";
+                return false;
+            }
+            outcome = "committed";
             try
             {
                 NotifySeasonSummaryNotificationsChanged(
@@ -147,12 +179,17 @@ public sealed partial class L12WebSocketServer
             }
             return false;
         }
+        finally
+        {
+            RecordSeasonProgress("finalize", 0, started, claimedMs, reviewedMs, remainingMs, outcome);
+        }
     }
 
     internal async Task<bool> RunSeasonActivationOnceAsync(DateTimeOffset now)
     {
         if (!TryAcquireDeploymentActivityGuard(out var deploymentGuard)) return false;
         using var deployment = deploymentGuard;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         L12SeasonActivationClaim? claim;
         try
         {
@@ -165,6 +202,9 @@ public sealed partial class L12WebSocketServer
             return false;
         }
         if (claim is null) return false;
+        var claimedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        long? reviewedMs = null, remainingMs = null;
+        var outcome = "failed";
         var actor = new L12AccountView("system:season-activation", "赛季自动切换", "admin",
             DateTimeOffset.UnixEpoch, false);
         var correlationId = $"season-auto-{claim.IntentKey[..16]}-{claim.Generation}";
@@ -173,6 +213,8 @@ public sealed partial class L12WebSocketServer
             var result = await _rooms.ExecuteRankedSeasonCutoverAsync<L12SeasonActivationView?>(readiness =>
             {
                 var commitNow = _seasonActivationUtcNow();
+                reviewedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                remainingMs = (long)(claim.LeaseExpiresAt - commitNow).TotalMilliseconds;
                 if (!readiness.Ready)
                 {
                     _platform.RecordSeasonActivationWaiting(claim, commitNow,
@@ -186,7 +228,12 @@ public sealed partial class L12WebSocketServer
                         Reason: "按预约时间自动切换赛季", RequestMethod: "SYSTEM",
                         RequestPath: "/internal/seasons/automatic-activation"));
             });
-            if (result is null) return false;
+            if (result is null)
+            {
+                outcome = "waiting";
+                return false;
+            }
+            outcome = "committed";
             try
             {
                 NotifyOperationsPolicyChanged();
@@ -221,6 +268,10 @@ public sealed partial class L12WebSocketServer
                 L12Log.Error("season-activation", $"自动切季失败且诊断状态写入失败: {diagnosticError.Message}");
             }
             return false;
+        }
+        finally
+        {
+            RecordSeasonProgress("activate", claim.Generation, started, claimedMs, reviewedMs, remainingMs, outcome);
         }
     }
 }

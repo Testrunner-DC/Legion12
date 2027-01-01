@@ -102,6 +102,7 @@ function receiver(l12State) {
   // Recreate the closure for each baseline; Function arguments capture values.
   return message => {
     if (message.type === 'recoveryComplete') {
+      let fallbackCancelled = 0
       run(`let lastGameStateEnvelope = baseline, retiredObservation = null,
         reconnectAttempts = 0, pendingActionResentAttempt = -1; ${recoveryBranch}`, {
         message: structuredClone(message), l12State, baseline, claimedGeneration: 3,
@@ -109,9 +110,12 @@ function receiver(l12State) {
         socket: { readyState: 1, send() { assert.fail('no outgoing transport expected in this synthetic recovery') } },
         negotiatedRequestIds: true, attempt: 3, clearSnapshotRecovery() {}, cancelPendingAction() {},
         clearGameStateCardFrameRecoveryTimer() {}, settle() {}, syncGameReentry() {},
+        cancelResourceFallback() { fallbackCancelled += 1 },
         replaceBrokenSnapshotConnection() { recoveryRequests.push('replace') },
         requestSnapshotRecovery() { recoveryRequests.push('snapshot') },
       })
+      assert.equal(fallbackCancelled, message.connectionGeneration === 3 ? 1 : 0,
+        'only the matching complete acknowledgement stops fallback refresh')
       assert.deepEqual(recoveryRequests, [], 'matching synthetic recovery must not request a new connection')
       return l12State.recoveryPhase === 'snapshot-acknowledged'
     }

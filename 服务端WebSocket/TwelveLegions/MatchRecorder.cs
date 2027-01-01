@@ -43,6 +43,9 @@ internal static class L12SyntheticRecorderObservation
     }
 }
 
+internal sealed class L12StartOutcomeUnknownException(Exception inner)
+    : IOException("无法确认建局提交结果", inner);
+
 public sealed partial class MatchRecorder : IAsyncDisposable
 {
     internal const long JournalSizeLimitBytes = 64L * 1024 * 1024;
@@ -239,6 +242,7 @@ public sealed partial class MatchRecorder : IAsyncDisposable
         var timing = MatchWriteTiming.Begin();
         await EnterForegroundAppendAsync(start: true);
         timing.Acquired();
+        var commitAttempted = false;
         try
         {
             await using var connection = await OpenWriteConnectionAsync();
@@ -315,7 +319,16 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             StorageFailureInjector?.Invoke(rankedRuntime is null
                 ? "before-match-start-commit" : "before-ranked-start-commit");
             timing.Committing();
+            commitAttempted = true;
             await transaction.CommitAsync();
+            StorageFailureInjector?.Invoke("after-match-start-commit");
+            timing.Committed();
+        }
+        catch (Exception) when (commitAttempted && journalV2 && engine is not null)
+        {
+            // Dispose the writer before checking a potentially successful COMMIT. Never
+            // submit the INSERT a second time on a lost acknowledgement.
+            if (!await ConfirmInitialCommitAsync(engine)) throw;
             timing.Committed();
         }
         finally
@@ -323,13 +336,49 @@ public sealed partial class MatchRecorder : IAsyncDisposable
             ExitForegroundAppend();
             timing.Released(MatchWriteKind.Start);
         }
-        engine?.ClearDisasterSetupObservations();
-        if (journalV2)
+        if (journalV2) FinishInitialCommit(engine!);
+        else engine?.ClearDisasterSetupObservations();
+    }
+
+    internal async Task<bool> ConfirmInitialCommitAsync(L12GameEngine engine)
+    {
+        try
         {
-            _factLocationBaselines[state.MatchId] = new(CaptureLocations(state), 0);
-            engine!.MarkEventsPersisted(engine.State.EventSequence);
-            engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
+            StorageFailureInjector?.Invoke("before-start-readback");
+            var state = engine.State;
+            await using var db = new SqliteConnection(new SqliteConnectionStringBuilder(_connectionString)
+            {
+                Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 2
+            }.ToString());
+            await db.OpenAsync();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                SELECT m.room_code,m.seed,c.sequence,c.revision,c.state_hash
+                FROM matches m LEFT JOIN match_state_checkpoints c ON m.match_id=c.match_id
+                WHERE m.match_id=$id ORDER BY c.sequence DESC LIMIT 1
+                """;
+            command.Parameters.AddWithValue("$id", state.MatchId);
+            await using var result = await command.ExecuteReaderAsync();
+            if (!await result.ReadAsync()) return false;
+            if (result.GetString(0) != state.RoomCode || result.GetInt32(1) != state.Seed ||
+                result.IsDBNull(2) || result.GetInt64(2) != 0 || result.GetInt64(3) != state.Revision ||
+                result.GetString(4) != engine.ComputeStateHash())
+                throw new InvalidDataException("建局检查点与候选对局不一致");
+            return true;
         }
+        catch (Exception error)
+        {
+            throw new L12StartOutcomeUnknownException(error);
+        }
+    }
+
+    internal void FinishInitialCommit(L12GameEngine engine)
+    {
+        engine.ClearDisasterSetupObservations();
+        var state = engine.State;
+        _factLocationBaselines[state.MatchId] = new(CaptureLocations(state), 0);
+        engine.MarkEventsPersisted(state.EventSequence);
+        engine.MarkCardFactsPersisted(engine.CardFactSignalSequence);
     }
 
     public async Task AppendAsync(L12GameEngine engine, long sequence, int playerIndex, string commandJson,

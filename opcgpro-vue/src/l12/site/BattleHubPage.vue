@@ -532,7 +532,46 @@ function rememberFriendlyDisasterMode(event: Event) {
   saveFriendlyDisasterMode(platformState.account?.id, mode)
 }
 
+let rankedRead = 0
+let rankedDeferred = false
+
+async function refreshRankedOverview() {
+  const request = ++rankedRead
+  const epoch = identityEpoch, account = platformState.account?.id, token = platformState.token
+  const season = operationsPolicy.value?.season.id
+  const current = () => request === rankedRead && identityCurrent(epoch, account, token)
+    && operationsPolicy.value?.season.id === season
+  // Account and token updates can arrive together. Start only the latest read.
+  await Promise.resolve()
+  if (!current()) return
+  rankedDeferred = typeof document !== 'undefined' && document.hidden
+  if (rankedDeferred) return
+  try {
+    const overview = await rankedApi.overview()
+    if (!current() || overview.profile.accountId !== (account ?? '')
+      || (season && overview.profile.seasonId !== season)) return
+    ranked.value = normalizeRankedOverview(overview)
+  } catch (error) {
+    if (current()) l12State.notice = error instanceof Error ? error.message : '排位资料加载失败'
+  }
+}
+
+function invalidateRankedOverview() {
+  ranked.value = null
+  changingFaction.value = false
+  pendingFaction.value = null
+  void refreshRankedOverview()
+}
+
+function resumeRankedOverview() {
+  if (!document.hidden && rankedDeferred) {
+    rankedDeferred = false
+    void refreshRankedOverview()
+  }
+}
+
 function consumeOperationsPolicy(policy: EffectiveOperationsPolicy) {
+  if (operationsPolicy.value && policy.version < operationsPolicy.value.version) return
   operationsPolicy.value = policy
   policyError.value = ''
   if (roomDefaultsHydrated) return
@@ -554,13 +593,17 @@ async function refreshOperationsPolicy() {
   if (refreshingOperationsPolicy) return
   refreshingOperationsPolicy = true
   const epoch = identityEpoch, account = platformState.account?.id, token = platformState.token
+  const previous = l12State.operationsPolicy
   try {
     const policy = await getEffectiveOperationsPolicy()
-    if (!identityCurrent(epoch, account, token)) return
+    const latest = l12State.operationsPolicy
+    if (!identityCurrent(epoch, account, token)
+      || (latest && (policy.version < latest.version || (latest !== previous && policy.version === latest.version)))) return
     consumeOperationsPolicy(policy)
     l12State.operationsPolicy = policy
   } catch (error) {
-    if (identityCurrent(epoch, account, token)) policyError.value = error instanceof Error ? error.message : '运营规则加载失败'
+    if (identityCurrent(epoch, account, token) && l12State.operationsPolicy === previous)
+      policyError.value = error instanceof Error ? error.message : '运营规则加载失败'
   } finally {
     refreshingOperationsPolicy = false
   }
@@ -568,7 +611,12 @@ async function refreshOperationsPolicy() {
 
 watch(() => l12State.operationsPolicy, policy => {
   if (policy) consumeOperationsPolicy(policy)
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
+
+watch(() => operationsPolicy.value?.season.id, () => {
+  // Mount already reads the profile once after policy and deck hydration.
+  if (rankedRead > 0) invalidateRankedOverview()
+}, { flush: 'sync' })
 
 watch(() => [l12State.room?.options, l12State.room?.variant] as const, ([options, variant]) => {
   if (!options) return
@@ -602,6 +650,7 @@ async function refreshGuestDecks(epoch: number, accountId: string | undefined, t
 hydrateDeckSelections()
 watch(() => [platformState.account?.id, platformState.token] as const, ([accountId, token]) => {
   identityEpoch++
+  invalidateRankedOverview()
   selectorActionEpoch++
   modeActionEpoch++
   modeActionPending.value = false
@@ -628,6 +677,7 @@ onMounted(async () => {
   window.addEventListener('l12-deck-cache-changed', refreshPersistentDecks)
   maintenanceClockTimer = window.setInterval(() => { policyNow.value = Date.now() }, 1_000)
   window.addEventListener('l12-resource-operationsPolicy', onOperationsResource)
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', resumeRankedOverview)
   const epoch = identityEpoch
   const account = platformState.account?.id, token = platformState.token
   // Policy and local deck hydration are independent. Keep rank data off
@@ -652,12 +702,7 @@ onMounted(async () => {
   if (!identityCurrent(epoch, account, token)) return
   const connection = account && token && l12State.status === 'offline'
     ? connect().catch(() => { /* 页面保留离线提示，创建/加入时仍可重试。 */ }) : undefined
-  try {
-    const overview = await rankedApi.overview()
-    if (identityCurrent(epoch, account, token)) ranked.value = normalizeRankedOverview(overview)
-  } catch (error) {
-    if (identityCurrent(epoch, account, token)) l12State.notice = error instanceof Error ? error.message : '排位资料加载失败'
-  }
+  await refreshRankedOverview()
   await connection
 })
 
@@ -671,6 +716,7 @@ onBeforeUnmount(() => {
   roomDeckSyncPromise = null
   window.clearInterval(maintenanceClockTimer)
   window.removeEventListener('l12-resource-operationsPolicy', onOperationsResource)
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', resumeRankedOverview)
 })
 
 function onOperationsResource(event: Event) {
@@ -751,14 +797,21 @@ async function chooseFaction(faction: 'order' | 'chaos' | 'fate') {
 }
 async function submitFaction(faction: 'order' | 'chaos' | 'fate') {
   if (factionSaving.value) return
+  const epoch = identityEpoch, account = platformState.account?.id, token = platformState.token
+  const season = operationsPolicy.value?.season.id
+  const current = () => identityCurrent(epoch, account, token) && operationsPolicy.value?.season.id === season
   factionSaving.value = true
   try {
     await rankedApi.selectFaction(faction)
-    ranked.value = normalizeRankedOverview(await rankedApi.overview())
+    if (!current()) return
+    await refreshRankedOverview()
+    if (!current()) return
     changingFaction.value = false
     pendingFaction.value = null
   }
-  catch (error) { l12State.notice = error instanceof Error ? error.message : '派系选择失败' }
+  catch (error) {
+    if (current()) l12State.notice = error instanceof Error ? error.message : '派系选择失败'
+  }
   finally { factionSaving.value = false }
 }
 async function onMatch() {

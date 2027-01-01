@@ -110,7 +110,7 @@ let pendingActionResentAttempt = -1
 let lastGameStateEnvelope: any = null
 let retiredObservation: null | { roomCode: string; matchId: string; assignedMatchId: string } = null
 let resourceFallbackTimer: ReturnType<typeof setTimeout> | null = null
-let resourceFallbackLastAt = 0
+let resourceFallbackDue = false
 const resourceNames = ['friends', 'rankedIntegrity', 'alternateArtNotifications', 'seasonSummaryNotifications', 'operationsPolicy', 'presence', 'rulesContent', 'tournaments'] as const
 const fallbackResourceNames = resourceNames.filter(resource => resource !== 'rulesContent')
 
@@ -227,28 +227,29 @@ function rebuildPresenceDelta(message: any) {
 function cancelResourceFallback() {
   if (resourceFallbackTimer !== null) window.clearTimeout(resourceFallbackTimer)
   resourceFallbackTimer = null
+  resourceFallbackDue = false
+}
+
+function flushResourceFallback() {
+  if (!resourceFallbackDue || (typeof document !== 'undefined' && document.hidden)) return
+  resourceFallbackDue = false
+  if (l12State.status === 'online' || !automaticConnectionEnabled
+    || !localStorage.getItem(deploymentStorageKey('l12-auth-token'))) return
+  fallbackResourceNames.forEach(resource => dispatchResourceChange(resource, { fallback: true }))
+  scheduleResourceFallback()
 }
 
 function scheduleResourceFallback() {
-  cancelResourceFallback()
-  if (!automaticConnectionEnabled || !localStorage.getItem(deploymentStorageKey('l12-auth-token'))) return
+  // The first outage owns this timer. Only a completed recovery ends the outage.
+  if (resourceFallbackTimer !== null || resourceFallbackDue || !automaticConnectionEnabled) return
   resourceFallbackTimer = window.setTimeout(() => {
     resourceFallbackTimer = null
-    if (l12State.status === 'online' || !automaticConnectionEnabled) return
-    if (typeof document === 'undefined' || !document.hidden) {
-      resourceFallbackLastAt = Date.now()
-      fallbackResourceNames.forEach(resource => dispatchResourceChange(resource, { fallback: true }))
-    }
-    scheduleResourceFallback()
+    resourceFallbackDue = true
+    flushResourceFallback()
   }, 60_000)
 }
 
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && l12State.status !== 'online' && Date.now() - resourceFallbackLastAt >= 60_000) {
-    resourceFallbackLastAt = Date.now()
-    fallbackResourceNames.forEach(resource => dispatchResourceChange(resource, { fallback: true }))
-  }
-})
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', flushResourceFallback)
 
 function createActionRequestId() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -632,6 +633,7 @@ function startHeartbeat(socket: WebSocket, onTimeout: () => void) {
 
 function scheduleReconnect(reason = '') {
   if (!automaticConnectionEnabled || reconnectTimer !== null || !localStorage.getItem(deploymentStorageKey('l12-auth-token'))) return
+  scheduleResourceFallback()
   const delay = Math.min(1_000 * (2 ** reconnectAttempts), 15_000)
   reconnectAttempts += 1
   l12State.retryCount = reconnectAttempts
@@ -949,7 +951,6 @@ export function connect(): Promise<void> {
         if (l12State.accountId !== nextAccountId || l12State.sessionId !== nextSessionId) finishMatchRequest(true)
         if (l12State.accountId !== nextAccountId) retiredObservation = null
         if (l12State.accountId !== nextAccountId || l12State.sessionId !== nextSessionId) l12State.tutorial = null
-        cancelResourceFallback()
         negotiatedRequestIds = Boolean(message.capabilities?.requestIds)
         negotiatedEventWindowDelta = message.capabilities?.deltaGameState === true
           && message.capabilities?.eventWindowDeltaV1 === true
@@ -990,7 +991,8 @@ export function connect(): Promise<void> {
         settle(new Error(l12State.notice))
         socket.close(4001, 'authentication rejected')
       }
-      else if (message.type === 'passwordChangeRequired' || message.type === 'connectionRejected') {
+      else if (message.type === 'passwordChangeRequired' || message.type === 'usernameChangeRequired'
+        || message.type === 'connectionRejected') {
         failed = true
         clearHeartbeat()
         clearSnapshotRecovery()
@@ -1385,6 +1387,7 @@ export function connect(): Promise<void> {
         // authoritative recovery handshake succeeds it must not taint new Bug diagnostics.
         l12State.lastCloseCode = null
         l12State.lastCloseReason = ''
+        cancelResourceFallback()
         l12State.status = 'online'
         l12State.recoveryPhase = 'snapshot-acknowledged'
         l12State.connectionIssue = l12State.operationsPolicy?.maintenance.active ? 'maintenance' : 'none'
@@ -1403,10 +1406,15 @@ export function connect(): Promise<void> {
         completePendingAction(message.requestId, perfStartedAt)
         l12State.notice = '上次裁判调整已保存'
       }
+      else if (message.type === 'sandboxRejected' || message.type === 'roomSeasonExpired'
+        || message.type === 'sandboxRecordingPending' || message.type === 'matchCompletionPending') {
+        // Room entry failures and persistence warnings never settle a gameplay request.
+        l12State.notice = message.message
+      }
       else if (message.type === 'error' || message.type === 'actionRejected' || message.type === 'deckRejected'
         || message.type === 'tutorialRejected' || message.type === 'tutorialUnavailable'
         || message.type === 'tutorialRequestExpired' || message.type === 'tutorialRestartRequired'
-        || message.type === 'sandboxForbidden'
+        || message.type === 'sandboxForbidden' || message.type === 'tournamentMatchPaused'
         || message.type === 'tournamentRoomRejected' || message.type === 'tournamentResultPending') {
         if (!(l12State.spectating && message.message === '观战者不能执行对局操作')) l12State.notice = message.message
         completePendingAction(message.requestId, perfStartedAt, message.type === 'tutorialRequestExpired' ? 'timeout' : 'rejected')
@@ -1457,8 +1465,11 @@ export function connect(): Promise<void> {
         }
         syncGameReentry()
         settle(new Error(l12State.notice || '连接已关闭'))
-        if (![4001, 4002, 1008].includes(event.code)) scheduleReconnect()
-        if (![4001, 4002, 1008].includes(event.code)) scheduleResourceFallback()
+        if ([4001, 4002, 1008].includes(event.code)) {
+          automaticConnectionEnabled = false
+          clearReconnectTimer()
+          cancelResourceFallback()
+        } else scheduleReconnect()
       }
     }
   })

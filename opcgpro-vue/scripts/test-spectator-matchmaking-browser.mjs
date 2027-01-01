@@ -26,7 +26,7 @@ const preset=presets.find(deck=>!validateDeck(deck,catalog,[]))
 if(!preset)throw new Error('Real catalog-valid preset required')
 const body={...preset,id:'qa-observer-deck',revision:1,name:'合成观战牌库',updatedAt:'2026-10-17T00:00:00Z'}
 const requests=[]
-const policy={version:1,maintenance:{entryBlocked:false},season:{name:'合成赛季'},defaultRoomConfig:{spectating:'public',handVisibility:'request',disasterMode:'all'},cardRestrictions:[],defaultPresetDeckIds:[],announcements:[]}
+const policy={version:1,maintenance:{entryBlocked:false},season:{id:'qa-season',name:'合成赛季'},defaultRoomConfig:{spectating:'public',handVisibility:'request',disasterMode:'all'},cardRestrictions:[],defaultPresetDeckIds:[],announcements:[]}
 const nativeFetch=window.fetch.bind(window)
 window.fetch=async(input,init)=>{
  const url=new URL(typeof input==='string'?input:input.url,location.href)
@@ -38,7 +38,7 @@ window.fetch=async(input,init)=>{
  else if(url.pathname==='/api/decks/by-id/'+body.id)result=body
  return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}})
 }
-rankedApi.overview=async()=>({config:{factions:[],timeControl:{totalTimeSeconds:900,operationTimeSeconds:60,reconnectGraceSeconds:60,disasterDecisionSeconds:30,mulliganDecisionSeconds:30}},profile:{faction:'order',tier:'定级',titles:[],displayValue:'合成'},factionTotals:{}})
+rankedApi.overview=async()=>({config:{factions:[],timeControl:{totalTimeSeconds:900,operationTimeSeconds:60,reconnectGraceSeconds:60,disasterDecisionSeconds:30,mulliganDecisionSeconds:30}},profile:{accountId:'qa-observer',seasonId:'qa-season',sevenValue:0,faction:'order',tier:'定级',titles:[],displayValue:'合成'},factionTotals:{}})
 platformState.account={id:'qa-observer',username:'合成观战者',role:'player'}
 platformState.token='synthetic-local-only'
 await nextTick()

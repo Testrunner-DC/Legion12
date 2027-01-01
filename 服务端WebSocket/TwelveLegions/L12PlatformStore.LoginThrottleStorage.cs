@@ -35,39 +35,20 @@ public sealed partial class L12PlatformStore
     // Runs once per open, after the sessions have been hydrated. The table is the authority; a
     // snapshot that still carries throttles (schema 13, or a database whose split never
     // committed) is copied into it inside one transaction.
-    private DataFile EnsureAndHydrateLoginThrottleStorage(SqliteConnection connection, DataFile data)
+    private DataFile EnsureAndHydrateLoginThrottleStorage(SqliteConnection connection, SqliteTransaction split, DataFile data)
     {
-        var stored = ReadLoginThrottleRows(connection, transaction: null);
+        var stored = ReadLoginThrottleRows(connection, transaction: split);
         if (stored.Count == 0 && data.LoginThrottles.Count != 0)
         {
             // A schema-13 program rejects a schema-14 database while constructing the store, so
             // this copy is the only path back to the previous binary.
-            WriteLoginThrottleSplitBackup();
-            using var split = connection.BeginTransaction(deferred: false);
+            EnsureSplitBackup(LoginThrottleSplitBackupSuffix);
             SynchronizeLoginThrottleRows(connection, split, data.LoginThrottles);
-            SetStorageSchemaVersion(connection, split, PlatformStorageSchemaVersion);
-            split.Commit();
             return data;
-        }
-
-        using (var transaction = connection.BeginTransaction(deferred: false))
-        {
-            SetStorageSchemaVersion(connection, transaction, PlatformStorageSchemaVersion);
-            transaction.Commit();
         }
         if (stored.Count == 0) return data;
         data.LoginThrottles = stored;
         return data;
-    }
-
-    private void WriteLoginThrottleSplitBackup()
-    {
-        var path = _databasePath + LoginThrottleSplitBackupSuffix;
-        _migrationBackupPath = path;
-        if (File.Exists(path)) return;
-        using var source = OpenDatabase(_databasePath, readOnly: true);
-        using var destination = OpenDatabase(path, readOnly: false, initialize: false);
-        source.BackupDatabase(destination);
     }
 
     // Every path that rebuilds in-memory state from a stored snapshot calls this: the core

@@ -10,7 +10,7 @@ using Xunit;
 namespace GrandUMI.Tests;
 
 [Collection("Platform environment")]
-public sealed class SeasonAutomaticActivationTests
+public sealed partial class SeasonAutomaticActivationTests
 {
     [Fact]
     public async Task SeasonEndEntersDurableDrainingAndFinalizesWithoutNextSeason()
@@ -118,8 +118,10 @@ public sealed class SeasonAutomaticActivationTests
         }
     }
 
-    [Fact]
-    public async Task CoordinatorRestartAfterDeadlineFinalizesWithoutDraftOrExternalSignal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CoordinatorRestartAfterDeadlineFinalizesWithoutDraftOrExternalSignal(bool failInitialWake)
     {
         var root = TempRoot();
         var previousHost = Environment.GetEnvironmentVariable("L12_LISTEN_HOST");
@@ -139,8 +141,11 @@ public sealed class SeasonAutomaticActivationTests
             await recorder.InitializeAsync();
             var rooms = new L12RoomManager(catalog, recorder, restarted,
                 () => DateTimeOffset.UtcNow);
+            var attempts = 0;
             server = new L12WebSocketServer(rooms, recorder, restarted, catalog,
-                seasonActivationUtcNow: () => DateTimeOffset.UtcNow);
+                seasonActivationUtcNow: () => failInitialWake && Interlocked.Increment(ref attempts) == 1
+                    ? throw new IOException("injected failure before wake calculation")
+                    : DateTimeOffset.UtcNow);
             await server.StartAsync(0);
 
             await WaitUntilAsync(() => restarted.SeasonCatalog(admin).Current.FinalizedAt is not null,

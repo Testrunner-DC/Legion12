@@ -38,41 +38,22 @@ public sealed partial class L12PlatformStore
     // Runs once per open, after the core snapshot has been read and the deck domain hydrated.
     // The table is the authority; a snapshot that still carries sessions (schema 12, or a
     // database whose split never committed) is copied into it inside one transaction.
-    private DataFile EnsureAndHydrateAccountSessionStorage(SqliteConnection connection, DataFile data)
+    private DataFile EnsureAndHydrateAccountSessionStorage(SqliteConnection connection, SqliteTransaction split, DataFile data)
     {
-        var stored = ReadAccountSessionRows(connection, transaction: null);
+        var stored = ReadAccountSessionRows(connection, transaction: split);
         if (stored.Count == 0 && data.Sessions.Count != 0)
         {
             // A schema-12 program rejects a schema-13 database while constructing the store, so
             // this copy is the only path back to the previous binary.
-            WriteAccountSessionSplitBackup();
-            using var split = connection.BeginTransaction(deferred: false);
+            EnsureSplitBackup(AccountSessionSplitBackupSuffix);
             SynchronizeAccountSessionRows(connection, split, data.Sessions);
-            SetStorageSchemaVersion(connection, split, PlatformStorageSchemaVersion);
-            split.Commit();
             return data;
-        }
-
-        using (var transaction = connection.BeginTransaction(deferred: false))
-        {
-            SetStorageSchemaVersion(connection, transaction, PlatformStorageSchemaVersion);
-            transaction.Commit();
         }
         if (stored.Count == 0) return data;
         data.Sessions = stored;
         if (data.Sessions.Any(row => string.IsNullOrWhiteSpace(row.Id)))
             throw new InvalidDataException("会话 ID 为空或重复");
         return data;
-    }
-
-    private void WriteAccountSessionSplitBackup()
-    {
-        var path = _databasePath + AccountSessionSplitBackupSuffix;
-        _migrationBackupPath = path;
-        if (File.Exists(path)) return;
-        using var source = OpenDatabase(_databasePath, readOnly: true);
-        using var destination = OpenDatabase(path, readOnly: false, initialize: false);
-        source.BackupDatabase(destination);
     }
 
     // Every path that rebuilds in-memory state from a stored snapshot calls this: the core

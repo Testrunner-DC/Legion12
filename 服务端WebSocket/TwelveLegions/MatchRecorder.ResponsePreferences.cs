@@ -17,7 +17,8 @@ internal sealed record L12ResponsePreferenceOutboxEntry(
     L12ResponsePreferenceOutboxEnvelope? Payload,
     string PayloadHash,
     int Attempts,
-    string? LoadError);
+    string? LoadError,
+    string AccountId);
 
 public sealed partial class MatchRecorder
 {
@@ -88,7 +89,8 @@ public sealed partial class MatchRecorder
         await connection.OpenAsync();
         var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id,payload_json,payload_hash,attempts FROM response_preference_outbox
+            SELECT id,payload_json,payload_hash,attempts,account_id,operation_id,match_id,journal_sequence,player_index
+            FROM response_preference_outbox
             WHERE status='pending' AND ($account IS NULL OR account_id=$account) ORDER BY id;
             """;
         command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
@@ -98,6 +100,7 @@ public sealed partial class MatchRecorder
         {
             var json = reader.GetString(1);
             var hash = reader.GetString(2);
+            var owner = reader.GetString(4);
             L12ResponsePreferenceOutboxEnvelope? payload = null;
             string? error = null;
             try
@@ -105,12 +108,18 @@ public sealed partial class MatchRecorder
                 if (PersistenceHash(json) != hash) throw new InvalidDataException("payload hash mismatch");
                 payload = JsonSerializer.Deserialize<L12ResponsePreferenceOutboxEnvelope>(json)
                     ?? throw new InvalidDataException("payload empty");
+                if (payload.AccountId != owner || payload.OperationId != reader.GetString(5)
+                    || payload.MatchId != reader.GetString(6) || payload.JournalSequence != reader.GetInt64(7)
+                    || payload.PlayerIndex != reader.GetInt64(8) || payload.PlayerIndex is < 0 or > 1
+                    || !L12GameEngine.IsValidResponseMode(payload.TargetMode))
+                    throw new InvalidDataException("preference identity or mode mismatch");
             }
             catch (Exception exception) when (exception is JsonException or InvalidDataException)
             {
+                payload = null;
                 error = SafePersistenceError(exception.Message);
             }
-            rows.Add(new(reader.GetInt64(0), payload, hash, reader.GetInt32(3), error));
+            rows.Add(new(reader.GetInt64(0), payload, hash, reader.GetInt32(3), error, owner));
         }
         return rows;
     }

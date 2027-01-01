@@ -30,6 +30,12 @@ public sealed class LoginThrottleStorageMigrationTests
             Assert.True(File.Exists(database + ".pre-login-throttle-split"),
                 "回滚唯一通道缺失：platform.db.pre-login-throttle-split");
 
+            using (var backup = OpenReadOnly(database + ".pre-login-throttle-split"))
+            {
+                Assert.Equal("13", Text(backup, "SELECT value FROM storage_meta WHERE key='schema_version';"));
+                Assert.Equal("13", Text(backup, "SELECT schema_version FROM platform_state WHERE singleton_id=1;"));
+            }
+
             using (var connection = OpenReadOnly(database))
             {
                 Assert.Equal("15", Text(connection, "SELECT value FROM storage_meta WHERE key='schema_version';"));

@@ -257,6 +257,51 @@ public sealed class SessionStorageMigrationTests
         finally { Cleanup(root); }
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("foreign")]
+    [InlineData("wrong-version")]
+    [InlineData("sidecar")]
+    public void UnverifiedBackupDoesNotAuthorizeSplitOrOverwrite(string kind)
+    {
+        var root = TempRoot();
+        try
+        {
+            var path = Path.Combine(root, "platform.json");
+            var (_, _, database, _) = BuildSchemaTwelveDatabase(path, "splitowner");
+            var backup = database + ".pre-session-split";
+            if (kind == "empty") File.WriteAllBytes(backup, []);
+            else
+            {
+                var original = database;
+                if (kind == "foreign")
+                {
+                    var other = Directory.CreateDirectory(Path.Combine(root, "other"));
+                    original = BuildSchemaTwelveDatabase(Path.Combine(other.FullName, "platform.json"),
+                        "otherowner").Database;
+                }
+                using (var input = OpenReadOnly(original))
+                using (var copy = new SqliteConnection($"Data Source={backup};Pooling=False"))
+                {
+                    copy.Open();
+                    input.BackupDatabase(copy);
+                    if (kind == "wrong-version")
+                        Execute(copy, "UPDATE platform_state SET storage_revision=storage_revision+1");
+                }
+                if (kind == "sidecar") File.WriteAllBytes(backup + "-wal", [1, 2, 3]);
+            }
+            var before = File.ReadAllBytes(backup);
+            try { Assert.NotEqual("sqlite", new L12PlatformStore(path).StorageStatus().Mode); }
+            catch (L12PlatformStorageUnavailableException) { }
+            Assert.Equal(before, File.ReadAllBytes(backup));
+            using var check = OpenReadOnly(database);
+            Assert.Equal("12", Text(check, "SELECT value FROM storage_meta WHERE key='schema_version';"));
+            Assert.Equal("12", Text(check, "SELECT schema_version FROM platform_state WHERE singleton_id=1;"));
+            Assert.Equal(0, Scalar(check, "SELECT COUNT(*) FROM account_sessions;"));
+        }
+        finally { Cleanup(root); }
+    }
+
     [Fact]
     public void FailedSplitCommittedNothingAndTheRetryStillMigrates()
     {

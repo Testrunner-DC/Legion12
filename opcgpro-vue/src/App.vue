@@ -157,8 +157,12 @@ onBeforeUnmount(() => {
   backgroundMusic.destroy()
   window.removeEventListener('pointerdown', primeMusic)
 })
-watch(() => [platformState.token, authState.verified] as const, ([token, verified]) => {
-  if (token && verified) startAutomaticConnection()
+watch([
+  () => [platformState.token, authState.verified] as const,
+  () => Boolean(platformState.account?.mustChangeUsername || platformState.account?.mustChangePassword),
+], ([[token, verified], accountChangeRequired]) => {
+  if (accountChangeRequired) stopAutomaticConnection()
+  else if (token && verified) startAutomaticConnection()
   else stopAutomaticConnection()
 }, { immediate: true })
 </script>

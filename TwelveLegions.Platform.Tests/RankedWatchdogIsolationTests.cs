@@ -70,6 +70,96 @@ public sealed class RankedWatchdogIsolationTests
         });
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(16, true)]
+    public async Task BusyRoomDoesNotAgeAnotherOnlineRoomAcrossRestart(int outageSeconds, bool expired)
+    {
+        using var identity = new RankedIdentityFixture();
+        var platform = identity.Store;
+        platform.UpdateRankedConfig(identity.Admin, platform.RankedConfig(identity.Admin) with
+        {
+            TimeControl = new(1500, 240, 15, 60, 60)
+        }, "checkpoint isolation", Context("checkpoint-isolation"));
+        var path = Path.Combine(Path.GetDirectoryName(identity.Path)!, "matches.db");
+        var now = DateTimeOffset.UtcNow;
+        var matches = new List<(string Code, string Id)>();
+        await using (var recorder = new MatchRecorder(path, () => now))
+        {
+            await recorder.InitializeAsync();
+            var manager = new L12RoomManager(identity.Catalog, recorder, platform, () => now);
+            for (var i = 0; i < 3; i++)
+            {
+                var first = identity.CreateAccount("watcha" + i);
+                var second = identity.CreateAccount("watchb" + i);
+                platform.SelectRankedFaction(first.Id, "order");
+                platform.SelectRankedFaction(second.Id, "chaos");
+                var x = Guid.NewGuid();
+                var y = Guid.NewGuid();
+                manager.Connect(x, first.Id, first.Username);
+                manager.Connect(y, second.Id, second.Username);
+                await manager.JoinMatchmakingAsync(x, "ranked", null);
+                var joined = await manager.JoinMatchmakingAsync(y, "ranked", null);
+                var view = JsonSerializer.SerializeToElement(joined.First(m => m.SessionId == x && m.IsGameState)
+                    .Payload, WireJson).GetProperty("state");
+                matches.Add((view.GetProperty("roomCode").GetString()!, view.GetProperty("matchId").GetString()!));
+            }
+
+            async Task<long[]> Generations()
+            {
+                var values = new List<long>();
+                foreach (var match in matches)
+                    values.Add((await recorder.GetRankedRuntimeCheckpointAsync(match.Id))!.CheckpointGeneration);
+                return values.ToArray();
+            }
+
+            var gate = Gate(Rooms(manager).Single(r => Code(r) == matches[0].Code));
+            var before = await Generations();
+            await gate.WaitAsync();
+            try
+            {
+                now = now.AddSeconds(1);
+                await manager.TickRankedClocksAsync(now);
+                Assert.Equal(before, await Generations());
+                var injected = 0;
+                recorder.StorageFailureInjector = phase =>
+                {
+                    if (phase != "before-ranked-runtime-batch-commit") return;
+                    injected++;
+                    throw new IOException("catch-up transaction must roll back together");
+                };
+                now = now.AddSeconds(1);
+                await manager.TickRankedClocksAsync(now);
+                recorder.StorageFailureInjector = null;
+                Assert.Equal(before, await Generations());
+                for (var i = 0; i < 16; i++)
+                {
+                    now = now.AddSeconds(1);
+                    await manager.TickRankedClocksAsync(now);
+                }
+                var after = await Generations();
+                Assert.Equal(before[0], after[0]);
+                Assert.Equal(1, injected);
+                Assert.True(after[1] > before[1] && after[2] > before[2]);
+            }
+            finally { gate.Release(); }
+        }
+
+        now = now.AddSeconds(outageSeconds);
+        await using var reopened = new MatchRecorder(path, () => now);
+        await reopened.InitializeAsync();
+        var restored = new L12RoomManager(identity.Catalog, reopened, platform, () => now);
+        await restored.RestoreRankedRoomsAsync();
+        foreach (var match in matches.Skip(1))
+        {
+            var checkpoint = (await reopened.GetRankedRuntimeCheckpointAsync(match.Id))!;
+            Assert.Equal(expired, (await reopened.GetMatchAsync(match.Id))!.Match.EndedUtc is not null);
+            Assert.Equal(expired ? "completed" : "active", checkpoint.Status);
+            if (expired) Assert.Equal("both-disconnect-timeout", checkpoint.ConclusionKind);
+            else Assert.Contains(Rooms(restored), room => Code(room) == match.Code);
+        }
+    }
+
     [Fact]
     public async Task DeferredCohortSuppressesWholeOrdinaryCheckpointUntilBothRoomsAreReady()
     {

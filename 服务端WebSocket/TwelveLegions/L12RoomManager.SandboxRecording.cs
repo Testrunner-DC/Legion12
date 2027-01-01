@@ -11,67 +11,63 @@ public sealed partial class L12RoomManager
             return new(false, 0, null, _recorder.NextStorageCleanupUtc(_utcNow()));
         using var deployment = deploymentGuard;
         var now = _utcNow();
-        await _sessionRecoveryGate.WaitAsync(cancellationToken);
-        try
+        foreach (var room in _rooms.Values.Where(room => room.IsTraining).ToArray())
         {
-            var staleRooms = _rooms.Values.Where(room => room.IsTraining && room.Game is not null
-                && room.Game.State.Phase != L12Phase.GameOver
-                && TrainingHolder(room) is { } controllerId
-                && _sessions.TryGetValue(controllerId, out var controller)
-                && !controller.Connected && controller.DisconnectedAt is { } disconnectedAt
-                && now - disconnectedAt >= SandboxReconnectGrace).ToArray();
-            foreach (var room in staleRooms)
+            cancellationToken.ThrowIfCancellationRequested();
+            // Same order as ConnectAsync. Never queue behind a busy room or
+            // keep the cross-account fence while waiting for durable retirement.
+            if (!_sessionRecoveryGate.Wait(0)) continue;
+            try
             {
-                await room.Gate.WaitAsync(cancellationToken);
-                try
+                if (!_rooms.TryGetValue(room.Code, out var current) || !ReferenceEquals(current, room)
+                    || !room.Gate.Wait(0)) continue;
+            }
+            finally { _sessionRecoveryGate.Release(); }
+            try
+            {
+                Guid[] spectators;
+                lock (room.Spectators) spectators = [.. room.Spectators];
+                if (room.Closed || room.Game is null || room.Game.State.Phase == L12Phase.GameOver
+                    || TrainingHolder(room) is not { } controllerId
+                    || !_sessions.TryGetValue(controllerId, out var controller)
+                    || controller.Connected || controller.DisconnectedAt is not { } disconnectedAt
+                    || _utcNow() - disconnectedAt < SandboxReconnectGrace
+                    || room.Sessions.Concat(spectators).Any(id => _sessions.TryGetValue(id, out var member)
+                                                              && !member.IsVirtual && member.Connected))
+                    continue;
+                if (!room.CompletionRecorded)
                 {
-                    Guid[] spectators;
-                    lock (room.Spectators) spectators = [.. room.Spectators];
-                    if (room.Game?.State.Phase == L12Phase.GameOver
-                        || TrainingHolder(room) is not { } controllerId
-                        || !_sessions.TryGetValue(controllerId, out var controller)
-                        || controller.Connected || controller.DisconnectedAt is not { } disconnectedAt
-                        || now - disconnectedAt < SandboxReconnectGrace
-                        || room.Sessions.Concat(spectators).Any(id => _sessions.TryGetValue(id, out var member)
-                                                                  && !member.IsVirtual && member.Connected))
+                    if (!await _recorder.AbandonSandboxAsync(room.Game!,
+                            "沙盒控制者断线超过重连宽限"))
                         continue;
-                    if (!room.CompletionRecorded)
-                    {
-                        if (!await _recorder.AbandonSandboxAsync(room.Game!,
-                                "沙盒控制者断线超过重连宽限"))
-                            continue;
-                        room.CompletionRecorded = true;
-                    }
-                    room.Closed = true;
-                    _rooms.TryRemove(room.Code, out _);
-                    lock (room.Spectators) room.Spectators.Clear();
-                    foreach (var sessionId in room.Sessions.Concat(spectators).Distinct().ToArray())
-                    {
-                        if (!_sessions.TryGetValue(sessionId, out var member)) continue;
-                        ClearRoomMembership(member);
-                        if (member.IsVirtual || !member.Connected) _sessions.TryRemove(sessionId, out _);
-                    }
+                    room.CompletionRecorded = true;
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                room.Closed = true;
+                _rooms.TryRemove(new KeyValuePair<string, Room>(room.Code, room));
+                lock (room.Spectators) room.Spectators.Clear();
+                foreach (var sessionId in room.Sessions.Concat(spectators).Distinct().ToArray())
                 {
-                    throw;
-                }
-                catch (Exception error)
-                {
-                    // 持久化失败时保留内存房间和 active 元数据，不先删房再丢录像。
-                    L12Log.Error("roommanager-sandboxrecording", $"Sandbox disconnect retirement ({room.Code}): {error.Message}");
-                }
-                finally
-                {
-                    room.Gate.Release();
+                    if (!_sessions.TryGetValue(sessionId, out var member) || member.RoomCode != room.Code) continue;
+                    ClearRoomMembership(member);
+                    if (member.IsVirtual || !member.Connected) _sessions.TryRemove(sessionId, out _);
                 }
             }
-        }
-        finally
-        {
-            _sessionRecoveryGate.Release();
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                // 持久化失败时保留内存房间和 active 元数据，不先删房再丢录像。
+                L12Log.Error("roommanager-sandboxrecording", $"Sandbox disconnect retirement ({room.Code}): {error.Message}");
+            }
+            finally
+            {
+                room.Gate.Release();
+            }
         }
 
+        now = _utcNow();
         // 断线沙盒退场仍及时执行；磁盘清理只进入持久化的每日低峰窗口。
         var result = new L12SandboxReplayCleanupResult(false, 0, null, _recorder.NextStorageCleanupUtc(now));
         await _recorder.RunDailyStorageMaintenanceIfDueAsync(async token =>

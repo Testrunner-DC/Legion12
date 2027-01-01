@@ -78,8 +78,9 @@ function Invoke-WebRequest {
     param($Uri,$Headers,$MaximumRedirection,$TimeoutSec)
     [pscustomobject]@{RawContentStream=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($fixture.reply))}
 }
+$fixture.started='2026-12-17T08:57:51.2562792+08:00'
 function Get-TestReleaseConfig {
-    [pscustomobject]@{version=$fixture.version;immediateMaintenance=[pscustomobject]@{enabled=$fixture.maintenance;startedAt='2026-12-17T08:57:51.2562792+08:00'}
+    [pscustomobject]@{version=$fixture.version;immediateMaintenance=[pscustomobject]@{enabled=$fixture.maintenance;startedAt=$fixture.started}
         config=[pscustomobject]@{maintenance=[pscustomobject]@{enabled=$fixture.scheduled}}}
 }
 function Invoke-RestMethod {
@@ -347,8 +348,32 @@ exit 0
     & $scriptFile @options -Phase Prepare -AdoptImmediateVersion $manual
     & $scriptFile @options -Phase Publish -AdoptImmediateVersion $manual -HoldForAcceptance
     if (!$fixture.maintenance -or $fixture.ends -ne $priorEnds -or $fixture.deploys -ne $priorDeploys+1){throw 'premature opening'}
+    $where="$root/acceptance/$start-$target"
+    Expect-Rejection {& $scriptFile @options -Phase Resume}
+    Expect-Rejection {& $scriptFile @options -Phase Resume -BeforeWatchdogFinish {throw 'unexpected call'}}
+    if (!$fixture.maintenance -or $fixture.ends -ne $priorEnds) {throw 'business hold bypassed'}
+    $proof=Get-Content "$where/owned.json" -Raw |ConvertFrom-Json -AsHashtable -DateKind String
+    $proof.passed=$true
+    $proof.checks=@(@{name='season-activation';passed=$true},@{name='ranked-policy';passed=$true})
+    foreach ($bad in @(@{passed='false'},@{passed='true'},@{checks=@()},@{checks=@(@{name='cutover';passed=$false})},
+        @{commit=$start},@{acceptanceId=('1'*32)},@{version=0},@{manifest=('0'*64)},@{maintenanceStartedAt='other'})) {
+        $invalid=@{} + $proof
+        foreach ($key in $bad.Keys){$invalid[$key]=$bad[$key]}
+        $invalid|ConvertTo-Json -Depth 6|Set-Content "$where/business-acceptance.json"
+        Expect-Rejection {& $scriptFile @options -Phase Resume}
+    }
+    $proof | ConvertTo-Json -Depth 6 | Set-Content "$where/business-acceptance.json"
+    $priorStart=$fixture.started
+    $fixture.started='2026-12-17T08:57:52.2562792+08:00'
+    Expect-Rejection {& $scriptFile @options -Phase Resume}
+    $fixture.started=$priorStart
+    if (!$fixture.maintenance -or $fixture.ends -ne $priorEnds) {throw 'invalid acceptance released hold'}
     & $scriptFile @options -Phase Resume
     if ($fixture.maintenance -or $fixture.ends -ne $priorEnds+1 -or $fixture.deploys -ne $priorDeploys+1){throw 'repeated publish'}
+    & $scriptFile @options -Phase Resume
+    if ($fixture.ends -ne $priorEnds+1 -or $fixture.deploys -ne $priorDeploys+1){throw 'repeat resume'}
+    'PASS Hold requires matching business acceptance before Finish'
+
     # Pre-push Prepare: full local verification and dry-run must not require origin/main to match yet.
     $fixture.afterFinish=''
     $fixture.fail=$false

@@ -11,10 +11,9 @@ public sealed partial class L12RoomManager
     {
         if (string.IsNullOrWhiteSpace(accountId) || _platform is null)
             return new(L12GameEngine.DefaultResponseMode, false);
-        var pending = await _recorder.LatestPendingResponsePreferenceAsync(accountId);
-        return pending is not null
-            ? new(pending.TargetMode, true)
-            : new(_platform.ResponsePreference(accountId), false);
+        var rows = await _recorder.ListPendingResponsePreferencesAsync(accountId);
+        var pending = rows.LastOrDefault(item => item.Payload is not null)?.Payload;
+        return new(pending?.TargetMode ?? _platform.ResponsePreference(accountId), rows.Count != 0);
     }
 
     private async Task<EffectiveResponsePreference[]> ResolveResponsePreferencesAsync(IEnumerable<Session> sessions)
@@ -137,34 +136,56 @@ public sealed partial class L12RoomManager
             syncPending = room.ResponsePreferenceSyncPending[player],
         });
 
+    // Accessed only under the outbox gate. SQLite remains the source of pending work.
+    private readonly Dictionary<long, DateTimeOffset> _responseRetryAfter = new();
+
     private async Task<bool> DrainResponsePreferenceOutboxAsync(string? accountId = null)
     {
         if (_platform is null) return true;
         await _responsePreferenceOutboxGate.WaitAsync();
         try
         {
-            foreach (var item in await _recorder.ListPendingResponsePreferencesAsync(accountId))
+            var pending = await _recorder.ListPendingResponsePreferencesAsync(accountId);
+            var blocked = new HashSet<string>(StringComparer.Ordinal);
+            var now = _utcNow();
+            if (accountId is null && _responseRetryAfter.Count > 0)
             {
-                if (item.Payload is null || item.LoadError is not null)
+                var live = pending.Select(item => item.Id).ToHashSet();
+                foreach (var id in _responseRetryAfter.Keys.Where(id => !live.Contains(id)).ToArray())
+                    _responseRetryAfter.Remove(id);
+            }
+            foreach (var item in pending)
+            {
+                // Group by the durable owner even when the payload cannot be decoded.
+                if (blocked.Contains(item.AccountId)) continue;
+                if (_responseRetryAfter.TryGetValue(item.Id, out var after) && after > now)
                 {
-                    await _recorder.RecordResponsePreferenceFailureAsync(item.Id,
-                        item.LoadError ?? "响应设置 outbox 载荷为空");
-                    return false;
+                    blocked.Add(item.AccountId);
+                    continue;
                 }
                 try
                 {
-                    _platform.ApplyResponsePreference(item.Payload.AccountId,
+                    if (item.Payload is null || item.LoadError is not null)
+                        throw new InvalidDataException(item.LoadError ?? "响应设置待办载荷为空");
+                    _platform.ApplyResponsePreference(item.AccountId,
                         item.Payload.TargetMode, item.Payload.OperationId);
                     await _recorder.MarkResponsePreferenceAppliedAsync(item.Id, item.PayloadHash);
+                    _responseRetryAfter.Remove(item.Id);
                 }
                 catch (Exception exception)
                 {
+                    blocked.Add(item.AccountId);
+                    // Allow one prompt background retry after a foreground storage fault.
+                    if (accountId is null || item.LoadError is not null || item.Attempts > 0)
+                    {
+                        var delay = 1 << Math.Clamp(item.Attempts, 0, 6);
+                        _responseRetryAfter[item.Id] = _utcNow().AddSeconds(Math.Min(60, delay));
+                    }
                     try { await _recorder.RecordResponsePreferenceFailureAsync(item.Id, exception.Message); }
-                    catch { }
-                    return false;
+                    catch { L12Log.Error("roommanager-responsepreferences", "响应设置待办失败状态未写入"); }
                 }
             }
-            return true;
+            return blocked.Count == 0;
         }
         finally { _responsePreferenceOutboxGate.Release(); }
     }
@@ -237,8 +258,8 @@ public sealed partial class L12RoomManager
                 {
                     if (!room.ResponsePreferenceSyncPending[player]) continue;
                     var session = _sessions[room.Sessions[player]];
-                    if (await _recorder.LatestPendingResponsePreferenceAsync(session.AccountId ?? string.Empty)
-                        is not null) continue;
+                    if ((await _recorder.ListPendingResponsePreferencesAsync(session.AccountId ?? string.Empty))
+                        .Count != 0) continue;
                     room.ResponsePreferenceSyncPending[player] = false;
                     messages.Add(ResponsePreferenceState(session.Id, room, player));
                 }

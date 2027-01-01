@@ -16,7 +16,7 @@ import {rankedApi} from '/src/l12/platform.ts'
 import '/src/style.css'
 const factions=[{id:'order',name:'秩序',color:'#ccc',tiers:[]},{id:'chaos',name:'混沌',color:'#777',tiers:[]},{id:'fate',name:'命运',color:'#abc',tiers:[]}]
 let faction='秩序';window.__posts=[]
-rankedApi.overview=async()=>({profile:{faction,placed:true,tier:'测试段位',displayValue:'七曜值 12,345',titles:[]},factionTotals:{},config:{factions,placementMatches:5},history:[]})
+rankedApi.overview=async()=>({profile:{accountId:'',seasonId:'season',faction,placed:true,tier:'测试段位',sevenValue:12345,displayValue:'七曜值 12,345',titles:[]},factionTotals:{},config:{factions,placementMatches:5},history:[]})
 rankedApi.selectFaction=async(id)=>{window.__posts.push(id);faction=factions.find(x=>x.id===id).name;return {faction}}
 const rows=ref(Array.from({length:23},(_,i)=>({id:i,label:'记录 '+(i+1)})));window.__shrink=()=>rows.value=rows.value.slice(0,2)
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/:all(.*)',component:Hub}]})

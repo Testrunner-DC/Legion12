@@ -30,6 +30,12 @@ public sealed class AccountRelationshipStorageMigrationTests
             Assert.True(File.Exists(database + ".pre-account-relationship-split"),
                 "回滚唯一通道缺失：platform.db.pre-account-relationship-split");
 
+            using (var backup = OpenReadOnly(database + ".pre-account-relationship-split"))
+            {
+                Assert.Equal("14", Text(backup, "SELECT value FROM storage_meta WHERE key='schema_version';"));
+                Assert.Equal("14", Text(backup, "SELECT schema_version FROM platform_state WHERE singleton_id=1;"));
+            }
+
             using (var connection = OpenReadOnly(database))
             {
                 Assert.Equal("15", Text(connection, "SELECT value FROM storage_meta WHERE key='schema_version';"));
