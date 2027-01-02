@@ -30,7 +30,7 @@ import { buildStatusTexts } from './board/statusTexts'
 import { presentDice } from './board/diceValues'
 import { promptExitSummary } from './board/promptExitSummary'
 import { promptSelectedLabel } from './board/promptSelectedLabel'
-import { isDisasterRevealEvent as isDisasterReveal } from './board/disasterEvents'
+import { isDisasterRevealEvent as isDisasterReveal, startsDisasterEffect } from './board/disasterEvents'
 import { gameAction, gmAction, l12State, recentSocketWaitMs, sandboxAction } from '../net'
 import GameActions from './GameActions.vue'
 import VariantBoardBar from './VariantBoardBar.vue'
@@ -336,7 +336,7 @@ const publicRevealFaces = computed(() => {
   const reveal = publicReveal.value
   return reveal ? reveal.cards.map(card => ({ card, ownerKey: reveal.ownerKey })) : []
 })
-type DiceReveal = ReturnType<typeof presentDice> & { sequence: number; text: string }
+type DiceReveal = ReturnType<typeof presentDice> & { sequence: number; text: string; afterDisaster: boolean }
 const diceReveal = ref<(DiceReveal & { animatedValues: number[]; settled: boolean }) | null>(null)
 const customDisasterSlot = ref<number | null>(null)
 const promptMinimized = ref(false)
@@ -1625,6 +1625,7 @@ function presentationCards(event: ActionEvent) {
 function showNextDiceReveal() {
   dicePresentationPending.value = Boolean(diceReveal.value || diceRevealQueue.length)
   if (diceReveal.value || !diceRevealQueue.length || modalPresentationPaused.value || replayZonePresentationBusy.value) return
+  if (diceRevealQueue[0]?.afterDisaster && replaySequencePresentationBusy.value) return
   const next = diceRevealQueue.shift()
   if (!next) return
   const { values } = next
@@ -1658,7 +1659,7 @@ watch(recentEventSequence, () => {
           && event.type !== 'effect-activation' && event.type !== 'stack-push'
           && (event.type === 'reveal' || event.text.includes('展示')
             || (event.type === 'search' && /展示|加入手牌/.test(event.effectText || event.text)))))
-      && !(event.type === 'effect-trigger' && /展示|公开/.test(event.text)))
+      && !(event.type === 'effect-trigger' && /展示|公开/.test(event.text) && !startsDisasterEffect(event)))
     .sort((left, right) => left.sequence - right.sequence)
   const batchParents = new Map<number, PublicRevealQueueItem>()
   // 同批并排：一次状态推送里产生的多条展示、或服务端同一 playerLogGroupId 的条目，
@@ -1667,7 +1668,8 @@ watch(recentEventSequence, () => {
   for (const event of fresh) {
     if (event.sequence <= lastPublicRevealSequence.value) continue
     const publicRevealDecision = publicRevealPresentationTracker.classify(event)
-    const parent = findLinkedPublicContinuationParent(publicRevealDecision, batchParents, publicRevealQueue)
+    const afterFlip = startsDisasterEffect(event)
+    const parent = !afterFlip && findLinkedPublicContinuationParent(publicRevealDecision, batchParents, publicRevealQueue)
     if (parent) {
       parent.linkedContinuationTexts.push(publicRevealText(event))
       lastPublicRevealSequence.value = Math.max(lastPublicRevealSequence.value, event.sequence)
@@ -1678,7 +1680,7 @@ watch(recentEventSequence, () => {
     // 到达时上一批还挂在屏幕上。此时直接并进当前展示，而不是排队等它播完。
     const liveReveal = publicReveal.value
     const caption = {event, text:publicRevealText(event)}
-    if (group && liveReveal?.kind === 'full-card' && !publicRevealQueue.length && liveReveal.group === group
+    if (!afterFlip && group && liveReveal?.kind === 'full-card' && !publicRevealQueue.length && liveReveal.group === group
       && canShareRevealCaption(liveReveal.captions, caption)
       && publicRevealOwner && !publicRevealOwner.retiring) {
       const mergedLive = [...liveReveal.cards]
@@ -1698,7 +1700,7 @@ watch(recentEventSequence, () => {
     const tail = publicRevealQueue.at(-1)
     const sameGroup = group && tail?.event.playerLogGroupId?.trim() === group
     const sameBatch = tail && tail.cards.length < 3 && batchParents.get(tail.sequence) === tail
-    const mergeTarget: PublicRevealQueueItem | null = tail && (sameGroup || sameBatch) ? tail : null
+    const mergeTarget: PublicRevealQueueItem | null = !afterFlip && tail && (sameGroup || sameBatch) ? tail : null
     if (mergeTarget && canShareRevealCaption([
       {event:mergeTarget.event, text:mergeTarget.text}, ...mergeTarget.mergedCaptions,
     ], caption)) {
@@ -1805,21 +1807,29 @@ watch([modalPresentationPaused, replayZonePresentationBusy], ([modalPaused, zone
     if (!zoneBusy) showNextDiceReveal()
   }
 })
-watch(recentEventSequence, () => {
+watch(replaySequencePresentationBusy, busy => {
+  if (!busy && diceRevealQueue[0]?.afterDisaster) showNextDiceReveal()
+})
+watch(recentEventSequence, (_, previousWindow) => {
   const fresh = (props.game.recentEvents ?? [])
     .filter(event => event.type === 'dice' && event.sequence > lastDiceSequence.value)
     .sort((left, right) => left.sequence - right.sequence)
+  if (!fresh.length) return
+  const previous = new Set(previousWindow.split(','))
   for (const event of fresh) {
     if (event.sequence <= lastDiceSequence.value) continue
     lastDiceSequence.value = event.sequence
     const roll = presentDice(event.text, logPlayerNames.value, viewMe.value.playerIndex, neutralLogView.value)
     if (!roll.values.length) continue
     const text = roll.labels.length ? event.text.match(/^〈[^〉]+〉/)?.[0] ?? '掷骰' : event.text
-    diceRevealQueue.push({ sequence: event.sequence, ...roll, text })
+    const afterDisaster = props.game.recentEvents?.some(source => source.sequence < event.sequence
+      && startsDisasterEffect(source) && !previous.has(String(source.sequence))) ?? false
+    diceRevealQueue.push({ sequence: event.sequence, ...roll, text, afterDisaster })
     dicePresentationPending.value = true
   }
+  // Child movement reservations must be visible before dice from the same snapshot.
   showNextDiceReveal()
-})
+}, { flush: 'post' })
 const combat = computed(() => {
   const pending = props.game.pendingDefense
   if (!pending) return null

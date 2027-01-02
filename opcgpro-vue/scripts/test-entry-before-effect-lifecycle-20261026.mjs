@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { disasterMovementEvent, startsDisasterEffect } from '../src/l12/game/board/disasterEvents.ts'
+import { cutInFor, cutIns } from '../src/l12/game/cutInArt.ts'
 import { parse } from '@vue/compiler-sfc'
 
 const scriptPath = fileURLToPath(import.meta.url)
@@ -213,6 +215,7 @@ function reserveEntryWithActualZoneWatcher({ coordinator, paused, effectEvent = 
       flightCardRect: actualFunction(movementTree, 'flightCardRect'),
       audioPreferences: { animation:'standard' },
       debugOn: { value: false }, awaitingMatchBaseline: false, props, movementClaims, reset: () => trace.push('zone-reset'),
+      disasterMovementEvent, canShowCardFace, cutInFor, allowCutIn: () => true,
       claimFreshMovementEvents: projection.claimFreshMovementEvents,
       collectKnownCardZones: projection.collectKnownCardZones,
       beginMovementTransactionBatch: projection.beginMovementTransactionBatch,
@@ -257,7 +260,7 @@ function queueEffectWithActualGameBoardWatcher({ coordinator, events, paused }) 
       isCardEffectPresentationEvent: projection.isCardEffectPresentationEvent,
       lastPublicRevealSequence: { value: 79 },
       publicRevealPresentationTracker: { classify: () => ({ kind: 'full-card' }) },
-      findLinkedPublicContinuationParent: () => null,
+      startsDisasterEffect, findLinkedPublicContinuationParent: () => null,
       publicRevealQueue, publicReveal: { value: null },
       presentationCards: projection.cardEffectPresentationCards,
       publicRevealText: event => event.effectText || event.text,
@@ -752,3 +755,32 @@ console.log(JSON.stringify({
 }, null, 2))
 
 if (results.some(result => !result.passed)) process.exitCode = 1
+
+{
+  const artRoot = path.resolve(gameRoot, '../../../public/assets/l12/cinema/v1')
+  const entries = Object.entries(cutIns)
+  assert.equal(entries.filter(([, a]) => a.motif).length, 19)
+  assert.equal(entries.filter(([, a]) => a.faction).length, 62)
+  assert.deepEqual(fs.readdirSync(artRoot).sort(), entries.map(([id]) => id + '.webp').sort())
+  for (const [cardId, art] of entries) {
+    const isReveal = !!art.motif
+    const card = { cardId, instanceId: 'source', cardType:isReveal ? 'destruction' : 'legion' }
+    assert.equal(cutInFor(card, isReveal, !isReveal), art)
+    assert.equal(cutInFor({ ...card, hidden:true, identityKnown:true }, isReveal, !isReveal), undefined)
+    assert.equal(cutInFor(card, !isReveal, isReveal), undefined)
+    assert(art.x > 0 && art.x < 1 && art.y > 0 && art.y < 1)
+    if (!isReveal) continue
+    const source = { sequence:7, type:'disaster-trigger-source', cards:[card] }
+    const effect = { ...source, sequence:8, type:'effect-trigger', playerIndex:null }
+    const flip = disasterMovementEvent(source, [effect, source])
+    assert.equal(flip.type, 'disaster-reveal')
+    assert(flip.sequence < effect.sequence)
+    assert(startsDisasterEffect(effect))
+    assert.equal(disasterMovementEvent(effect, [effect]), effect)
+    assert.equal(disasterMovementEvent(source, [source, flip, effect]), source)
+    assert.equal(disasterMovementEvent(source, [source, { ...effect, cards:[] }]), source)
+    assert.equal(disasterMovementEvent(source, [source, { ...effect, sequence:6 }]), source)
+    assert.equal(disasterMovementEvent(source, [source, { ...effect, cards:[{ ...card, instanceId:'other' }] }]), source)
+  }
+  console.log('81 optional cut-ins, privacy, explicit reveal and reveal-before-effect passed')
+}

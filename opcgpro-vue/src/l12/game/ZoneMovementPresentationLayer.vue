@@ -11,6 +11,10 @@ import { battlefieldImpactStrengthFromTroops, startBattlefieldImpact, type Battl
 import { beginMovementTransactionBatch, claimFreshMovementEvents, claimMovementTransaction, collectKnownCardZones, collectPromptSourceZoneHints, createMovementClaimState, entryMovementTransactionKey, finalizeMovementTransactionBatch, isAuthoritativePublicFaceMovement, isCombatDefeatLeaveEvent, isMovementCardConcealed, createLeaveMatcher, leaveMovementDestination, movementCardsForEvent, movementFactKey, movementTerminalTapped, persistentMasterMovementAnchorId, resetMovementClaimState, resolveMovementSourceZone, type MovementSourceEvidence, type VisualZone } from './visualTransitionProjection'
 import type { PreparedVisualOwner, PresentationReservation, PresentationSequenceCoordinator } from './presentationSequenceCoordinator'
 
+import { disasterMovementEvent } from './board/disasterEvents'
+import { cutInFor } from './cutInArt'
+import { cutInWidth, mountCutIn, prepareCutIn, type ReadyCutIn } from './cutIn'
+
 type Zone = VisualZone
 type AnchorRect = { x: number; y: number; width: number; height: number }
 type LegionEntryImpactTier = 'light' | 'medium' | 'heavy'
@@ -36,6 +40,8 @@ type Movement = CardVisibilityOwner & {
   sourceWasGenericBack?: boolean
   preparedFaceGhost?: HTMLElement
   preparedImageUrl?: string
+  cutIn?: ReadyCutIn
+  stage?: HTMLElement
   disasterReveal?: boolean
   disasterSimplified?: boolean
   caption?: string
@@ -391,7 +397,7 @@ function movementFromEvent(event: ActionEvent, cardIndex: number, fromRect: Anch
     return resolved.zone
   }
   if (event.type === 'disaster-reveal') {
-    // A disaster without a triggered effect still has a public reveal moment.
+    // Both explicit and trigger-backed reveals use the same public movement.
     // Keep it in the card-movement queue so it receives the same presentation
     // ordering as every other authoritative card action.
     from = 'disaster'; to = 'disaster'; label = '天灾翻开'
@@ -656,11 +662,17 @@ function legionEntryFrames(movement: Movement): Keyframe[] {
   const source = movement.fromRect
   const target = movement.toRect
   const focus = legionEntryFocusRect()
+  if (movement.stage) {
+    const span = cutInWidth(visibleViewport())
+    focus.x += span * .267
+    focus.width = span * .209
+    focus.height = focus.width * 1.4
+  }
   const centerDx = focus.x - source.x
   const centerDy = focus.y - source.y
   const targetDx = target.x - source.x
   const targetDy = target.y - source.y
-  const focusScale = fitScale(focus, source, .45, 2.4)
+  const focusScale = fitScale(focus, source, .45, movement.stage ? 6 : 2.4)
   const targetScale = fitScale(target, source, .45, 1.8)
   const impact = movement.entryImpactStrength
   const impactScale = 1 - impact * .035
@@ -720,6 +732,14 @@ function disasterRevealFrames(movement: Movement): Keyframe[] {
   if (movement.disasterSimplified) return [
     { transform:entryTransform(0, 0, sourceScale, 0), opacity:1 },
     { transform:entryTransform(targetDx, targetDy, targetScale, 0), opacity:1 },
+  ]
+  if (movement.stage) return [
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:0, offset:0 },
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:0, offset:.55 },
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:1, offset:.645 },
+    { transform:entryTransform(centerDx, centerDy, 1, 0), opacity:1, offset:.79,
+      easing:'cubic-bezier(.54,0,.22,1)' },
+    { transform:entryTransform(targetDx, targetDy, targetScale, 0), opacity:1, offset:1 },
   ]
   return [
     { transform:entryTransform(0, 0, sourceScale, 0), opacity:1, offset:0 },
@@ -794,6 +814,12 @@ function remainingEntryFlight(nominal: number, elapsed: number, preparedPublicFa
     ? Math.max(0, Math.floor(socketWaitMs) - 40) : 0
   const budget = nominal === 80 ? offBudget : nominal - credit
   return Math.max(minimum, Math.min(nominal, budget - Math.floor(elapsed)))
+}
+
+function allowCutIn() {
+  return !props.director && !props.synchronizing && !props.paused && !props.prompts.length
+    && audioPreferences.animation === 'standard' && (props.playbackSpeed ?? 1) <= 1
+    && !document.hidden && !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
 }
 
 function movementDuration(movement: Movement) {
@@ -1124,6 +1150,7 @@ function createMovementHolder(movement: Movement, sourceGhost: HTMLElement) {
       revealTarget(movement)
     },
     dispose: () => {
+      movement.stage?.remove()
       cleanupEntryImpact(movement)
       revealTarget(movement)
       wrapper.remove()
@@ -1199,6 +1226,7 @@ function showNext() {
     if (active.value?.key !== presentationKey) return
     activePreparationToken++
     if (timer) clearTimeout(timer)
+    movement.stage?.remove()
     cleanupEntryImpact(movement)
     if (activeGhostAnimation) {
       activeGhostAnimation.onfinish = null
@@ -1260,7 +1288,12 @@ function showNext() {
         const scale = fitScale(target, source, .45, 1.8)
         const lift = -Math.min(40, Math.hypot(dx, dy) * .08)
         const tilt = Math.max(-3, Math.min(3, dx * .01))
-        const duration = movementDuration(movement)
+        let duration = movementDuration(movement)
+        if (movement.cutIn && movement.card && allowCutIn()) {
+          const full = replayDuration(movement.cutIn.art.ms, 520, 260)
+          movement.stage = mountCutIn(wrapper, movement.cutIn, movement.card, visibleViewport(), disasterRevealFocusRect(), full)
+          duration = full
+        }
         // Read after decoding and cover, before the flight dirties style.
         // Keep this measurement in the synchronous launch, never across frames.
         let measured: ReturnType<typeof prepareEntryBoard>
@@ -1463,6 +1496,7 @@ function cancelActiveMovement() {
   }
   activeGhostAnimation = null
   const movement = active.value
+  movement?.stage?.remove()
   if (movement) cleanupEntryImpact(movement)
   // 渲染持有者同样必须移除：否则被取消的位移会把克隆留在战场原位置。
   if (movement?.holderWrapper) {
@@ -1548,7 +1582,8 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   if (debugMovement)
     console.debug('[l12-move] batch', { hasBatch: Boolean(transactionBatch), fresh: fresh.length })
   const isSupersededLeaveEvent = createLeaveMatcher(fresh)
-  if (transactionBatch) for (const event of fresh) {
+  if (transactionBatch) for (const sourceEvent of fresh) {
+    const event = props.director ? sourceEvent : disasterMovementEvent(sourceEvent, fresh)
     if (isSupersededLeaveEvent(event) || isCombatDefeatLeaveEvent(event)) continue
     const cards = movementCardsForEvent(event)
       .filter(card => event.type !== 'reveal' || !isMovementCardConcealed(event, card))
@@ -1694,6 +1729,15 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
   })
   // Only the single public play needs this early path. Never warm a hidden
   // hand card or carry an image node from one reservation to the next.
+  // Share the existing face preparation window. Only one optional request per
+  // batch. Never request private cards, library backs or a hidden placement.
+  const candidate = preparation && allowCutIn() ? drafts.find(({ draft }) =>
+    !draft.concealed && !draft.covered && canShowCardFace(draft.card)
+    && cutInFor(draft.card, !!draft.disasterReveal, draft.legionEntry))?.draft : undefined
+  const cue = candidate && cutInFor(candidate.card, !!candidate.disasterReveal, candidate.legionEntry)
+  const artwork = cue && candidate?.card && preparation
+    ? waitForBoundedResult(prepareCutIn(candidate.card, cue), preparation.controller.signal, 180)
+    : undefined
   const single = drafts[0]?.draft
   const face = single?.ordinaryPlayStartedAt !== undefined && single.sourceWasGenericBack && !single.concealed && single.card && preparation
     ? new Image() : undefined
@@ -1844,6 +1888,10 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
           } else movement.preparedFaceGhost = preparedFace
         }
       }
+      if (movement === candidate && artwork && movement.holderWrapper
+        && movement.preparedImageUrl !== CARD_IMAGE_PLACEHOLDER
+        && (!movement.sourceWasGenericBack || movement.preparedFaceGhost || movement.disasterReveal))
+        movement.cutIn = await artwork
       if (generation !== viewportGeneration || preparation?.controller.signal.aborted) {
         if (movement) {
           revealTarget(movement)
@@ -1887,6 +1935,9 @@ watch(() => [props.revision, props.synchronizing, props.events.map(event => even
     showNext()
   }
 }, { immediate: true })
+watch(() => [props.prompts.length, audioPreferences.animation] as const, ([count, speed]) => {
+  if (active.value?.stage && (count || speed !== 'standard')) activeGhostAnimation?.finish()
+})
 watch(() => props.paused, paused => {
   // An animation that has already become visible must yield to a newly opened
   // modal. It is presentation only, so do not replay it after the modal closes.

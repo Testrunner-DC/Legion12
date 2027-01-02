@@ -1,0 +1,94 @@
+.l12-cut-in {
+  position:fixed; inset:0; z-index:901; overflow:hidden; isolation:isolate;
+  pointer-events:none!important; contain:strict;
+  --tear: polygon(0 48%, 9% 41%, 20% 38%, 18% 36%, 42% 26%, 55% 27%, 54% 25%, 82% 22%, 100% 32%, 97% 49%, 100% 54%, 83% 65%, 68% 69%, 70% 71%, 44% 76%, 27% 73%, 13% 69%, 0 59%);
+  --seam: polygon(0 50%, 9% 49%, 20% 50%, 18% 49%, 42% 50%, 55% 49%, 54% 49%, 82% 50%, 100% 50%, 97% 50%, 100% 50%, 83% 50%, 68% 51%, 70% 51%, 44% 50%, 27% 51%, 13% 51%, 0 50%);
+  --panel: polygon(0 0, 9% 0, 20% 0, 21% 0, 42% 0, 55% 0, 56% 0, 82% 0, 100% 0, 100% 49%, 100% 100%, 83% 100%, 70% 100%, 68% 100%, 44% 100%, 27% 100%, 13% 100%, 0 100%);
+  animation:l12-cut-veil var(--time) linear both;
+  background:radial-gradient(ellipse at center,#05070be6,#040609b8 47%,#06080a36);
+}
+.l12-cut-in * { pointer-events:none!important }
+.l12-cut-in .rift-edge, .l12-cut-in .rift-art {
+  position:absolute; top:50%; left:50%; width:var(--span); height:calc(var(--span)*.625);
+  translate:-50% -50%; overflow:hidden; border-radius:4% / 6.4%;
+  clip-path:var(--tear);
+}
+.l12-cut-in .rift-edge {
+  background:linear-gradient(115deg,#201810 2%,var(--tone) 18%,#fff2ce 29%,#5f4430 43%,var(--tone) 62%,#fff5d3 79%,#332416 98%);
+  animation:l12-cut-open var(--time) ease-in-out both,l12-cut-fold var(--time) cubic-bezier(.4,0,.2,1) both;
+}
+.l12-cut-in .rift-art {
+  background:#100d0c; width:99.7%; height:99%;
+  animation:l12-cut-open var(--time) ease-in-out both;
+}
+.l12-cut-in .rift-art img {
+  display:block; position:absolute; max-width:none; max-height:none; transform-origin:var(--focus);
+  animation:l12-cut-pan var(--time) cubic-bezier(.2,.6,.3,1) both;
+}
+.l12-cut-in .rift-art::after {
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(115deg,transparent 39%,#ffe4b12b 49%,transparent 56%);
+  animation:l12-cut-sweep var(--time) ease both;
+}
+.l12-cut-in .rift-art i {
+  position:absolute; width:36%; aspect-ratio:1; translate:-50% -50%;
+  background:radial-gradient(closest-side,var(--tone),transparent);
+  animation:l12-cut-pulse var(--time) ease both;
+}
+.l12-cut-in:is([data-cue=grail],[data-cue=eclipse],[data-cue=eye],[data-cue=void],[data-cue=vortex],[data-cue=orbit]) i {
+  border:2px solid var(--tone); border-radius:50%; background:radial-gradient(closest-side,transparent 60%,var(--tone));
+}
+.l12-cut-in:is([data-cue=grail],[data-cue=eye]) i { aspect-ratio:4 }
+.l12-cut-in:is([data-cue=void],[data-cue=vortex]) i { animation-name:l12-cut-inward; border-width:0 5px }
+.l12-cut-in:is([data-cue=bolt],[data-cue=fault],[data-cue=thorns]) i {
+  background:var(--tone); clip-path:polygon(68% 0,44% 49%,60% 45%,29% 100%,51% 51%,37% 54%);
+}
+.l12-cut-in:is([data-cue=lanterns],[data-cue=mist],[data-cue=charge],[data-cue=veil],[data-cue=balance]) i {
+  width:86%; aspect-ratio:7; background:linear-gradient(transparent,var(--tone),transparent);
+}
+.l12-cut-in:is([data-cue=throne],[data-cue=dawn]) i { background:repeating-conic-gradient(transparent 0 9deg,var(--tone) 10deg 12deg); mask-image:radial-gradient(closest-side,black,transparent) }
+.l12-cut-in:is([data-cue=flame],[data-cue=fall],[data-cue=breath]) i { aspect-ratio:.36; rotate:33deg }
+.l12-cut-in[data-cue=legion] {
+  --tear:polygon(0 36%, 7% 35%, 100% 21%, 100% 64%, 93% 65%, 0 79%);
+  --seam:polygon(0 56%, 7% 55%, 100% 42%, 100% 43%, 93% 44%, 0 57%);
+}
+.l12-cut-in[data-cue=legion] .rift-edge,.l12-cut-in[data-cue=legion] .rift-art { animation:l12-entry-band var(--time) ease both }
+.l12-cut-in[data-cue=legion] .rift-art i { inset:0; translate:none; width:100%; height:100%; background:linear-gradient(70deg,#070a10f5,#0c101380 25%,transparent 48%,#0c1013ad 90%); animation:none }
+.l12-cut-in[data-cue=legion] .rift-art img { animation-name:l12-entry-pan; transform-origin:var(--focus) }
+.l12-cut-in strong,.l12-cut-in svg { position:absolute; color:var(--tone); animation:l12-cut-type var(--time) ease both }
+.l12-cut-in strong {
+  top:calc(50% + var(--span)*.023); left:calc(50% - var(--span)*.414);
+  font-family:"Songti SC","SimSun",serif; letter-spacing:.08em; white-space:nowrap;
+  color:#fff4d9; text-shadow:0 2px 6px #030406; line-height:1;
+}
+.l12-cut-in strong span { display:block; margin-top:.7em; font-size:.32em; color:var(--tone) }
+.l12-cut-in svg { width:calc(var(--span)*.22); fill:none; stroke:currentColor; stroke-width:1.65 }
+.l12-cut-in strong svg { top:86%; left:2em; animation:none }
+.l12-cut-in>svg { left:calc(50% + var(--span)*.245); top:calc(50% - var(--span)*.197); rotate:-5deg }
+.l12-zone-flight-ghost.l12-cut-in-face { border-radius:4% / 2.86%; overflow:hidden }
+.l12-zone-flight-ghost.l12-cut-in-face.l12-disaster-reveal-holder { border-radius:4% / 6.4% }
+.l12-zone-flight-ghost.l12-cut-in-face.l12-disaster-reveal-holder.movement-ready .disaster-reveal-back { display:none!important }
+.l12-zone-flight-ghost.l12-cut-in-face.l12-disaster-reveal-holder.movement-ready .disaster-reveal-front { animation:none!important; opacity:1!important; transform:none!important }
+@keyframes l12-cut-veil { 0%,82%,100% {opacity:0} 13%,63% {opacity:1} }
+@keyframes l12-cut-open {
+  0%,9% {clip-path:var(--seam)}
+  28%,40% {clip-path:var(--tear)}
+  58%,100% {clip-path:var(--panel)}
+}
+@keyframes l12-cut-fold {
+  0% {transform:rotate(var(--skew)) scaleX(.02)}
+  11%,36% {transform:rotate(var(--skew))}
+  57%,100% {transform:scale(var(--fold))}
+  0%,57% {opacity:1} 67%,100% {opacity:0}
+}
+@keyframes l12-cut-pan {
+  0%,13% {transform:translateY(var(--drift)) scale(1.6)}
+  38% {transform:translateY(var(--drift)) scale(1.31)}
+  57%,100% {transform:none}
+}
+@keyframes l12-cut-sweep { 0%,20% {transform:translateX(-70%)} 55%,100% {transform:translateX(72%)} }
+@keyframes l12-cut-pulse { 0%,19% {opacity:0; transform:scale(.25)} 31% {opacity:.4} 45%,100% {opacity:0; transform:scale(1.22)} }
+@keyframes l12-cut-inward { 0%,19% {opacity:0; transform:scale(1.22)} 31% {opacity:.4} 45%,100% {opacity:0; transform:scale(.25)} }
+@keyframes l12-entry-band { 0%,7%,73%,100% {clip-path:var(--seam); opacity:0} 24%,56% {clip-path:var(--tear); opacity:1} }
+@keyframes l12-entry-pan { 0% {transform:scale(1.18) translateX(-4%)} 68%,100% {transform:scale(1)} }
+@keyframes l12-cut-type { 0%,18%,64%,100% {opacity:0; transform:translateY(7px)} 29%,53% {opacity:1; transform:none} }
