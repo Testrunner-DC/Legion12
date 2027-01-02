@@ -17,7 +17,7 @@ import { canReplaceOwnCoveredCounter, isCounterTacticCard, isHorizontalCardType 
 import { blackLotusLogoUrl, destructionRoundBackUrl, disasterRoundUrl, sessionDisasterIconUrl, factionLogoUrls, godPowerLogoUrl, roundCardUrl, siteBrandIconUrl } from '../specialAssets'
 import { inlinePromptInstruction, inlinePromptPayment, inlinePromptTitle, promptActionText, promptChoiceText } from './board/promptCopy'
 import MoraleDecisionPanel from './MoraleDecisionPanel.vue'
-import { attackOrder, selectTargetId, supportCandidates } from './board/combatSelection'
+import { attackOrder, previewAttack, selectTargetId, supportCandidates } from './board/combatSelection'
 import { usePaymentSelection } from './board/paymentSelection'
 import { activeMoraleCount, isBlackLotusMorale, orderedMorale, plainMoraleDecision, resetLockLabel, temporaryMoraleCount } from './board/moraleDecision'
 import { damagePreview, decisionKey, handDecision, lockedIds, withPromptBinding, reconcileSelection, selectionReady } from './board/inlineDecision'
@@ -731,6 +731,30 @@ const promotionFoundationTargetIds = computed(() => {
   return card ? promotionFoundationIdsFor(card) : []
 })
 const selectedAttackTargets = computed(() => selectedId.value ? (props.game.legalAttackTargets?.[selectedId.value] ?? []) : [])
+const aimedTarget = ref<string | null>(null)
+const previewEnabled = computed(() => mode.value === 'attack' && !!selectedId.value && isMyMain.value
+  && !props.readOnly && !freeActionBusy.value && !boardInteractionSuspended.value && !hasBlockingPrompt.value
+  && !props.game.pendingDefense && selectedAttackTargets.value.length > 0)
+watch([previewEnabled, selectedId, controlledPlayerIndex, () => props.game.revision, () => props.game.matchId],
+  () => { aimedTarget.value = null }, { flush: 'sync' })
+const attackPreview = computed(() => previewEnabled.value ? previewAttack(me.value, enemy.value,
+  selectedId.value, selectedAttackTargets.value, aimedTarget.value, !!props.game.variant, props.game.masterAttackPreview) : null)
+function pointAtAttackTarget(event: Event) {
+  if (!previewEnabled.value || ('pointerType' in event && event.pointerType === 'touch')) return
+  const leaving = event.type === 'pointerout' || event.type === 'focusout'
+  const node = leaving ? (event as FocusEvent).relatedTarget : event.target
+  const tile = node instanceof Element ? node.closest<HTMLElement>('.formation-slot.targetable, .mini-master.targetable') : null
+  if (!tile || !(event.currentTarget as HTMLElement).contains(tile)
+    || tile.dataset.tutorialPlayerIndex !== String(enemy.value.playerIndex)) {
+    if (leaving) aimedTarget.value = null
+    return
+  }
+  aimedTarget.value = tile.classList.contains('mini-master') ? 'master' : tile.dataset.tutorialCardInstance ?? null
+}
+function cycleAttackPreview() {
+  const ids = selectedAttackTargets.value
+  aimedTarget.value = ids[ids.indexOf(aimedTarget.value ?? '') + 1] ?? null
+}
 const attackableIds = computed(() => Object.keys(props.game.legalAttackTargets ?? {}))
 function promptPresentationSourceInstanceId(prompt: Prompt) {
   const candidates = [...new Set([prompt.sourceInstanceId, prompt.data?.sourceInstanceId]
@@ -2624,7 +2648,10 @@ function statusTexts(card: Card) {
           </div>
         </aside>
 
-        <main class="board-center" :class="{ 'choosing-morale': mobileLandscapeViewport && showMoraleDecision, 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
+        <main class="board-center" :class="{ 'choosing-morale': mobileLandscapeViewport && showMoraleDecision, 'timed-board': Boolean(l12State.rankedClock) }" data-l12-game-stage
+          @pointerover="pointAtAttackTarget" @pointerout="pointAtAttackTarget"
+          @focusin="pointAtAttackTarget" @focusout="pointAtAttackTarget"
+          :data-field-decision="supportDefense ? 'support' : fieldDecision && !boardControlMinimized ? true : undefined">
           <HandArea :short-cards="shortCards" v-if="l12State.gmEnabled || showBothHands" class="opponent-hand" :class="{ 'mobile-primary-hand': mobilePrimaryHandPlayerIndex === viewEnemy.playerIndex }" :cards="viewEnemy.hand" :hand-thumbnail="handThumbnail" :player-index="viewEnemy.playerIndex"
             :selected-ids="selectedHandIdsFor(viewEnemy.playerIndex)"
             :selection-badge="handPrompt?.playerIndex === viewEnemy.playerIndex ? (handTask?.discard ? '弃置' : '已选') : blockerBadge(viewEnemy.playerIndex)"
@@ -2693,6 +2720,8 @@ function statusTexts(card: Card) {
               :synchronizing="synchronizingAuthoritySnapshot || boardInteractionSuspended"
               :paused="passivePresentationPaused" />
             <TroopsRollLayer :events="game.recentEvents ?? []" :match-id="game.matchId" />
+            <BoardTargetLine v-if="attackPreview && selectedId && aimedTarget" :key="aimedTarget"
+              :source="selectedId" :target="aimedTarget === 'master' ? 'master-' + enemy.playerIndex : aimedTarget" />
             <BoardTargetLine v-if="targetLineVisible && targetSource && lastTarget"
               :key="[targetSource.instanceId, lastTarget.id, game.revision].join(':')"
               :source="targetSource.instanceId" :target="lastTarget.id" />
@@ -2743,7 +2772,23 @@ function statusTexts(card: Card) {
               <div v-if="promotionHint" class="board-mode-hint promotion-price" role="status">{{ promotionHint }}</div>
             </BattleDockPortal>
             <BattleDockPortal lane="context"><div v-if="mode === 'attack' && selectedId && !combat && !hasBlockingPrompt" class="board-mode-hint" data-ui-contract="cancel-local-attack-selection">
-              <span>请选择进攻对象</span><button type="button" @click="cancelLocalAttackSelection">取消</button>
+              <span v-if="attackPreview" class="attack-estimate" aria-live="polite">
+                <template v-if="attackPreview.kind === 'legion'">
+                  <b :class="{ behind: attackPreview.difference < 0 }">{{ attackPreview.attack }} vs {{ attackPreview.defense }}
+                    <template v-if="attackPreview.difference"> · {{ attackPreview.difference > 0 ? '+' : '' }}{{ attackPreview.difference }}</template>
+                    <small v-else>兵力相同</small>
+                  </b>
+                  <small>当前兵力 · 未计支援与后续效果</small>
+                </template>
+                <template v-else>
+                  <b><small>主宰伤害</small> {{ attackPreview.damage }}
+                    <template v-if="attackPreview.after !== null"> · {{ attackPreview.hp }} → {{ attackPreview.after }}</template>
+                  </b>
+                  <small>预估 · 未计抵挡与后续效果</small>
+                </template>
+              </span>
+              <span v-else>请选择进攻对象</span><button type="button" @click="cancelLocalAttackSelection">取消</button>
+              <button v-if="mobileLandscapeViewport && previewEnabled" type="button" @click="cycleAttackPreview">预估</button>
             </div></BattleDockPortal>
             <BattleDockPortal lane="context"><div v-if="combat && !activeBoardPromptId && !game.prompts?.length" class="combat-presentation" :class="{ 'combat-presentation--passive': game.pendingDefense?.stage !== 'DefenseChoice' }">
               <div v-if="defenseChoice && mobileLandscapeViewport && !combatDecisionMinimized" class="defense-versus">
@@ -3265,6 +3310,12 @@ function statusTexts(card: Card) {
 .felt-board :deep(.formation-slot .card-tile),.felt-board :deep(.formation-slot .card-tile.tapped){width:114.4px;height:160.6px;flex-basis:114.4px}
 
 .session-disaster-panel{flex:none;padding:9px 10px}.session-disaster-panel h3{margin:0 0 7px}.session-disaster-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.session-disaster-strip button{min-width:0;padding:2px;border:1px solid #59625f;background:#070a0b;color:#d9ddd8;cursor:pointer}.session-disaster-strip button.hidden{border-color:#343b39;cursor:default}.session-disaster-strip button.inactive img,.session-disaster-strip button.inactive .l12-card-image{filter:grayscale(.85) brightness(.45)}.session-disaster-strip img,.session-disaster-strip .l12-card-image{display:block;width:100%;height:auto;aspect-ratio:8/5}.session-disaster-strip span{display:block;overflow:hidden;padding:2px 2px 1px;font-size:var(--l12-board-copy,13px);font-weight:900;text-overflow:ellipsis;white-space:nowrap}.session-disaster-strip button:not(.hidden):hover{border-color:#73d4c5;box-shadow:0 0 8px rgba(115,212,197,.3)}
+.board-mode-hint:has(.attack-estimate){width:max-content;max-width:98%;padding-block:3px;pointer-events:none}
+.board-mode-hint:has(.attack-estimate) button{pointer-events:auto}
+.attack-estimate{display:grid;text-align:center;line-height:1.25;gap:2px}
+.attack-estimate b{color:#97e4cc;font-variant-numeric:tabular-nums}
+.attack-estimate .behind{color:#ffa8a0}
+.attack-estimate>small{font-size:.86em;color:#dedbd2;font-weight:500}
 .board-mode-hint.promotion-price{pointer-events:none;line-height:1.45;max-width:90%;width:max-content;overflow-wrap:anywhere;text-align:center}
 .board-mode-hint{position:absolute;z-index:28;left:50%;top:50%;display:flex;align-items:center;gap:10px;padding:8px 9px 8px 16px;border:1px solid #e0b85a;background:rgba(8,10,11,.95);color:#fff3c2;box-shadow:0 7px 22px #000;transform:translate(-50%,-50%);font-size:var(--l12-board-copy,13px);font-weight:900;pointer-events:auto}.board-mode-hint button{min-width:58px;min-height:44px;padding:6px 12px;border:1px solid #747d7b;background:#171b1c;color:#f1eee4;font-size:var(--l12-board-copy,13px);font-weight:900}.board-mode-hint button:hover{border-color:#e0b85a;background:#292419}
 .public-reveal-animation{position:fixed;z-index:2147483000;left:50%;top:50%;display:grid;min-width:190px;max-width:min(760px,80vw);justify-items:center;gap:10px;transform:translate(-50%,-50%);pointer-events:none}.public-reveal-animation--text-only{min-width:0}.public-reveal-cards{display:flex;max-width:100%;align-items:center;justify-content:center;gap:8px;overflow:visible}.public-reveal-cards .l12-card-image{width:118px;height:165px;filter:drop-shadow(0 10px 15px #000) drop-shadow(0 0 16px rgba(213,188,112,.38))}.public-reveal-cards .l12-card-image.horizontal{width:190px;height:auto;aspect-ratio:8/5}.public-reveal-animation strong{padding:7px 12px;border:1px solid #d5bc70;background:rgba(7,9,10,.9);box-shadow:0 7px 22px #000;color:#fff2c7;font-size:var(--l12-board-copy,13px);font-weight:900;letter-spacing:.04em;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}.public-reveal-enter-active,.public-reveal-leave-active{transition:opacity .24s ease,filter .24s ease}.public-reveal-enter-from,.public-reveal-leave-to{opacity:0;filter:blur(5px)}

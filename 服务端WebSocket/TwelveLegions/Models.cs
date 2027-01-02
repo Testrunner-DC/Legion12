@@ -1246,6 +1246,9 @@ public sealed record L12GameSnapshot(
     // Public rule projection only; not a field of the authoritative game state.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[]? LegionPlacementRows { get; init; }
+    // Actor-only estimate at the current timing. Omit when no master can be attacked.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? MasterAttackPreview { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public L12ReportRound[]? BattleReport { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

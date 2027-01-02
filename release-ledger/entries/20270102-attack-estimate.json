@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-attack-estimate",
+  "date": "2027-01-02",
+  "audience": "players",
+  "title": "进攻前查看兵力和伤害",
+  "changes": [
+    {
+      "category": "battle",
+      "paths": [
+        "opcgpro-vue/src/l12/game/GameBoard.vue",
+        "opcgpro-vue/src/l12/game/board/combatSelection.ts",
+        "opcgpro-vue/src/l12/i18n/interface.json",
+        "opcgpro-vue/src/l12/types.ts",
+        "服务端WebSocket/TwelveLegions/L12GameEngine.cs",
+        "服务端WebSocket/TwelveLegions/Models.cs"
+      ],
+      "text": "选择进攻后，将指针移到可选目标上即可比较当前兵力或查看直攻主宰的预估伤害。手机可点「预估」轮流查看。抵挡、支援和后续效果可能改变结果。"
+    }
+  ]
+}

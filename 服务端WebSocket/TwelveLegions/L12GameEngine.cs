@@ -489,6 +489,10 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         if (State.StateFormatVersion < L12PersistenceContract.MinimumCheckpointRecoveryVersion)
             RecalculateContinuousTroops();
         else PrepareV2ProjectionState();
+        var actingSeat = visibility.DeckOrder ? State.ActivePlayer : viewer;
+        Dictionary<string, int>? masterAttackPreview = null;
+        Dictionary<string, string[]> attacks = spectator || !visibility.LegalActions
+            ? [] : BuildLegalAttackTargets(actingSeat, out masterAttackPreview);
         var players = State.Players.Select((player, index) => !spectator && (index == viewer || visibility.DeckOrder)
             ? (object)new
             {
@@ -619,7 +623,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             BuildSessionDisasterSnapshot(viewer, visibility.AllDisasters, displayOnlyCards),
             State.DisasterPreparationStep,
             waitingPrompt, prompts, stack, State.PendingDefense?.ForSnapshot(viewer, visibility.BothHands), State.Winner, State.WinnerReason, players, lastAction,
-            recentEvents, spectator || !visibility.LegalActions ? [] : BuildLegalAttackTargets(visibility.DeckOrder ? State.ActivePlayer : viewer), ComputeStateHash())
+            recentEvents, attacks, ComputeStateHash())
         {
             Variant = State.Variant is not { } variant ? null : new
             {
@@ -638,6 +642,7 @@ public sealed partial class L12GameEngine : IL12MatchKernel
                 sharedAvailable = variant.VariantId == "deity" && !variant.SharedTapped,
             },
             BattleReport = spectator ? null : FinalReport(),
+            MasterAttackPreview = masterAttackPreview,
             LegionPlacementRows = L12ActiveDisasterRules.ForbidsBackRowLegionPlacement(State.ActiveDisaster?.CardId)
                 ? [0] : [0, 1],
         };
@@ -751,8 +756,9 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         card.ImageUrl = ResolveAlternateArtUrl(card.CardId, card.ImageUrl, map);
     }
 
-    private Dictionary<string, string[]> BuildLegalAttackTargets(int viewer)
+    private Dictionary<string, string[]> BuildLegalAttackTargets(int viewer, out Dictionary<string, int>? masterPreview)
     {
+        masterPreview = null;
         var result = new Dictionary<string, string[]>();
         if (!CanAct(viewer)) return result;
         var player = State.Players[viewer];
@@ -776,7 +782,15 @@ public sealed partial class L12GameEngine : IL12MatchKernel
             }
             if (TryValidateAttackTarget(viewer, attacker, row, new L12AttackTarget("master"),
                     out _, out _, out _))
+            {
                 targets.Add("master");
+                // Only current public modifiers. Never execute a combat, consume a use or inspect responses.
+                var (damage, bonus) = CalculateMasterAttackDamage(attacker);
+                if (MasterDamageReplacementSource(defender.PlayerIndex, viewer, false, null, attacker) is not null)
+                    damage = 2;
+                (masterPreview ??= new())[attacker.InstanceId] =
+                    Math.Max(0, AdjustAnderstorpRingDamage(defender, damage, bonus));
+            }
             if (targets.Count > 0) result[attacker.InstanceId] = targets.ToArray();
         }
         return result;
@@ -3174,8 +3188,22 @@ public sealed partial class L12GameEngine : IL12MatchKernel
     private int ApplyOutgoingMasterDamageOverrideCore(int targetPlayerIndex, int amount, int? sourcePlayer,
         bool neutralSource, L12StackItem? declaredSourceItem, L12CardInstance? declaredSourceCard)
     {
+        var source = MasterDamageReplacementSource(targetPlayerIndex, sourcePlayer, neutralSource, declaredSourceItem, declaredSourceCard);
+        if (source is null) return amount;
+        source.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
+        var target = State.Players[targetPlayerIndex];
+        AddSemanticPlayerLogEvent("effect", source.PlayerIndex,
+            "平阳昭公主使主宰或其转化的军团对对方主宰造成的这次伤害变为2",
+            new("触发 主宰效果", $"〈{target.MasterName}〉受到的本次伤害变为2",
+                SourceName: "平阳昭公主", TargetName: target.MasterName));
+        return 2;
+    }
+
+    private L12PlayerState? MasterDamageReplacementSource(int targetPlayerIndex, int? sourcePlayer,
+        bool neutralSource, L12StackItem? declaredSourceItem, L12CardInstance? declaredSourceCard)
+    {
         var resolvedSourcePlayer = ResolveDamageSourcePlayer(sourcePlayer, neutralSource);
-        if (resolvedSourcePlayer is not (0 or 1) || resolvedSourcePlayer == targetPlayerIndex) return amount;
+        if (resolvedSourcePlayer is not (0 or 1) || resolvedSourcePlayer == targetPlayerIndex) return null;
         var sourceItem = declaredSourceItem ?? State.EffectStack.LastOrDefault();
         var source = State.Players[resolvedSourcePlayer.Value];
         var isMasterLegionSource = declaredSourceCard is { IsMasterLegion: true }
@@ -3184,15 +3212,8 @@ public sealed partial class L12GameEngine : IL12MatchKernel
         var isMasterSource = sourceItem?.Controller == resolvedSourcePlayer && sourceItem.SourceCardId == source.MasterId;
         if (!isMasterSource && !isMasterLegionSource
             || source.NextMasterDamageToOpponentBecomesTwoUntilTurn != State.TurnSerial)
-            return amount;
-
-        source.NextMasterDamageToOpponentBecomesTwoUntilTurn = -1;
-        var target = State.Players[targetPlayerIndex];
-        AddSemanticPlayerLogEvent("effect", resolvedSourcePlayer,
-            "平阳昭公主使主宰或其转化的军团对对方主宰造成的这次伤害变为2",
-            new("触发 主宰效果", $"〈{target.MasterName}〉受到的本次伤害变为2",
-                SourceName: "平阳昭公主", TargetName: target.MasterName));
-        return 2;
+            return null;
+        return source;
     }
 
     private int ResolveMasterDamageAmount(int playerIndex, int amount, int? sourcePlayer,

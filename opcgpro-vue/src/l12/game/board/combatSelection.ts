@@ -9,6 +9,26 @@ export function attackOrder(attacker: string | null, legal: readonly string[], t
   return attacker && legal.includes(id) ? { cardInstanceId: attacker, target } : null
 }
 
+// Compare visible board values only. A declaration may open further attack and response timings.
+export function previewAttack(me: PlayerView, opponent: PlayerView, attacker: string | null,
+  legal: readonly string[], target: string | null, variant: boolean, masterDamage?: Record<string, number>) {
+  if (!attacker || !target || !legal.includes(target)) return null
+  const source = me.field.flat().find(card => card?.instanceId === attacker)
+  if (!source || source.hidden || source.identityKnown === false) return null
+  if (target === 'master') {
+    const damage = masterDamage?.[attacker]
+    const hp = opponent.master.hp
+    if (damage == null || !Number.isSafeInteger(damage) || damage < 0) return null
+    return { kind: 'master' as const, damage, hp,
+      after: !variant && Number.isSafeInteger(hp) ? Math.max(0, hp - damage) : null }
+  }
+  const defender = opponent.field.flat().find(card => card?.instanceId === target)
+  if (!defender || defender.hidden || defender.identityKnown === false
+    || !Number.isFinite(source.troops) || !Number.isFinite(defender.troops)) return null
+  return { kind: 'legion' as const, attack: source.troops, defense: defender.troops,
+    difference: source.troops - defender.troops }
+}
+
 export function supportCandidates(field: PlayerView['field'], targetId?: string) {
   const result: string[] = []
   for (let slot = 0; slot < field[0].length; slot++) {

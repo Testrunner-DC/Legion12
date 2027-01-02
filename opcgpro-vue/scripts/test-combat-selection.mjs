@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict'
 import * as decisions from '../src/l12/game/board/inlineDecision.ts'
 import { importTs } from './memory-sfc.mjs'
-const { attackOrder, supportCandidates, selectTargetId } = importTs('game/board/combatSelection.ts', {
+const { attackOrder, previewAttack, supportCandidates, selectTargetId } = importTs('game/board/combatSelection.ts', {
   './inlineDecision': decisions,
 })
+const me = { field: [[{ instanceId: 'a', troops: 5000 }]], masterAttackPreview: { a: 2 } }
+const enemy = { field: [[{ instanceId: 'b', troops: 4000 }]], master: { hp: 1 } }
+const forecast = (target, variant = false) => previewAttack(me, enemy, 'a', ['b', 'master'], target, variant, me.masterAttackPreview)
+assert.equal(forecast('b').difference, 1000)
+enemy.field[0][0].troops = 8000
+assert.equal(forecast('b').difference, -3000)
+enemy.field[0][0].troops = 5000
+assert.equal(forecast('b').difference, 0)
+enemy.field[0][0].hidden = true
+assert.equal(forecast('b'), null)
+assert.equal(forecast(null), null)
+assert.equal(forecast('other'), null)
+assert.deepEqual(forecast('master'), { kind: 'master', damage: 2, hp: 1, after: 0 })
+assert.equal(forecast('master', true).after, null)
+delete me.masterAttackPreview
+assert.equal(forecast('master'), null)
 let count = 0
 for (const attacker of [null, 'a']) for (const legal of [[], ['master'], ['x'], ['master', 'x']]) {
   for (const type of ['master', 'legion']) {

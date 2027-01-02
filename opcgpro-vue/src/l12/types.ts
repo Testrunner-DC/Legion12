@@ -306,6 +306,7 @@ export interface GameState {
   playerBadges?: Array<{ playerIndex: number; faction?: string; rank?: number; tier: string; placementTitle?: string; masterTitle?: string; highestTier?: boolean }>
   lastAction?: ActionEvent | null
   recentEvents?: ActionEvent[]
+  masterAttackPreview?: Record<string, number>
   legalAttackTargets?: Record<string, string[]>
   /** Rule-allowed rows only, not complete payment or slot legality. Missing in older snapshots. */
   legionPlacementRows?: number[]

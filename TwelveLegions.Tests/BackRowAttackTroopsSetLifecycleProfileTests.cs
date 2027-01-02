@@ -325,6 +325,32 @@ public sealed class BackRowAttackTroopsSetLifecycleProfileTests
         Assert.Empty(game.State.EffectStack);
     }
 
+    [Theory]
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 0, 2)]
+    [InlineData(true, 1, 3)]
+    public void AttackPreviewIsActorOnlyAndMatchesDeclarationWithoutConsumingEffects(bool strong, int bonus, int expected)
+    {
+        var game = Create(72379);
+        var attacker = Card("S01-0404", "preview-unit", 4000);
+        attacker.HasStrongAttack = strong;
+        attacker.MasterAttackDamageBonusUntilTurn = game.State.TurnSerial;
+        attacker.MasterAttackDamageBonus = bonus;
+        game.State.Players[0].Field[0][0] = attacker;
+        var snap = game.SnapshotFor(0);
+        Assert.Contains("master", snap.LegalAttackTargets[attacker.InstanceId]);
+        Assert.Equal(expected, Assert.Single(snap.MasterAttackPreview!).Value);
+        Assert.Equal(expected, snap.MasterAttackPreview![attacker.InstanceId]);
+        var before = game.SerializeFullState();
+        Assert.Equal(snap.StateHash, game.SnapshotFor(0).StateHash);
+        foreach (var view in new[] { game.SnapshotFor(1), game.SnapshotForSpectator(), game.SnapshotForReferee() })
+            Assert.Null(view.MasterAttackPreview);
+        Assert.Equal(before, game.SerializeFullState());
+        var result = game.Handle(0, new L12Command("attack", attacker.InstanceId, Target: new L12AttackTarget("master")));
+        Assert.True(result.Accepted, result.Error);
+        Assert.Equal(expected, game.State.PendingDefense!.MasterDamage);
+    }
+
     private static L12GameEngine Create(int seed)
     {
         var game = new L12GameEngine(Catalog, "back-row-attack-set", "BACK-ROW-SET", seed,

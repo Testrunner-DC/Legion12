@@ -332,6 +332,18 @@ public sealed class ArchitectureP1ContractFreezeTests
         => SnapshotHash(snapshot with { LegionPlacementRows = null });
 
     [Fact]
+    public void MasterAttackPreviewOnlyAddsAnOptionalActorProjection()
+    {
+        var property = typeof(L12GameSnapshot).GetProperty(nameof(L12GameSnapshot.MasterAttackPreview))!;
+        Assert.Equal(typeof(Dictionary<string, int>), property.PropertyType);
+        Assert.Equal(System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            property.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>()!.Condition);
+        var view = CreateEngine().SnapshotFor(0);
+        Assert.Null(view.MasterAttackPreview);
+        Assert.DoesNotContain("masterAttackPreview", JsonSerializer.Serialize(view, WireJson));
+    }
+
+    [Fact]
     public void LegionPlacementRowsPreserveTheOriginalSnapshotProjection()
     {
         var property = typeof(L12GameSnapshot).GetProperty(nameof(L12GameSnapshot.LegionPlacementRows))!;
@@ -537,6 +549,7 @@ public sealed class ArchitectureP1ContractFreezeTests
             .SelectMany(type => type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 // Exact additive surface is asserted above; do not rebase prior golden hashes.
                 .Where(property => type != typeof(L12ActionEvent) || property.Name != nameof(L12ActionEvent.PlayerLibraryReturn))
+                .Where(property => type != typeof(L12GameSnapshot) || property.Name != nameof(L12GameSnapshot.MasterAttackPreview))
                 .Where(property => includeLegionPlacementRows || type != typeof(L12GameSnapshot)
                     || property.Name != nameof(L12GameSnapshot.LegionPlacementRows))
                 .Where(property => includeBattleReport || type != typeof(L12GameSnapshot)
