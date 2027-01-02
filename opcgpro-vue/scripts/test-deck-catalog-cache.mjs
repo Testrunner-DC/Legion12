@@ -208,11 +208,7 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
     const presentation = ts.createSourceFile('cardPresentation.ts', readFileSync(new URL('../src/l12/cardPresentation.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
     const normalizeType = presentation.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'normalizeLookupCardType')
     assert.ok(normalizeType)
-    const effects = readFileSync(new URL('../src/l12/data/currentCardEffects.ts', import.meta.url), 'utf8')
-      .replace(/^import amendments .*$/m, 'const amendments = ' + JSON.stringify(readJson('../src/l12/data/currentCardEffects.json')))
-      .replace('export function currentCardEffect', 'function currentCardEffect')
     const realSupport = [
-      effects,
       'const deploymentPath = value => value',
       'const normalizeFactionKey = value => value',
       'const isOfficialFaction = value => true',
@@ -239,12 +235,18 @@ const functions = new Set(['withProductInclusions', 'normalizeMoraleCatalogCard'
     for (const asset of data.cardArchiveAssetsData.cards)
       if (expectedArchive.has(asset.baseCardId) || expectedPlayable.includes(asset.baseCardId)) expectedArchive.add(asset.id)
     assert.deepEqual([...archived.map(card => card.id)].sort(), [...expectedArchive].sort(), '实际图鉴展示版本全量保留')
-    const revisions = readJson('../src/l12/data/currentCardEffects.json')
-    for (const original of [...s1, ...st, ...data.thirdSeason, ...data.ex02]) {
-      const found = playable.find(card => card.id === original.id)
-      const revision = revisions[original.id]
-      if (revision) assert.deepEqual(revision.slice(0,2), [original.nameZh, original.effect])
-      assert.equal(found.effect, revision?.[2] ?? original.effect, original.id + ' 仅采用与印刷原文匹配的勘误')
+    // Use the engine's independent printed data, including S02 (loaded via lookup in the UI).
+    const printed = new Map(['s1', 's2', 'st', 's3', 'ex02'].flatMap(set =>
+      readJson(`../../服务端WebSocket/TwelveLegions/Data/cards.${set}.json`).map(card => [card.id, card.effect])))
+    assert.deepEqual(new Set(playable.map(card => card.id)), new Set(printed.keys()))
+    const lookupEffects = new Map(lookupRows.map(row => [row.cardNo, row.effectText]))
+    const editions = new Map(data.cardArchiveAssetsData.cards.map(row => [row.id, row]))
+    for (const card of [...playable, ...archived]) {
+      const edition = editions.get(card.id)
+      const id = edition?.baseCardId ?? card.id
+      assert.ok(printed.has(id) || lookupEffects.has(id) || edition?.effect != null, '缺少原文来源 ' + card.id)
+      const original = printed.has(id) ? printed.get(id) : lookupEffects.get(id)
+      assert.equal(card.effect ?? '', edition?.effect ?? original ?? '', card.id + ' 应保留卡面原文')
     }
     for (const identity of data.moraleIdentityData) {
       for (const id of [...identity.versionCardIds, identity.godPowerCardId].filter(Boolean)) {

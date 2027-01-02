@@ -193,6 +193,11 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
+    if (url.pathname === '/api/gallery/presentation') {
+      const filterProducts = [...new Set(products.cards.flatMap(card => card.products))]
+        .map((name, i) => ({ id: 'product-' + i, name, active: true }))
+      return route.fulfill({ json: { regularCards: [], filterProducts } })
+    }
     if (url.pathname === '/api/alternate-arts') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
     }
@@ -222,10 +227,10 @@ try {
   await page.screenshot({ path: path.join(out, 'osiris-archive-modal-1920x1080.png') })
   await modal.locator('.archive-modal-close').click()
 
+  // Compact layouts open the detail modal on the first click inside chooseAngus / chooseOsiris.
   await page.setViewportSize({ width: 760, height: 900 })
   await page.goto(`http://127.0.0.1:${port}/__card_errata_detail__?mode=archive`)
-  const narrowCard = await chooseAngus(page)
-  await narrowCard.locator('.archive-image-open').dblclick()
+  await chooseAngus(page)
   const narrowModal = page.locator('.archive-modal')
   await narrowModal.waitFor()
   await verifyDetail(narrowModal)
@@ -236,16 +241,14 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`http://127.0.0.1:${port}/__card_errata_detail__?mode=archive`)
-  const phoneCard = await chooseAngus(page)
-  await phoneCard.locator('.archive-image-open').dblclick()
+  await chooseAngus(page)
   const phoneModal = page.locator('.archive-modal')
   await phoneModal.waitFor()
   await verifyDetail(phoneModal)
   const phoneBox = await phoneModal.boundingBox()
   assert(phoneBox && phoneBox.width <= 390 && phoneBox.height <= 844, 'phone errata modal must remain inside the viewport')
   await verifyNarrowModalScroll(page, phoneModal, 'angus-archive-modal-390x844-bottom.png')
-  const osirisPhone = await chooseOsiris(page)
-  await osirisPhone.locator('.archive-image-open').dblclick()
+  await chooseOsiris(page)
   await phoneModal.waitFor()
   await verifyOsirisDetail(phoneModal)
   await verifyNarrowModalScroll(page, phoneModal, 'osiris-archive-modal-390x844-bottom.png')

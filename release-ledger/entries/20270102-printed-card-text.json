@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-printed-card-text",
+  "date": "2027-01-02",
+  "audience": "players",
+  "title": "卡牌详情与搜索",
+  "changes": [
+    {
+      "category": "ui",
+      "paths": [
+        "opcgpro-vue/src/l12/CardDetailContent.vue",
+        "opcgpro-vue/src/l12/data/currentCardEffects.json",
+        "opcgpro-vue/src/l12/data/currentCardEffects.ts",
+        "opcgpro-vue/src/l12/decks.ts",
+        "opcgpro-vue/src/l12/i18n/cards.json",
+        "opcgpro-vue/src/l12/i18n/useCardText.ts"
+      ],
+      "text": "修复「乾坤圈」等卡牌在对战、图鉴和牌库中显示额外裁定说明的问题。详情和搜索现以卡面原文及对应译文为准。裁定仍可在规则中心查阅。"
+    }
+  ]
+}

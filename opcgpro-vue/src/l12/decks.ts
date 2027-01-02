@@ -1,4 +1,3 @@
-import { currentCardEffect } from './data/currentCardEffects'
 import { watch } from 'vue'
 import { persistentLocalStorage as localStorage } from './browserStorage'
 import { readDeckCache, requireDeckCache, commitDeckCache, interpretDeckSelection,
@@ -329,7 +328,6 @@ export function normalizeCardPresentation(card: DeckCard): DeckCard {
   ].filter(Boolean)
   return normalizeCardDimensions({
     ...card,
-    effect: currentCardEffect(extendedCard),
     faction,
     traits: [...new Set([...requiredTraits, ...traits])],
   })

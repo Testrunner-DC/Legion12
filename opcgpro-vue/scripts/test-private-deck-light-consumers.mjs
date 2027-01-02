@@ -1,6 +1,5 @@
 import * as language from '../src/l12/i18n/language.ts'
 import * as rankedText from '../src/l12/i18n/ranked.ts'
-import { effectsUrl } from './current-card-effects-fixture.mjs'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -106,7 +105,6 @@ const storageUrl = productionModuleUrl(read('src/l12/deckCacheStorage.ts')
   .replace("from './deckCodeCodec'", `from '${binaryUrl}'`)
   .replace("from './deckCacheCodec'", `from '${codecUrl}'`))
 const executableDeckSource = deckSource
-  .replace("from './data/currentCardEffects'", "from '" + effectsUrl + "'")
   .replace("from './deckCacheDatabase'", `from '${databaseUrl}'`)
   .replace("from './site/deckEditorDraft'", `from '${draftUrl}'`)
   .replace("from './browserStorage'", `from '${productionModuleUrl(read('src/l12/browserStorage.ts'))}'`)

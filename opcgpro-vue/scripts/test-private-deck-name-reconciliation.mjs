@@ -1,4 +1,3 @@
-import { effectsUrl } from './current-card-effects-fixture.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,7 +42,6 @@ const cache=url(read('src/l12/deckCacheStorage.ts').replace("from './deckCodeCod
 const opening=url(read('src/l12/openingHandEligibility.ts'))
 const cover=url(read('src/l12/deckCover.ts'))
 const executable=read('src/l12/decks.ts')
-  .replace("from './data/currentCardEffects'", "from '" + effectsUrl + "'")
   .replace("from './deckCacheDatabase'",`from '${databaseUrl}'`)
   .replace("from './site/deckEditorDraft'",`from '${draftUrl}'`)
   .replace("from './browserStorage'",`from '${url(read('src/l12/browserStorage.ts'))}'`)

@@ -46,6 +46,11 @@ const server = await createServer({root, configLoader:'runner', server:{host:'12
 const data = path.resolve(root,'../服务端WebSocket/TwelveLegions/Data')
 const cards = fs.readdirSync(data).filter(f=>/^cards\..+\.json$/.test(f)).flatMap(f=>JSON.parse(fs.readFileSync(path.join(data,f),'utf8').replace(/^\uFEFF/,'')))
 const db = JSON.parse(fs.readFileSync(path.resolve(root,'src/l12/i18n/cards.json'),'utf8'))
+const editions = JSON.parse(fs.readFileSync(path.join(data,'card-archive-assets.json'),'utf8')).cards
+const faces = [...cards, ...editions.filter(c=>c.effect != null)]
+for (const card of faces) {
+  assert.equal(db[card.id].zh[1], (card.effect ?? '').replace(/\r\n/g, '\n'), card.id + ' translation must be keyed to printed text')
+}
 let browser
 try {
   await server.listen()
@@ -96,8 +101,10 @@ try {
         if(copy.scrollWidth>copy.clientWidth+2)errors.push(c.id+' overflow')
       }
       return errors
-    },{cards,lang,db})
+    },{cards:faces,lang,db})
     assert.deepEqual(issues,[])
+    await display(cards.find(c=>c.id==='S03-01S3'))
+    await page.locator('.card-detail-copy').screenshot({path:path.join(out,'ring-'+lang+'.png')})
     await display(cards.find(c=>c.id==='S02-0008'))
     await page.locator('h2').scrollIntoViewIfNeeded()
     await page.screenshot({path:path.join(out,'detail-'+lang+'.png')})
@@ -170,8 +177,14 @@ try {
       await search.fill(term)
       assert.equal(await tiles.first().textContent(),name)
     }
+    await search.fill(({ zh:'需返还此军团相应费用的士气', ja:'その軍団のコストと同じ枚数', en:'must return a number of Cost Cards equal to its cost' })[lang])
+    assert.equal(await tiles.first().textContent(),db['S01-01D1'][lang][0],lang+' printed effect search')
     await search.fill(({ zh:'按击杀前的实际费用返还等量士气', ja:'撃破直前のコストと同じ枚数', en:'Only if you kill it' })[lang])
-    assert.equal(await tiles.first().textContent(),db['S01-01D1'][lang][0],lang+' current effect search')
+    assert.equal(await tiles.count(),0,lang+' ruling must not be indexed as printed text')
+    await search.fill(({ zh:'对对方所有军团造成合计X', ja:'軍団すべてに合計Ｘ', en:'total of X Might damage' })[lang])
+    assert.equal(await tiles.first().textContent(),db['S03-01S3'][lang][0],lang+' printed ring effect search')
+    await search.fill('可重复选择同一军团')
+    assert.equal(await tiles.count(),0,lang+' ring ruling is separate from the face')
     await search.fill('刘邦')
     assert.equal(await tiles.first().textContent(),db['ST01-06'][lang][0],lang+' history alias')
     await search.fill('')
@@ -190,7 +203,7 @@ try {
   await waitForCard('.archive-modal-image img')
   await page.screenshot({path:path.join(out,'archive-mobile-ja.png')})
   assert.deepEqual(errors,[])
-  console.log('PASS',cards.length,'x 3 languages, lazy load, source fallback, hidden and standalone guards')
+  console.log('PASS',faces.length,'x 3 languages, lazy load, source fallback, hidden and standalone guards')
 } finally {
   await browser?.close()
   await server.close()

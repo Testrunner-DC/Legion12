@@ -94,11 +94,21 @@ await state.saveGalleryProduct();await flush()
 check('retry selection does not create another product',()=>{assert.equal(calls.product.length,1);assert(state.artForm.productIds.includes('legacy:new-gallery'));assert.equal(state.pendingProductId,'')})
 app.unmount();check('admin listener released',()=>assert.equal(listeners.size,0))
 const language=evaluate(fs.readFileSync(path.join(project,'src/l12/i18n/language.ts'),'utf8'),{vue:Vue})
-const currentEffects=evaluate(fs.readFileSync(path.join(project,'src/l12/data/currentCardEffects.ts'),'utf8'),{
-  './currentCardEffects.json':{default:JSON.parse(fs.readFileSync(path.join(project,'src/l12/data/currentCardEffects.json'),'utf8'))}
-})
-const cardText=evaluate(fs.readFileSync(path.join(project,'src/l12/i18n/useCardText.ts'),'utf8'),{vue:Vue,'./language':language,'../data/currentCardEffects':currentEffects})
+const cardText=evaluate(fs.readFileSync(path.join(project,'src/l12/i18n/useCardText.ts'),'utf8'),{vue:Vue,'./language':language})
 const detail=compile('CardDetailContent.vue',{vue:Vue,'./i18n/useCardText':cardText,'./decks':{displayCardNumber:card=>card.number},'./cardPresentation':{cardTypeLabel:type=>type,isHorizontalCardType:()=>false},'./factionPresentation':{factionLabel:value=>value === 'tianting' ? '天廷' : '',isOfficialFaction:value=>value === 'tianting'},'./CardImage.vue':stubs})
+// The board passes a face directly, without first loading the deck catalog.
+const ring=JSON.parse(fs.readFileSync(path.join(project,'../服务端WebSocket/TwelveLegions/Data/cards.s3.json'),'utf8')).find(c=>c.id==='S03-01S3')
+const token=JSON.parse(fs.readFileSync(path.join(project,'src/l12/game/nezhaTokens.json'),'utf8')).find(c=>c.id===ring.id)
+const ringHost=makeNode('root')
+const ringApp=renderer.createApp({render:()=>Vue.h(detail,{card:ring,showCatalogOnly:false})})
+ringApp.mount(ringHost);await flush()
+check('乾坤圈 shows the printed effect in the board inspector',()=>{
+  const body=descendants(ringHost).find(n=>n.props.class==='l12-effect-body')
+  assert.equal(token.effectText,ring.effect)
+  assert.equal(textContent(body),ring.effect)
+  assert.match(ring.effect,/对对方所有军团造成合计X兵力的伤害/)
+})
+ringApp.unmount()
 for(const filled of [true,false]) {
   const card={id:'GALLERY-card',number:'PR-026',nameZh:'联动卡',cardType:'gallery-card',product:'',faction:'',galleryStandalone:true,...(filled?information:{})}
   const host=makeNode('root'),detailApp=renderer.createApp({render:()=>Vue.h(detail,{card})});detailApp.mount(host);await flush()

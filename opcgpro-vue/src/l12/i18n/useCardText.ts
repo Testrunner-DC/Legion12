@@ -1,4 +1,3 @@
-import { currentCardEffect } from '../data/currentCardEffects'
 import { computed } from 'vue'
 import type { DeckCard } from '../decks'
 import { preferred, loading, failed, resources, ui } from './language'
@@ -30,8 +29,8 @@ export function cardEffect(c: VisibleCard) {
   const db = resources.value
   if (lang === 'zh' || !db) return
   const row = edition(c)
-  // An erratum can invalidate effect copy without changing the card name.
-  if (!row || row.zh[1] !== currentCardEffect(c)?.replace(/\r\n/g, '\n')) return
+  // Match the face itself. Rulings and play instructions are separate content.
+  if (!row || row.zh[1] !== c.effect?.replace(/\r\n/g, '\n')) return
   const raw = row[lang][1]
   return raw.replace(/{#([A-Z0-9-]+)}/g, (_, id: string) => {
     const name = db.cards[id][lang][0]
@@ -46,7 +45,6 @@ export function useCardText(current: () => VisibleCard) {
     return Boolean(!c.hidden && !c.galleryStandalone && c.effect &&
       (c.archiveBaseCardId || /^(S\d\d|ST\d*|EX\d+)-[A-Z0-9]+$/.test(c.id)))
   })
-  const effective = computed(() => currentCardEffect(current()))
   const copy = computed(() => {
     if (!offered.value) return
     const effect = cardEffect(current())
@@ -57,5 +55,5 @@ export function useCardText(current: () => VisibleCard) {
   function label(zh: string) {
     return ui(zh)
   }
-  return { offered, preferred, loading, failed, title, copy, effective, label }
+  return { offered, preferred, loading, failed, title, copy, label }
 }

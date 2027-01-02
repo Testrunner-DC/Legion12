@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   showCatalogOnly: true,
 })
 
-const { offered, preferred, loading, failed, title, copy, effective, label } = useCardText(() => props.card)
+const { offered, preferred, loading, failed, title, copy, label } = useCardText(() => props.card)
 const standalone = computed(() => props.card.galleryStandalone === true)
 const traits = computed(() => {
   const values = (props.card.traits ?? []).map(value => {
@@ -77,13 +77,12 @@ function hasCostDimension(card: DeckCard) {
       <template v-if="copy">
         <b>{{ copy.lang === 'ja' ? '効果' : 'Effect' }}</b>
         <p class="l12-effect-body" :lang="copy.lang">{{ copy.effect }}</p>
-        <small v-if="card.id === 'S01-DS03'">{{ copy.lang === 'ja' ? '公式訂正' : 'Errata' }} · FAQ 25</small>
       </template>
       <template v-else>
         <b>{{ label('效果') }}</b>
         <small v-if="offered && failed" role="status">{{ label('译文加载失败，请在全局设置中重新选择语言') }}</small>
         <small v-else-if="offered && !loading && preferred !== 'zh'" role="status">{{ preferred === 'ja' ? '原文を表示中' : 'Showing original text' }}</small>
-        <p class="l12-effect-body">{{ effective || label('无效果文字') }}</p>
+        <p class="l12-effect-body">{{ card.effect || label('无效果文字') }}</p>
       </template>
     </section>
     <template v-if="showCatalogOnly">

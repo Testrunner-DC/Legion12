@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-printed-card-text-checks",
+  "date": "2027-01-02",
+  "audience": "internal",
+  "reason": "卡面原文、独立版本、译文检索与历史勘误的回归检查。",
+  "paths": [
+    "opcgpro-vue/scripts/check-card-errata-details.mjs",
+    "opcgpro-vue/scripts/check-card-languages.mjs",
+    "opcgpro-vue/scripts/check-ui-contracts.mjs",
+    "opcgpro-vue/scripts/current-card-effects-fixture.mjs",
+    "opcgpro-vue/scripts/test-deck-catalog-cache.mjs",
+    "opcgpro-vue/scripts/test-deck-sync-authority.mjs",
+    "opcgpro-vue/scripts/test-gallery-card-information-20261030.mjs",
+    "opcgpro-vue/scripts/test-private-deck-light-consumers.mjs",
+    "opcgpro-vue/scripts/test-private-deck-mode-consumers.mjs",
+    "opcgpro-vue/scripts/test-private-deck-name-reconciliation.mjs",
+    "opcgpro-vue/scripts/test-source-reads.json"
+  ]
+}
