@@ -1064,6 +1064,8 @@
   "回放不可用": ["Replay unavailable", "リプレイを利用できません"],
   "回放定位": ["Replay navigation", "リプレイの位置指定"],
   "回放将在独立的完整对战界面中打开。": ["The replay opens in a separate, full battle view.", "リプレイは独立した対戦画面で開きます。"],
+  "回放读取繁忙，请稍后重试": ["Replay loading is busy. Please try again shortly.", "リプレイの読み込みが混み合っています。しばらくしてから再試行してください。"],
+  "暂时无法读取，请稍后重试": ["Unable to load right now. Please try again shortly.", "現在読み込めません。しばらくしてから再試行してください。"],
   "回放已过期": ["Replay expired", "リプレイの期限切れ"],
   "回放控制": ["Replay controls", "リプレイ操作"],
   "回放记录数": ["Replay count", "リプレイ件数"],

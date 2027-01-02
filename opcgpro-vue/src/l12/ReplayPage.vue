@@ -10,7 +10,7 @@ import { adminApi, authState, PlatformRequestError, platformState } from './plat
 import { adminReplayDetail, consumeImportedReplay, parseReplayPayload, readReplayFile, rememberImportedReplay, replayFocusCardAt, replayGameAt, type MatchDetail } from './replayModel'
 import { useReplayCanvasBlocked, landscapeTeleportTarget } from './mobileViewport'
 import { buildReplayIndex, createReplayIndexAccumulator, type ReplayIndexCategory } from './replayIndex'
-import { ReplayArchiveLoader } from './replayArchiveLoader'
+import { ReplayArchiveLoader, classifyReplayReadFailure } from './replayArchiveLoader'
 import { createPlayerReplayReader, createTournamentReplayReader } from './playerReplayArchive'
 import { recordedMatchOutcome } from './replayOutcome'
 
@@ -221,7 +221,7 @@ async function loadReplay() {
       const matchId = String(route.params.matchId ?? '')
       if (matchId) {
         const plan = ReplayArchiveLoader.pagePlan()
-        const [summary, firstPage] = await Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])
+        const [summary, firstPage] = await Promise.all([adminApi.match(matchId, controller.signal), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])
         if (!isCurrentRead(generation)) return
         detail.value = { ...adminReplayDetail({ ...summary, replay: firstPage.items }), commands: [] }
         detail.value.match.commandCount = firstPage.totalCommands
@@ -277,6 +277,9 @@ async function loadReplay() {
     if (route.query.locate) await locateFeedback(generation)
   } catch (reason) {
     if (!isCurrentRead(generation)) return
+    // A failed first page must not leave its sibling request, incomplete
+    // detail or loader alive. The retry button always starts a fresh session.
+    clearReadSession()
     if (tournamentReplay.value && reason instanceof PlatformRequestError && [403,404,410].includes(reason.status)) {
       error.value = reason.status === 410 ? '本局回放已过期，赛果仍可查看。'
         : reason.status === 403 ? '赛事查看权限已变更，请返回赛事重新核对。' : '当前账号无权查看或回放已撤下。'
@@ -287,7 +290,7 @@ async function loadReplay() {
       return
     }
     error.value = reason instanceof PlatformRequestError && reason.status === 410 && reason.code === 'sandbox_replay_expired'
-      ? '回放已过期' : reason instanceof Error ? reason.message : '读取回放失败'
+      ? '回放已过期' : classifyReplayReadFailure(reason).message
   } finally {
     if (isCurrentRead(generation)) { loading.value = false; initialReadController = null }
   }

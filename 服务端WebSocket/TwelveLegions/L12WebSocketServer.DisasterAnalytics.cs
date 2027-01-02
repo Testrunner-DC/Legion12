@@ -60,7 +60,7 @@ public sealed partial class L12WebSocketServer
                     report = report with { Items = report.Items.Where(row => row.Action == "ban").ToArray(),
                         Conditions = report.Conditions.Where(condition => condition.Step < 3).ToArray(),
                         PrivatePickGroupsHidden = true };
-                _platform.RecordAdminRead(current.Account, permission, "analytics", "read-disaster-strategy",
+                await _platform.RecordAdminReadAsync(current.Account, permission, "analytics", "read-disaster-strategy",
                     "disaster-strategy", AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(report);
             }
@@ -78,7 +78,7 @@ public sealed partial class L12WebSocketServer
             var current = _platform.AuthenticateSession(request.Headers.Authorization)!;
             if (!L12Authorization.HasPermission(current.Account, permission))
                 return ApiError(request, "permission_denied", "没有读取统计的权限。", 403);
-            _platform.RecordAdminRead(current.Account, permission, "analytics", "read-scoped-disasters",
+            await _platform.RecordAdminReadAsync(current.Account, permission, "analytics", "read-scoped-disasters",
                 "disasters", AuditContext(request, permission), request.HttpContext.RequestAborted);
             return Results.Ok(ProjectDisasterStatistics(report, current.Account));
         })).WithMetadata(AllowSample);

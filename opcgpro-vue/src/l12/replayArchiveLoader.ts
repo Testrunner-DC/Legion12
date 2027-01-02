@@ -14,7 +14,9 @@ export function classifyReplayReadFailure(error: unknown): ReplayReadIssue {
     || [408, 425, 500, 502, 503, 504].includes(value?.status ?? -1)
     || (value?.status === 409 && value.code === 'storage_conflict'))
   const rateLimited = value?.status === 429
-  return { message: value?.message || '暂时无法读取回放', terminal: !transient && !rateLimited,
+  const message = transient && ['storage_unavailable', 'storage_conflict'].includes(value?.code ?? '')
+    ? '回放读取繁忙，请稍后重试' : value?.message || '暂时无法读取回放'
+  return { message, terminal: !transient && !rateLimited,
     denied, retryAfterMs: rateLimited ? Math.max(1_000, value.retryAfterMs || 60_000) : 0 }
 }
 interface PageEntry {

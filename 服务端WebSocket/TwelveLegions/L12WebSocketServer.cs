@@ -396,7 +396,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             try
             {
                 var page = await AdminRecorder(request).ListAdminMatchesAsync(AdminMatchQuery(request));
-                _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-list", "matches",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match", "read-list", "matches",
                     AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(page);
             }
@@ -417,7 +417,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (includeReplay && await AdminRecorder(request).IsPlayerReplayPayloadExpiredAsync(matchId,
                         request.HttpContext.RequestAborted))
                 {
-                    _platform.RecordAdminRead(authenticated.Account, permission, "match",
+                    await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match",
                         "read-replay-payload-expired", matchId, AuditContext(request, permission), request.HttpContext.RequestAborted);
                     return ApiError(request, "replay_payload_expired",
                         "该休闲／好友房录像已按保留规则清理；对局摘要与结算结果仍保留。",
@@ -431,7 +431,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                     && match.Summary.CommandCount == 0
                     && (match.Summary.EndedUtc is not null
                         || string.Equals(match.Summary.ModeId, "sandbox", StringComparison.Ordinal));
-                _platform.RecordAdminRead(authenticated.Account, permission, "match",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match",
                     expired ? "read-sandbox-replay-expired"
                         : replayPayloadExpired ? "read-replay-payload-expired"
                         : includeReplay ? "read-replay" : "read-detail", matchId,
@@ -455,7 +455,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             }
             catch (L12ReplayPayloadTooLargeException error)
             {
-                _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-replay-rejected",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match", "read-replay-rejected",
                     matchId, AuditContext(request, permission) with { Outcome = "rejected", Reason = "replay-too-large" }, request.HttpContext.RequestAborted);
                 return ApiError(request, "replay_too_large",
                     $"回放超过在线读取上限（最多 {error.MaximumCommands} 条命令或 {error.MaximumBytes / 1024 / 1024} MiB），已在反序列化前拒绝以保护服务。",
@@ -473,7 +473,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 if (await AdminRecorder(request).IsPlayerReplayPayloadExpiredAsync(matchId,
                         request.HttpContext.RequestAborted))
                 {
-                    _platform.RecordAdminRead(authenticated.Account, permission, "match",
+                    await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match",
                         "read-replay-payload-expired", matchId, AuditContext(request, permission), request.HttpContext.RequestAborted);
                     return ApiError(request, "replay_payload_expired",
                         "该休闲／好友房录像已按保留规则清理；对局摘要与结算结果仍保留。",
@@ -485,7 +485,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 var expired = page is null && await AdminRecorder(request).IsSandboxReplayExpiredAsync(matchId,
                     request.HttpContext.RequestAborted);
                 var replayPayloadExpired = page is { TotalCommands: 0 };
-                _platform.RecordAdminRead(authenticated.Account, permission, "match",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match",
                     expired ? "read-sandbox-replay-expired"
                         : replayPayloadExpired ? "read-replay-payload-expired" : "read-replay-page",
                     matchId, AuditContext(request, permission), request.HttpContext.RequestAborted);
@@ -513,7 +513,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             }
             catch (L12ReplayPayloadTooLargeException error)
             {
-                _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-replay-page-rejected",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match", "read-replay-page-rejected",
                     matchId, AuditContext(request, permission) with { Outcome = "rejected", Reason = "replay-row-too-large" }, request.HttpContext.RequestAborted);
                 return ApiError(request, "replay_page_too_large",
                     $"单条回放状态超过分页上限（{error.MaximumBytes / 1024 / 1024} MiB），已在 JSON 反序列化前拒绝。",
@@ -528,7 +528,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
             try
             {
                 var page = await AdminRecorder(request).ListAdminMatchesForAccountAsync(accountId, AdminMatchQuery(request));
-                _platform.RecordAdminRead(authenticated.Account, permission, "match", "read-player-matches",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "match", "read-player-matches",
                     accountId, AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(page);
             }
@@ -706,7 +706,7 @@ public sealed partial class L12WebSocketServer : IAsyncDisposable
                 var to = QueryGlobalAnalyticsDate(request, "toDate", "toUtc", "to") ?? today;
                 var report = await AdminRecorder(request).ReadGlobalAnalyticsAsync(from, to, AdminData(request).Accounts(),
                     request.HttpContext.RequestAborted);
-                _platform.RecordAdminRead(authenticated.Account, permission, "analytics", "read-global-report",
+                await _platform.RecordAdminReadAsync(authenticated.Account, permission, "analytics", "read-global-report",
                     $"{from:yyyy-MM-dd}:{to:yyyy-MM-dd}", AuditContext(request, permission), request.HttpContext.RequestAborted);
                 return Results.Ok(report);
             }

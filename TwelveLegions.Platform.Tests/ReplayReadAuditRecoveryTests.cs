@@ -462,6 +462,156 @@ public sealed class ReplayReadAuditRecoveryTests
         Assert.Single(f.Store.AdminAudit(), row => row.Target == "synthetic-replay");
     }
 
+    [Theory]
+    [InlineData("page")]
+    [InlineData("detail")]
+    public async Task AdminReplaySurvivesLocalWriterAfterReconstruction(string view)
+    {
+        await using var replay = await CommandDeadlineClockFixture.CreateAsync(0, 0);
+        await CompleteReplayAsync(replay);
+        using var f = new RankedIdentityFixture();
+        var reader = f.CreateAccount("rpaudit");
+        Assert.True(f.Store.SetRole(f.Admin, reader.Id, "admin"));
+        var token = f.Store.Login(reader.Username, "Password123!").Token!;
+        var manager = new L12RoomManager(replay.Catalog, replay.Recorder, f.Store);
+        await using var server = new L12WebSocketServer(manager, replay.Recorder, f.Store, replay.Catalog);
+        await server.StartAsync(0);
+        using var client = AdminClient(server, token);
+        var path = $"/api/admin/matches/{replay.Engine.State.MatchId}" + (view == "page" ? "/replay?limit=1" : "");
+        var correlation = Guid.NewGuid().ToString();
+        using var start = new ManualResetEventSlim();
+        using var locked = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var attempts = 0;
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-read-audit-attempt" && Interlocked.Increment(ref attempts) == 1)
+            {
+                start.Set();
+                if (!locked.Wait(TimeSpan.FromSeconds(6))) throw new TimeoutException("writer not ready");
+            }
+            if (stage != "before-commit") return;
+            locked.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(12))) throw new TimeoutException("local write barrier");
+        };
+        var writer = Task.Factory.StartNew(() =>
+        {
+            if (!start.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("missing audit");
+            return f.Store.Register("rpoverlap", "Password123!");
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add(L12CorrelationIds.HeaderName, correlation);
+            var responseTask = client.SendAsync(request);
+            Assert.True(locked.Wait(TimeSpan.FromSeconds(8)));
+            // Cover both a short collision and a full snapshot-write interval.
+            await Task.Delay(view == "page" ? 5408 : 1450);
+            release.Set();
+            using var response = await responseTask.WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (view == "page") Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
+            else Assert.Equal(replay.Engine.State.MatchId, body.RootElement.GetProperty("summary").GetProperty("matchId").GetString());
+            Assert.Equal(2, Volatile.Read(ref attempts));
+            Assert.Single(f.Store.AdminAudit(), r => r.CorrelationId == correlation);
+        }
+        finally
+        {
+            start.Set();
+            release.Set();
+            f.Store.StorageFailureInjector = null;
+            await server.StopAsync();
+            Assert.True((await writer.WaitAsync(TimeSpan.FromSeconds(10))).Success);
+        }
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("revoke")]
+    [InlineData("deadline")]
+    public async Task WaitingReadAuditFailsClosed(string reason)
+    {
+        using var f = new RankedIdentityFixture();
+        var viewer = f.CreateAccount("rprecheck");
+        Assert.True(f.Store.SetRole(f.Admin, viewer.Id, "admin"));
+        var actor = f.Store.Login(viewer.Username, "Password123!").Account!;
+        using var locked = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var cancel = new CancellationTokenSource();
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        f.Store.StorageFailureInjector = stage =>
+        {
+            if (stage == "before-read-audit-attempt") Interlocked.Increment(ref attempts);
+            if (stage == "before-read-audit-local-wait") waiting.TrySetResult();
+            if (stage != "before-commit") return;
+            locked.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("writer barrier");
+        };
+        var writer = Task.Factory.StartNew(() => f.Store.SetRole(f.Admin, actor.Id, "player"),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(locked.Wait(TimeSpan.FromSeconds(4)));
+            var read = f.Store.RecordAdminReadAsync(actor, L12Permission.AdminMatchesRead, "match",
+                "read-replay-page", "synthetic-replay", Context, cancel.Token, TimeSpan.FromSeconds(4));
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            if (reason == "cancel")
+            {
+                cancel.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+            }
+            else if (reason == "revoke")
+            {
+                release.Set();
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => read);
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<L12PlatformStorageUnavailableException>(() =>
+                    read.WaitAsync(TimeSpan.FromSeconds(6)));
+                var diagnostic = Assert.IsType<L12ReadAuditDiagnostic>(error.Data[nameof(L12ReadAuditDiagnostic)]);
+                Assert.Equal("lock", diagnostic.Phase);
+                Assert.Equal(1, diagnostic.Attempts);
+                Assert.InRange(diagnostic.ElapsedMilliseconds, 3900, 6500);
+            }
+            Assert.Equal(1, Volatile.Read(ref attempts));
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(await writer.WaitAsync(TimeSpan.FromSeconds(8)));
+            f.Store.StorageFailureInjector = null;
+        }
+        Assert.DoesNotContain(f.Store.AdminAudit(), row => row.Target == "synthetic-replay");
+    }
+
+    [Fact]
+    public async Task ReadBusyMessageAndLogDistinguishReplayWithoutLeakingAnIdentifier()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = "GET";
+        context.Request.Path = "/api/admin/matches/private-match/replay";
+        context.Response.Body = new MemoryStream();
+        var failure = new L12PlatformStorageUnavailableException("private-reason", new SqliteException("private-sql", 5));
+        failure.Data[nameof(L12ReadAuditDiagnostic)] = new L12ReadAuditDiagnostic("lock") { Attempts = 1 };
+        using var output = new StringWriter();
+        var old = Console.Error;
+        try
+        {
+            Console.SetError(output);
+            await L12HttpExceptionBoundary.InvokeAsync(context, () => throw failure);
+        }
+        finally { Console.SetError(old); }
+        Assert.Equal(503, context.Response.StatusCode);
+        Assert.Contains("area=replay-page", output.ToString());
+        Assert.DoesNotContain("private-", output.ToString());
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("暂时无法读取，请稍后重试", body.RootElement.GetProperty("message").GetString());
+    }
+
     private static SqliteConnection OpenPlatformDatabase(L12PlatformStore store)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder

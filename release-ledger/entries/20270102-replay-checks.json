@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-replay-checks",
+  "date": "2027-01-02",
+  "audience": "internal",
+  "reason": "管理只读审计遇到本地写锁时限时等待，补齐回放与全局语言入口回归。",
+  "paths": [
+    "TwelveLegions.Platform.Tests/ReplayReadAuditRecoveryTests.cs",
+    "opcgpro-vue/scripts/check-card-languages.mjs",
+    "opcgpro-vue/scripts/check-ui-contracts.mjs",
+    "opcgpro-vue/scripts/test-replay-recovery.mjs",
+    "服务端WebSocket/TwelveLegions/L12HttpReliability.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.AnalyticsRead.cs",
+    "服务端WebSocket/TwelveLegions/L12PlatformStore.ReadAuditPersistence.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.DisasterAnalytics.cs",
+    "服务端WebSocket/TwelveLegions/L12WebSocketServer.cs",
+    "scripts/test-l12-player-replay-ui-contract.mjs",
+    "opcgpro-vue/scripts/test-player-replay-paging.mjs"
+  ]
+}

@@ -146,10 +146,10 @@ if(process.argv.includes('--baseline')){
   const authState=vue.reactive({initialized:true,verified:options.verified??true,refreshing:false})
   const scope=vue.effectScope(),calls=[]
   const summary={summary:{matchId:'synthetic-only',status:'completed',players:[{displayName:'A'},{displayName:'B'}],startedUtc:'2026-10-16T00:00:00Z',commandCount:total}}
-  const environment={...model,...index,locateFrame,ReplayArchiveLoader,computed:vue.computed,ref:vue.ref,shallowRef:vue.shallowRef,watch:vue.watch,nextTick:vue.nextTick,
+  const environment={...model,...index,locateFrame,ReplayArchiveLoader,classifyReplayReadFailure,computed:vue.computed,ref:vue.ref,shallowRef:vue.shallowRef,watch:vue.watch,nextTick:vue.nextTick,
    onMounted:fn=>mounted.push(fn),onBeforeUnmount:fn=>unmounted.push(fn),useRoute:()=>route,useRouter:()=>({push(){}}),
    platformState,authState,PlatformRequestError:RequestError,loadDeckCatalog:options.catalog||(async()=>[]),useReplayCanvasBlocked:()=>vue.ref(options.blocked??false),landscapeTeleportTarget:()=>'body',
-   adminApi:{match:async()=>summary,replayPage:async(match,cursor,limit,signal)=>{calls.push({match,cursor,signal});return read(cursor,signal)}},
+   adminApi:{match:options.match|| (async()=>summary),replayPage:async(match,cursor,limit,signal)=>{calls.push({match,cursor,signal});return read(cursor,signal)}},
    createPlayerReplayReader:match=>async(cursor,signal)=>{calls.push({match,cursor,signal,player:true});return read(cursor,signal)},
    consumeImportedReplay:()=>options.imported??model.consumeImportedReplay(),
    platformRequest:async()=>{throw Error('unexpected player read')},rememberSettingsOpener:()=>null,closeSettingsAndRestore:()=>{},openBugFeedbackFromSettings:()=>{},
@@ -309,6 +309,33 @@ if(process.argv.includes('--baseline')){
     assert.equal(f.state.playing.value,false);assert.equal(f.calls.length,calls)
    }finally{f.dispose()}
   })
+ for(const broken of ['summary','page'])await test('admin first read aborts its peer on '+broken+' failure',async()=>{
+  let peer
+  const wait=signal=>new Promise((resolve,reject)=>{
+   peer=signal
+   signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true})
+  })
+  const fail=async()=>{throw new RequestError(503,'storage_unavailable')}
+  const f=fixture(broken==='page'?fail:(_,signal)=>wait(signal),{match:broken==='summary'?fail:(_,signal)=>wait(signal)})
+  try{
+   await f.state.loadReplay();await flush()
+   assert.equal(peer.aborted,true);assert.equal(f.state.loading.value,false)
+   assert.equal(f.state.detail.value,null);assert.equal(f.state.archive.value,null)
+   assert.equal(f.state.error.value,'回放读取繁忙，请稍后重试')
+  }finally{f.dispose()}
+ })
+ await test('rejecting malformed first page leaves a usable replay retry',async()=>{
+  let failed=false
+  const f=fixture(async cursor=>{
+   if(!failed){failed=true;return {...makePage(0),totalCommands:1}}
+   return makePage(pageNumber(cursor))
+  })
+  try{
+   await f.state.loadReplay();await flush()
+   assert(f.state.error.value);assert.equal(f.state.archive.value,null);assert.equal(f.state.detail.value,null)
+   await f.state.loadReplay();await flush();assert(f.state.currentGame.value);assert.equal(f.state.error.value,'')
+  }finally{f.dispose()}
+ })
  await test('one replay step performs one focus and one prefetch across Vue updates',async()=>{
   const f=fixture(async cursor=>makePage(pageNumber(cursor)))
   try{

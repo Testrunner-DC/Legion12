@@ -120,7 +120,9 @@ export async function runPlayerReplayPagingTests() {
         return page(number(cursor), viewer)
       }
       const result = await exportPlayerReplayBlob(match.matchId, new AbortController().signal)
-      const payload = JSON.parse(await result.blob.text()), parsed = model.parseReplayPayload(payload)
+      const json = await result.blob.text()
+      const payload = JSON.parse(json), parsed = model.parseReplayPayload(payload)
+      assert.equal(json, JSON.stringify(payload), 'player export must omit presentation whitespace')
       assert.equal(payload.format, 'legion12-replay'); assert.equal(payload.version, 1); assert.equal(payload.compatibilityVersion, 1)
       assert.deepEqual(cursors, [null, 'p1', 'p2']); assert.equal(parsed.viewerPlayerIndex, viewer)
       assert.deepEqual(parsed.commands, model.exportReplayPayload({ match, commands, viewerPlayerIndex: viewer }).detail.commands)

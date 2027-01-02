@@ -1757,7 +1757,7 @@ export const adminApi = {
     Object.entries(mapped).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
     return platformRequest<AdminMatchPage>(`/api/admin/matches${params.size ? `?${params}` : ''}`)
   },
-  match: (matchId: string) => platformRequest<AdminMatchDetail>(`/api/admin/matches/${encodeURIComponent(matchId)}`),
+  match: (matchId: string, signal?: AbortSignal) => platformRequest<AdminMatchDetail>(`/api/admin/matches/${encodeURIComponent(matchId)}`, { signal }),
   replayPage: (matchId: string, cursor?: string, limit = 50, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, limit))) })
     if (cursor) params.set('cursor', cursor)

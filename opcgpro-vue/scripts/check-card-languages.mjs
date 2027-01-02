@@ -98,6 +98,7 @@ try {
         if(copy.querySelector('h2').textContent!==title||copy.querySelector('.l12-effect-body').textContent!==effect)errors.push(c.id+' mismatch')
         if(/中立|Neutral|Universal/i.test(copy.textContent))errors.push(c.id+' alias')
         if(c.faction==='universal'&&[...copy.querySelectorAll('.archive-tags span')].filter(n=>n.textContent===({zh:'通用',en:'General',ja:'共通'})[lang]).length!==1)errors.push(c.id+' category')
+        if(copy.querySelector('select,[role="combobox"],[role="listbox"]'))errors.push(c.id+' local selector')
         if(copy.scrollWidth>copy.clientWidth+2)errors.push(c.id+' overflow')
       }
       return errors
@@ -105,7 +106,11 @@ try {
     assert.deepEqual(issues,[])
     await display(cards.find(c=>c.id==='S03-01S3'))
     await page.locator('.card-detail-copy').screenshot({path:path.join(out,'ring-'+lang+'.png')})
-    await display(cards.find(c=>c.id==='S02-0008'))
+    const ring=cards.find(c=>c.id==='S02-0008')
+    assert.ok(ring)
+    await display(ring)
+    assert.equal(await page.locator('.card-detail-copy h2').textContent(),db[ring.id][lang][0])
+    assert.equal(await page.locator('.card-detail-copy select').count(),0)
     await page.locator('h2').scrollIntoViewIfNeeded()
     await page.screenshot({path:path.join(out,'detail-'+lang+'.png')})
     await display(sample)

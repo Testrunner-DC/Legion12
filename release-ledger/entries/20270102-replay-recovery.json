@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-replay-recovery",
+  "date": "2027-01-02",
+  "audience": "players",
+  "title": "对局回放",
+  "changes": [
+    {
+      "category": "replays",
+      "paths": [
+        "opcgpro-vue/src/l12/ReplayPage.vue",
+        "opcgpro-vue/src/l12/i18n/interface.json",
+        "opcgpro-vue/src/l12/platform.ts",
+        "opcgpro-vue/src/l12/replayArchiveLoader.ts"
+      ],
+      "text": "修复部分回放加载失败后无法重新读取的问题，读取繁忙时会提示稍后重试。"
+    }
+  ]
+}

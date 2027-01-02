@@ -16,11 +16,14 @@ public sealed partial class L12PlatformStore
         try
         {
             token.ThrowIfCancellationRequested();
-            if (count > MatchRecorder.MaximumCardAnalyticsJobs || !await _analyticsAuditWriter.WaitAsync(timing.AuditQueueBudget,token))
+            var budget = timing.AuditQueueBudget;
+            if (count > MatchRecorder.MaximumCardAnalyticsJobs || !await _analyticsAuditWriter.WaitAsync(budget,token))
                 throw new CardAnalyticsUnavailableException("analytics_busy","统计读取较多，请稍后刷新",503);
             try
             {
-                RecordAdminRead(actor, permission, "analytics", action, target, context, token);
+                // Queueing and local writer recovery share the same remaining allowance.
+                await RecordAdminReadAsync(actor, permission, "analytics", action, target, context, token,
+                    budget - System.Diagnostics.Stopwatch.GetElapsedTime(started));
             }
             finally { _analyticsAuditWriter.Release(); }
         }

@@ -433,7 +433,10 @@ internal static class L12HttpExceptionBoundary
             LogStorageFailure(context, error, "storage_unavailable");
             context.Items[L12HttpPerformanceMonitor.OutcomeStatusItemName] = StatusCodes.Status503ServiceUnavailable;
             if (context.Response.HasStarted) throw;
-            await WriteErrorAsync(context, "storage_unavailable", "暂时无法保存，请稍后重试", StatusCodes.Status503ServiceUnavailable);
+            var message = HttpMethods.IsGet(context.Request.Method)
+                && error.Data[nameof(L12ReadAuditDiagnostic)] is L12ReadAuditDiagnostic
+                ? "暂时无法读取，请稍后重试" : "暂时无法保存，请稍后重试";
+            await WriteErrorAsync(context, "storage_unavailable", message, StatusCodes.Status503ServiceUnavailable);
         }
         catch (UnauthorizedAccessException error) when (error.Data[nameof(L12ReadAuditDiagnostic)] is L12ReadAuditDiagnostic)
         {
@@ -463,11 +466,16 @@ internal static class L12HttpExceptionBoundary
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
             if (cause is Microsoft.Data.Sqlite.SqliteException found) { sqlite = found; break; }
         var read = error.Data[nameof(L12ReadAuditDiagnostic)] as L12ReadAuditDiagnostic;
+        var area = read is null ? "platform"
+            : context.Request.Path.StartsWithSegments("/api/admin/matches")
+                ? (context.Request.Path.Value?.EndsWith("/replay", StringComparison.OrdinalIgnoreCase) == true
+                    ? "replay-page" : "matches")
+                : "admin-read";
         L12Log.Error("storage-failure", $"[{CorrelationId(context)}] HTTP storage failure: code={code}; "
             + $"phase={read?.Phase ?? "platform"}; type={error.GetType().Name}; "
             + $"sqliteCode={sqlite?.SqliteErrorCode.ToString() ?? "none"}; "
             + $"sqliteExtendedCode={sqlite?.SqliteExtendedErrorCode.ToString() ?? "none"}; "
-            + $"attempts={read?.Attempts ?? 0}; elapsedMs={read?.ElapsedMilliseconds ?? 0}");
+            + $"attempts={read?.Attempts ?? 0}; elapsedMs={read?.ElapsedMilliseconds ?? 0}; area={area}");
     }
 
     private static async Task WriteErrorAsync(HttpContext context, string code, string message, int statusCode)

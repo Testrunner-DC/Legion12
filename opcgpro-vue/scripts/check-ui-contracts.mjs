@@ -70,6 +70,18 @@ for (const [key, before] of queryFixtureGlobals) {
 
 // Git 在 Windows 工作区可能检出 CRLF；契约按语义比较换行，不改写被检查的源文件。
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n?/g, '\n')
+// Language is an account/browser preference, never a per-panel filter.
+const settingsLanguage = 'l12/site/L12SettingsModal.vue'
+const languageEntries = []
+for (const relative of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
+  const file = relative.replaceAll('\\', '/')
+  if (!/\.(?:vue|tsx?)$/.test(file) || file === 'l12/i18n/language.ts') continue
+  const text = read('../src/' + file)
+  if (/\b(?:changeLanguage|setLanguage)\b|card-text-language|<option\b[^>]*\bvalue=["'](?:zh(?:-CN)?|en|ja)["']|<select\b[^>]*(?:语言|語言|言語|language|locale)/i.test(text))
+    languageEntries.push(file)
+}
+assert.deepEqual(languageEntries, [settingsLanguage], 'Only Settings may offer language selection')
+assert.equal(read('../src/' + settingsLanguage).match(/@change="changeLanguage"/g)?.length, 1)
 const shell = read('../src/l12/site/SiteShell.vue')
 const releasePage = read('../src/l12/site/AdminReleasesPage.vue')
 const generatedPlayerRelease = read('../src/l12/site/generatedPlayerRelease.ts')
@@ -1175,7 +1187,7 @@ const contracts = [
     && gamePage.includes('leaveRoom()') && gamePage.includes('router.push(destination)')
     && !gamePage.includes('returnToRoom'), '胜负结算必须保持到玩家主动返回；返回时离开当前房间，并按教学、测试沙盒、赛事或普通大厅的来源回到对应入口'],
   [adminMatches.includes("name: 'admin-match-replay'")
-    && replayPage.includes('Promise.all([adminApi.match(matchId), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])')
+    && replayPage.includes('Promise.all([adminApi.match(matchId, controller.signal), adminApi.replayPage(matchId, undefined, plan.limit(), controller.signal)])')
     && replayPage.includes('plan.observe(await adminApi.replayPage(matchId, cursor, plan.limit(cursor), signal))')
     && replayPage.includes('ensureReplayStepLoaded') && replayPage.includes('new ReplayArchiveLoader(')
     && adminMatches.includes('view: view.value') && replayPage.includes("query: { ...route.query, section: 'matches'")

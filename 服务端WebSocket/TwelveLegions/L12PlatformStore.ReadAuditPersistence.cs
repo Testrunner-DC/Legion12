@@ -13,6 +13,73 @@ internal sealed class L12ReadAuditDiagnostic(string phase)
 
 public sealed partial class L12PlatformStore
 {
+    private int _waitingReadAudits;
+
+    // A page may already be reconstructed when a local business save takes
+    // the SQLite writer. Suspend only the audit, never the whole HTTP read.
+    internal async Task RecordAdminReadAsync(L12AccountView actor, L12Permission permission,
+        string category, string action, string target, L12AdminAuditContext context,
+        CancellationToken cancellationToken, TimeSpan? recoveryBudget = null)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            RecordAdminRead(actor, permission, category, action, target, context, cancellationToken);
+        }
+        catch (L12PlatformStorageUnavailableException error) when (
+            error.InnerException is SqliteException { SqliteErrorCode: 5 or 6 } &&
+            error.Data[nameof(L12ReadAuditDiagnostic)] is L12ReadAuditDiagnostic { Phase: "lock", Attempts: 1 } first)
+        {
+            // The synchronous path skips its retry when the local gate is held.
+            // BEGIN failed: no row was inserted and no commit can be in doubt.
+            // Do not retain a connection, deployment lease or monitor while waiting.
+            // Match reads overlap multi-second snapshot writes. Leave time for
+            // the append and response inside the client's 10 s attempt deadline.
+            // Analytics must still fail fast when a writer stays blocked.
+            // Its existing queue may shorten this allowance, never extend it.
+            var limit = TimeSpan.FromSeconds(category == "match" ? 6.5 : 1.35);
+            if (recoveryBudget is { } remainingBudget && remainingBudget < limit)
+                limit = remainingBudget;
+            var waiting = Interlocked.Increment(ref _waitingReadAudits);
+            try
+            {
+                if (waiting > 16 || limit <= Stopwatch.GetElapsedTime(started)) throw;
+                StorageFailureInjector?.Invoke("before-read-audit-local-wait");
+                for (var delay = 50; ; delay = Math.Min(250, delay * 2))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var remaining = limit - Stopwatch.GetElapsedTime(started);
+                    if (remaining <= TimeSpan.Zero) throw;
+                    if (Monitor.TryEnter(_gate))
+                    {
+                        Monitor.Exit(_gate);
+                        break;
+                    }
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(Math.Ceiling(remaining.TotalMilliseconds), delay)),
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                // Gate availability is only a hint. Revalidate the current actor,
+                // permission version, storage revision and generation in the transaction.
+                try
+                {
+                    RecordAdminRead(actor, permission, category, action, target, context, cancellationToken);
+                }
+                catch (Exception retry) when (retry.Data[nameof(L12ReadAuditDiagnostic)] is L12ReadAuditDiagnostic last)
+                {
+                    last.Attempts += first.Attempts;
+                    last.ElapsedMilliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    throw;
+                }
+            }
+            finally
+            {
+                first.ElapsedMilliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Interlocked.Decrement(ref _waitingReadAudits);
+            }
+        }
+    }
+
     // The existing audit ledger is authoritative. A pure read must not rebuild
     // the business snapshot, mirror, rollback cache, or committed read generation.
     private void AppendCommittedReadAudit(L12AccountView actor, L12Permission permission,
