@@ -40,6 +40,10 @@ function assertDeckDataPaths(source) {
       if (cacheable.has(value)) {
         const options = node.arguments[1]
         assert.ok(options && ts.isObjectLiteralExpression(options), `${value} must preserve request options`)
+        if (value.startsWith('/data/l12/cards.')) {
+          assert.ok(options.properties.some(item => ts.isShorthandPropertyAssignment(item) && item.name.text === 'signal'),
+            'catalog file fetch must be cancellable')
+        }
         const cache = options.properties.filter(item => ts.isPropertyAssignment(item)
           && (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) && item.name.text === 'cache')
         assert.equal(cache.length, 1, `${value} must have one explicit cache policy`)
@@ -80,7 +84,8 @@ const deckPathMutations = [
   ['lookup deployment prefix removed', source => source.replace("deploymentPath('/data/l12/cards.lookup.json')", "'/data/l12/cards.lookup.json'")],
   ['lookup redirected externally', source => source.replace("'/data/l12/cards.lookup.json'", "'https://example.invalid/cards.lookup.json'")],
   ['lookup path changed', source => source.replace("'/data/l12/cards.lookup.json'", "'/data/l12/cards.st.json'")],
-  ['lookup cache weakened', source => source.replace("{ cache: 'default' })\n    .then", "{ cache: 'no-store' })\n    .then")],
+  ['lookup cache weakened', source => source.replace("'/data/l12/cards.lookup.json'), { cache: 'default'", "'/data/l12/cards.lookup.json'), { cache: 'no-store'")],
+  ['lookup deadline removed', source => source.replace("'/data/l12/cards.lookup.json'), { cache: 'default', signal", "'/data/l12/cards.lookup.json'), { cache: 'default'")],
   ['playable loader bypasses helper', source => source.replace('    loadLookupCatalog(),', '    Promise.resolve([]),')],
   ['archive loader bypasses helper', source => source.replace(/(export async function loadCardArchiveCatalog\(\)[\s\S]*?)loadLookupCatalog\(\)/, '$1Promise.resolve([])')],
 ]

@@ -26,6 +26,7 @@ const props = withDefaults(defineProps<{
   restrictions?: readonly OperationsCardRestriction[]
   usesSeasonRestrictions?: boolean
   loading?: boolean
+  loadFailed?: boolean
   disabled?: boolean
   confirming?: boolean
   actionError?: string
@@ -81,6 +82,7 @@ function releaseDialogFocus() {
 
 const emit = defineEmits<{
   cancel: []
+  retry: []
   confirm: [deck: DeckSelectionCandidate]
 }>()
 
@@ -331,10 +333,13 @@ function confirm() {
         </nav>
         </div>
         <footer>
-          <span role="status">{{ selected && !isCurrent(selected.deck) ? '已选 ' + selected.deck.name : authenticated ? '选择要使用的牌库' : `${rows.length} 副本地牌库` }}</span>
+          <span v-if="loading && loadFailed" role="alert">卡牌或规则加载失败</span>
+          <span v-else-if="loading" class="l12-waiting" role="status">正在加载卡牌和规则…</span>
+          <span v-else role="status">{{ selected && !isCurrent(selected.deck) ? '已选 ' + selected.deck.name : authenticated ? '选择要使用的牌库' : `${rows.length} 副本地牌库` }}</span>
           <button v-if="pair.length" type="button" @click="comparing = !comparing">{{ comparing ? '返回列表' : '牌库对照' }}</button>
           <button type="button" @click="cancel">取消</button>
-          <button class="confirm" type="button" :disabled="disabled || loading || confirming || !selected || !!selected.error" @click="confirm">{{ confirming ? '正在校验…' : '确认使用' }}</button>
+          <button v-if="loading && loadFailed" type="button" class="confirm" :disabled="disabled || confirming" @click="emit('retry')">重试</button>
+          <button v-else class="confirm" type="button" :disabled="disabled || loading || confirming || !selected || !!selected.error" @click="confirm">{{ confirming ? '正在校验…' : '确认使用' }}</button>
         </footer>
       </section>
     </div>

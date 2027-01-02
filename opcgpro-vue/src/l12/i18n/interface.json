@@ -1,4 +1,7 @@
 {
+  "本机牌库打开失败，请重试或刷新页面。": ["Could not open your local decks. Retry or refresh the page.", "端末のデッキを開けませんでした。再試行するか、ページを再読み込みしてください。"],
+  "卡牌或规则加载失败": ["Could not load cards or rules", "カードまたはルールの読み込みに失敗しました"],
+  "正在加载卡牌和规则…": ["Loading cards and rules…", "カードとルールを読み込み中…"],
   "操作面板打开失败，请重试或刷新页面。": ["Could not open the action panel. Retry or refresh the page.", "操作パネルを開けませんでした。再試行するか、ページを再読み込みしてください。"],
   "展开更多产品": ["More products", "製品をさらに表示"],
   "，按回车打开详情": [", press Enter for details", "、Enter キーで詳細を表示"],

@@ -293,12 +293,13 @@ async function initializeSandbox() {
   const epoch = identityEpoch
   const account = platformState.account?.id, token = platformState.token
   try {
-    const [savedDecks, cards] = await Promise.all([
+    const [savedDecks] = await Promise.all([
       account && token ? initializeDeckCache().then(() => loadSavedDecks()) : ensureOfficialPrebuiltDecks(),
-      loadDeckCatalog(),
+      loadDeckCatalog().then(cards => {
+        if (identityCurrent(epoch, account, token)) catalog.value = cards
+      }),
     ])
     if (!identityCurrent(epoch, account, token)) return
-    catalog.value = cards
     cachedDecks.value = savedDecks
     hydrateScope('sandbox-player')
     hydrateScope('sandbox-opponent')

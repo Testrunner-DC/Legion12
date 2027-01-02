@@ -933,17 +933,38 @@ export async function loadPrivatePublicationSource(publicationId: string,
   } catch (error) { throw operationError(error, context) }
 }
 
+// Retry just the affected public file, including a stalled response body. Private
+// deck reads and writes retain their separate identity and revision checks.
+async function fetchCatalogRows<T>(read: (signal: AbortSignal) => Promise<Response>, failure: string): Promise<T[]> {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController()
+    const deadline = setTimeout(() => controller.abort(), 8_000)
+    try {
+      const response = await read(controller.signal)
+      if (response.ok) {
+        const rows: unknown = await response.json()
+        if (!Array.isArray(rows)) throw new Error(failure)
+        return rows
+      }
+      if (response.status !== 408 && !(response.status >= 500 && response.status < 600)) throw new Error(failure)
+    } catch (error) {
+      if (!controller.signal.aborted && !(error instanceof TypeError) && !(error instanceof SyntaxError)) throw error
+    } finally {
+      clearTimeout(deadline)
+    }
+    if (attempt >= 2) throw new Error(failure)
+    await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 300 : 900))
+  }
+}
+
 function loadLookupCatalog(): Promise<LookupCard[]> {
   if (lookupCatalogRequest) return lookupCatalogRequest
   // The lookup is deploy-owned public data. Let the browser reuse its bounded
   // HTTP cache; the server publishes this file with ETag/max-age and a new
   // release changes the response body. We still clear the in-flight promise so
   // a failed read can recover and a later archive visit can revalidate.
-  const request: Promise<LookupCard[]> = fetch(deploymentPath('/data/l12/cards.lookup.json'), { cache: 'default' })
-    .then(async response => {
-      if (!response.ok) throw new Error('卡牌版本数据加载失败')
-      return await response.json() as LookupCard[]
-    })
+  const request = fetchCatalogRows<LookupCard>(
+    signal => fetch(deploymentPath('/data/l12/cards.lookup.json'), { cache: 'default', signal }), '卡牌版本数据加载失败')
     .finally(() => {
       if (lookupCatalogRequest === request) lookupCatalogRequest = null
     })
@@ -954,14 +975,13 @@ function loadLookupCatalog(): Promise<LookupCard[]> {
 export function loadDeckCatalog(): Promise<DeckCard[]> {
   if (catalogPromise) return catalogPromise
   const request = Promise.all([
-    fetch(deploymentPath('/data/l12/cards.s1.json'), { cache: 'default' }),
+    fetchCatalogRows<DeckCard>(
+      signal => fetch(deploymentPath('/data/l12/cards.s1.json'), { cache: 'default', signal }), '卡牌数据加载失败'),
     loadLookupCatalog(),
-    fetch(deploymentPath('/data/l12/cards.st.json'), { cache: 'default' }),
-  ]).then(async ([s1Response, lookup, stResponse]) => {
-    if (!s1Response.ok || !stResponse.ok) throw new Error('卡牌数据加载失败')
-    const seasonOne: DeckCard[] = await s1Response.json()
+    fetchCatalogRows<DeckCard>(
+      signal => fetch(deploymentPath('/data/l12/cards.st.json'), { cache: 'default', signal }), '卡牌数据加载失败'),
+  ]).then(([seasonOne, lookup, starterProducts]) => {
     const seasonTwo = lookup.filter(card => card.cardNo?.startsWith('S02-')).map(lookupDeckCard)
-    const starterProducts: DeckCard[] = await stResponse.json()
     return [...seasonOne, ...seasonTwo, ...starterProducts, ...thirdSeason as DeckCard[], ...ex02 as DeckCard[]]
       .map(normalizeMoraleCatalogCard)
       .map(normalizeCardPresentation)

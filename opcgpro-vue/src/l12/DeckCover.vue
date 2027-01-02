@@ -64,7 +64,7 @@ const cards = computed(() => {
   return ids.map(id => byId.value.get(id) ?? byId.value.get(id.toLocaleUpperCase('en-US')))
     .filter((card): card is DeckCard => Boolean(card))
 })
-const resolvedMasterName = computed(() => props.masterName || master.value?.nameZh || '未选择主宰')
+const resolvedMasterName = computed(() => props.masterName || master.value?.nameZh || (props.masterId ? '' : '未选择主宰'))
 const coverStyle = computed(() => ({ '--deck-cover-accent': presentation.value.color, '--scene': battleScene(props.faction || master.value?.faction) }))
 const normalizedMasterId = computed(() => props.masterId.trim().toLocaleUpperCase('en-US'))
 const failedBannerId = ref('')
@@ -99,7 +99,7 @@ function rejectMasterBanner() {
     <div class="deck-cover__copy">
       <small v-if="context">{{ context }}</small>
       <b :title="name">{{ name }}</b>
-      <span>{{ resolvedMasterName }}<template v-if="presentation.label"> · {{ presentation.label }}</template></span>
+      <span v-if="resolvedMasterName">{{ resolvedMasterName }}<template v-if="presentation.label"> · {{ presentation.label }}</template></span>
       <em v-if="meta && !metaPrefix">{{ meta }}</em>
     </div>
     <strong v-if="badge" class="deck-cover__badge">{{ badge }}</strong>

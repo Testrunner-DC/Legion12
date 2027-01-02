@@ -14,7 +14,7 @@ const testNginx = read('ops/server/legion12-testrun.nginx')
 const pathNginx = read('ops/server/legion12-testrun-path.nginx')
 
 for (const file of ['cards.s1.json', 'cards.lookup.json', 'cards.st.json']) {
-  assert.match(decks, new RegExp(`fetch\\(deploymentPath\\('/data/l12/${file.replace('.', '\\.')}'\\), \\{ cache: 'default' \\}\\)`),
+  assert.match(decks, new RegExp(`fetch\\(deploymentPath\\('/data/l12/${file.replace('.', '\\.')}'\\), \\{ cache: 'default', signal \\}\\)`),
     `${file} must use the browser's bounded cache`)
 }
 assert.match(decks, /let officialPresetDecksPromise: Promise<OfficialL12PresetDeck\[\]> \| null = null/,

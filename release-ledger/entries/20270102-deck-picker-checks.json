@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-deck-picker-checks",
+  "date": "2027-01-02",
+  "audience": "internal",
+  "reason": "卡表读取、连接超时和选牌恢复的自动化回归。",
+  "paths": [
+    "opcgpro-vue/scripts/check-public-read-cache-contract.mjs",
+    "opcgpro-vue/scripts/check-testrun-base-path.mjs",
+    "opcgpro-vue/scripts/test-deck-cache-database.mjs",
+    "opcgpro-vue/scripts/test-deck-catalog-cache.mjs",
+    "opcgpro-vue/scripts/test-private-deck-mode-consumers.mjs"
+  ]
+}

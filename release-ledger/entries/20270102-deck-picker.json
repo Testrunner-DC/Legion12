@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "20270102-deck-picker",
+  "date": "2027-01-02",
+  "audience": "players",
+  "title": "更换牌库",
+  "changes": [
+    {
+      "category": "decks",
+      "paths": [
+        "opcgpro-vue/src/l12/DeckCover.vue",
+        "opcgpro-vue/src/l12/SavedDeckSelector.vue",
+        "opcgpro-vue/src/l12/deckCacheDatabase.ts",
+        "opcgpro-vue/src/l12/decks.ts",
+        "opcgpro-vue/src/l12/i18n/interface.json",
+        "opcgpro-vue/src/l12/site/BattleHubPage.vue",
+        "opcgpro-vue/src/l12/site/SandboxPage.vue",
+        "opcgpro-vue/src/l12/site/TournamentAccountDetail.vue"
+      ],
+      "text": "修复更换牌库时已选主宰却显示“未选择主宰”、确认按钮一直不可用的问题。卡牌或规则加载失败时，可以保留选择并重试。"
+    }
+  ]
+}

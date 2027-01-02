@@ -38,7 +38,7 @@ const lookupDeckCard = value => ({ id: value.cardNo, number: value.cardNo, cardN
 `
 let moduleId = 0
 const fresh = async (supportSource = support) => {
-  const javascript = ts.transpileModule([supportSource, state.getText(tree), lookupState?.getText(tree) ?? '',
+  const javascript = ts.transpileModule([supportSource, declaration('fetchCatalogRows').getText(tree), state.getText(tree), lookupState?.getText(tree) ?? '',
     lookup?.getText(tree) ?? '', loadText, archive.getText(tree)].join('\n'), {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
@@ -91,6 +91,34 @@ try {
     results.push({ name: 'playable catalog keeps existing successful promise cache', passed: true })
   }
 
+  {
+    const module = await fresh(), calls = []
+    globalThis.fetch = async (url, init) => {
+      calls.push(url)
+      assert.ok(init.signal instanceof AbortSignal)
+      if (url.endsWith('cards.s1.json')) {
+        if (calls.filter(x => x === url).length === 1) throw new TypeError('Failed to fetch')
+        if (calls.filter(x => x === url).length === 2) return { ok: false, status: 503 }
+      }
+      return good(url)
+    }
+    const first = module.loadDeckCatalog()
+    assert.strictEqual(module.loadDeckCatalog(), first)
+    assert.equal((await first)[0].id, card.id)
+    assert.equal(calls.length, 5, '只重试失败的卡表，共享同一批请求')
+    assert.equal(calls.filter(url => url.endsWith('cards.s1.json')).length, 3)
+    results.push({ name: 'only failed file retries under shared catalog load', passed: true })
+  }
+  {
+    const module = await fresh()
+    let attempts = 0
+    globalThis.fetch = async url => url.endsWith('cards.lookup.json') && ++attempts <= 3
+      ? { ok: false, status: 502 } : good(url)
+    await assert.rejects(module.loadDeckCatalog(), /卡牌版本数据加载失败/)
+    assert.equal(attempts, 3)
+    assert.equal((await module.loadDeckCatalog())[0].id, card.id)
+    results.push({ name: 'bounded retries release the failed request for manual recovery', passed: true })
+  }
   await retryCase('网络拒绝', url => url.endsWith('cards.s1.json')
     ? Promise.reject(new Error('network rejected')) : good(url))
   await retryCase('非200', url => url.endsWith('cards.lookup.json') ? response([], false) : good(url))

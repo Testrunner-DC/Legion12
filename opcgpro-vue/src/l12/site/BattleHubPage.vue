@@ -98,6 +98,25 @@ function visibleDecks(): Record<string, SavedL12Deck> {
 // 首帧不读本机牌库：它通常还在打开，读了只会报「尚未就绪」；onMounted 读完之后再填。
 const cachedDecks = ref<Record<string, SavedL12Deck>>({})
 const catalog = ref<DeckCard[]>([])
+const catalogFailed = ref(false)
+let catalogLoading = false
+
+// A public catalog belongs to this page, not to the account that opened it.
+async function refreshPickerCatalog() {
+  if (catalogLoading || catalog.value.length) return
+  catalogLoading = true
+  catalogFailed.value = false
+  try {
+    const cards = await loadDeckCatalog()
+    if (!componentAlive) return
+    catalog.value = cards
+    catalogFailed.value = cards.length === 0
+  } catch {
+    if (componentAlive) catalogFailed.value = true
+  } finally {
+    catalogLoading = false
+  }
+}
 const byId = computed(() => new Map(catalog.value.map(card => [card.id, card])))
 const seasonTimeFormatter = computed(() => new Intl.DateTimeFormat(preferred.value === 'zh' ? 'zh-CN' : preferred.value, {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -328,6 +347,14 @@ const selectorRestrictions = computed(() => restrictionsForScope(deckSelectorSco
 const selectorLoading = computed(() => !catalog.value.length
   || (scopeNeedsPolicy(deckSelectorScope.value) && !operationsPolicy.value))
 
+const selectorLoadFailed = computed(() => catalogFailed.value || (scopeNeedsPolicy(deckSelectorScope.value)
+  && !operationsPolicy.value && Boolean(policyError.value)))
+
+function retrySelectorData() {
+  if (!catalog.value.length) void refreshPickerCatalog()
+  if (scopeNeedsPolicy(deckSelectorScope.value) && !operationsPolicy.value) void refreshOperationsPolicy()
+}
+
 function hasStoredSelection(scope: L12DeckSelectionScope) {
   return hasSavedDeckSelection(scope)
 }
@@ -349,6 +376,7 @@ function openDeckSelector() {
   deckSelectorScope.value = activeDeckScope.value
   deckSelectorError.value = ''
   deckSelectorOpen.value = true
+  retrySelectorData()
 }
 
 let componentAlive = true
@@ -508,7 +536,7 @@ const optionLabels = {
 } as const
 
 let maintenanceClockTimer = 0
-let refreshingOperationsPolicy = false
+let refreshingOperationsPolicy: number | null = null
 let roomDefaultsHydrated = false
 let friendlyDisasterModeChosen = false
 let roomDeckSubmitKey = ''
@@ -590,9 +618,10 @@ function consumeOperationsPolicy(policy: EffectiveOperationsPolicy) {
 }
 
 async function refreshOperationsPolicy() {
-  if (refreshingOperationsPolicy) return
-  refreshingOperationsPolicy = true
   const epoch = identityEpoch, account = platformState.account?.id, token = platformState.token
+  if (refreshingOperationsPolicy === epoch) return
+  refreshingOperationsPolicy = epoch
+  if (!operationsPolicy.value) policyError.value = ''
   const previous = l12State.operationsPolicy
   try {
     const policy = await getEffectiveOperationsPolicy()
@@ -605,7 +634,7 @@ async function refreshOperationsPolicy() {
     if (identityCurrent(epoch, account, token) && l12State.operationsPolicy === previous)
       policyError.value = error instanceof Error ? error.message : '运营规则加载失败'
   } finally {
-    refreshingOperationsPolicy = false
+    if (refreshingOperationsPolicy === epoch) refreshingOperationsPolicy = null
   }
 }
 
@@ -650,6 +679,7 @@ async function refreshGuestDecks(epoch: number, accountId: string | undefined, t
 hydrateDeckSelections()
 watch(() => [platformState.account?.id, platformState.token] as const, ([accountId, token]) => {
   identityEpoch++
+  if (!operationsPolicy.value) void refreshOperationsPolicy()
   invalidateRankedOverview()
   selectorActionEpoch++
   modeActionEpoch++
@@ -683,13 +713,10 @@ onMounted(async () => {
   // Policy and local deck hydration are independent. Keep rank data off
   // the critical path for an authenticated offline session's connection.
   const policyReady = refreshOperationsPolicy()
+  void refreshPickerCatalog()
   try {
-    const [decks, cards] = await Promise.all([
-      account && token ? initializeDeckCache().then(() => loadSavedDecks()) : ensureOfficialPrebuiltDecks(),
-      loadDeckCatalog(),
-    ])
+    const decks = await (account && token ? initializeDeckCache().then(() => loadSavedDecks()) : ensureOfficialPrebuiltDecks())
     if (identityCurrent(epoch, account, token)) {
-      catalog.value = cards
       cachedDecks.value = decks
       hydrateDeckSelections()
     }
@@ -1114,7 +1141,8 @@ async function copyRoomCode() {
       :catalog="catalog" :current-deck-id="selectedDecks[deckSelectorScope]?.id"
       :current-deck-revision="selectedDecks[deckSelectorScope]?.revision" :current-deck-name="selectorCurrentName"
       :restrictions="selectorRestrictions" :with-city="roomHasCity(deckSelectorScope)" :uses-season-restrictions="scopeNeedsPolicy(deckSelectorScope)"
-      :loading="selectorLoading" :disabled="!!(!props.matchmakingOnly && l12State.room && me?.ready)" :confirming="deckSelectorConfirming"
+      :loading="selectorLoading" :load-failed="selectorLoadFailed" @retry="retrySelectorData"
+      :disabled="!!(!props.matchmakingOnly && l12State.room && me?.ready)" :confirming="deckSelectorConfirming"
       :action-error="deckSelectorError" @cancel="cancelDeckSelection" @confirm="confirmDeckSelection"/>
     <Teleport :to="props.overlayTarget || 'body'">
       <div v-if="pendingFaction" class="ranked-rules-backdrop" @click.self="!factionSaving && (pendingFaction = null)">

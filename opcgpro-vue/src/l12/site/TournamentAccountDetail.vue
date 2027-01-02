@@ -423,7 +423,9 @@ onBeforeUnmount(() => { visibleTournamentRead.dispose(); window.clearTimeout(reg
               <button type="button" :class="{ 'event-deck': selectedDeck }"
                 :style="selectedDeck ? { '--art': masterBackdrop(selectedDeck.masterId) } : undefined"
                 :disabled="busy || deckLoading" @click="deckSelectorOpen = true">{{ selectedDeck ? `已选：${selectedDeck.name}` : '从我的牌库选择' }}</button>
-              <span v-if="deckError" class="deck-error" role="alert">{{ deckError }}</span>
+              <span v-if="deckError" class="deck-error" role="alert">{{ deckError }}
+                <button v-if="!catalog.length && !deckLoading" type="button" :disabled="busy" @click="loadCatalog">重试</button>
+              </span>
               <button v-if="entry.canJoin" class="primary" :disabled="busy || deckLoading || !selectedDeck?.id" @click="joinSupplement">申请补录并锁定牌库</button>
               <button v-else class="primary" :disabled="busy || deckLoading || !selectedDeck?.id" @click="preCheckIn">签到并锁定牌库</button>
             </template>

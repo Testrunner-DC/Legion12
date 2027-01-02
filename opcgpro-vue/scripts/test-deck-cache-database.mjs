@@ -81,6 +81,30 @@ assert.equal((await second.read(formalA)).revision, 3)
 const denied = createDeckCacheDatabase(() => { throw new Error('policy') })
 await assert.rejects(denied.read(formalA), /浏览器无法打开/)
 assert.equal(denied.ready(formalA), false)
+// No open event: reads sharing this connection must settle, a late handle must
+// close, and a new read must be able to open the database without reloading.
+{
+  const late = {}, recovered = idbModel()
+  let attempts = 0, closed = 0, fire
+  const database = createDeckCacheDatabase(() => ++attempts === 1 ? { open: () => late } : recovered.factory)
+  const original = globalThis.setTimeout
+  let first, second
+  try {
+    globalThis.setTimeout = (callback, ms) => { assert.equal(ms, 10_000); fire = callback; return undefined }
+    first = database.read(formalA)
+    second = database.read(formalA)
+    fire()
+  } finally { globalThis.setTimeout = original }
+  await Promise.all([assert.rejects(first, /刷新页面/), assert.rejects(second, /刷新页面/)])
+  assert.equal(database.ready(formalA), false)
+  assert.equal((await database.read(formalA)).revision, 0)
+  late.result = { close() { closed++ } }
+  late.onsuccess()
+  assert.equal(closed, 1)
+  assert.equal((await database.read(formalA)).revision, 0)
+  assert.equal(attempts, 2)
+}
+
 const blockedModel = idbModel(); blockedModel.blockOpen()
 await assert.rejects(createDeckCacheDatabase(() => blockedModel.factory).read(formalA), /阻塞/)
 // 浏览器在没有 versionchange 事件时关闭连接（站点数据清理、存储回收、后台挂起）：

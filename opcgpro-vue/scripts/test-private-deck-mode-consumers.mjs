@@ -184,6 +184,10 @@ function mountedCallback(relative) {
     ? `(() => { const loadingDecks = {value:true}, loadError = {value:''}, trial = {value:null}, route = {query:{}}; ${functionText(relative, 'initializeSandbox')}; return ${callback} })()`
     : `(() => {
        let rankedRead = 0, rankedDeferred = false
+       let catalogLoading = false
+       const catalogFailed = { value: false }
+       const componentAlive = true
+       ${functionText(relative, 'refreshPickerCatalog')}
        const operationsPolicy = { value: null }
        const document = { hidden: false, addEventListener() {} }
        ${functionText(relative, 'refreshRankedOverview')}
@@ -488,7 +492,7 @@ function createBattleMatchHarness(deckModule, scope = 'ranked', { matchmakingOnl
     validateDeck: (deck, cards, restrictions) => { validationCalls.push({ deck, cards, restrictions }); return '' },
     operationsAllowed: () => true, ensureConnected: async () => true,
     deckSelectorOpen: ref(false), deckSelectorConfirming: ref(false), deckSelectorError: ref(''),
-    visibleDecks: () => cachedDecks.value, hydrateDeckSelections: () => {}, refreshGuestDecks: async () => {},
+    refreshOperationsPolicy: async () => {}, visibleDecks: () => cachedDecks.value, hydrateDeckSelections: () => {}, refreshGuestDecks: async () => {},
     initializeDeckCache: async () => {}, whenDeckCacheReady: async () => true, deckCacheReady: () => true, loadSavedDecks: () => cachedDecks.value,
     joinMatchmaking: (mode, deck) => joins.push({ mode, deck }),
   })
@@ -699,13 +703,97 @@ async function main() {
     assert.equal(ranked.value, null)
   })
 
+  await check('public cards survive a blocked or rejected cache and an identity change', 'positive', async () => {
+    const row = makeSummary()
+    const cards = [{ id: row.masterId, nameZh: '主宰' }]
+    for (const outcome of ['delayed', 'rejected', 'identity']) {
+      const catalog = ref([]), local = deferred(), privateDecks = ref({})
+      let current = true
+      const mounted = runAuthenticatedMount(sources.battle, {
+        catalog, cachedDecks: privateDecks, identityCurrent: () => current,
+        initializeDeckCache: () => local.promise,
+        loadSavedDecks: () => ({ private: 'old-account' }),
+        loadDeckCatalog: async () => cards,
+      })
+      if (outcome === 'identity') current = false
+      if (outcome === 'rejected') local.reject(new Error('cache unavailable'))
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(catalog.value, cards)
+      const props = { catalog: catalog.value, usesSeasonRestrictions: true }
+      const byId = evaluateExpression(initializer(sources.selector, 'byId'), { computed, props })
+      assert.equal(byId.value.get(row.masterId).nameZh, '主宰')
+      assert.equal(evaluateExpression(initializer(sources.battle, 'selectorLoading'), {
+        computed, catalog, deckSelectorScope: ref('ranked'), operationsPolicy: ref({}), scopeNeedsPolicy: () => true,
+      }).value, false)
+      local.resolve()
+      await mounted
+      if (outcome !== 'delayed') assert.deepEqual(privateDecks.value, {})
+    }
+  })
+
+  await check('retry restores only missing selector data and shares concurrent catalog reads', 'positive', async () => {
+    const catalog = ref([]), catalogFailed = ref(false), operationsPolicy = ref(null), policyError = ref('failed')
+    const deckSelectorScope = ref('ranked'), first = deferred(), second = deferred()
+    let calls = 0, policies = 0
+    const api = createRuntime(`
+      let componentAlive = true, catalogLoading = false
+      ${functionText(sources.battle, 'refreshPickerCatalog')}
+      ${functionText(sources.battle, 'scopeNeedsPolicy')}
+      ${functionText(sources.battle, 'retrySelectorData')}
+      const loading = ${initializer(sources.battle, 'selectorLoading')}
+      const failed = ${initializer(sources.battle, 'selectorLoadFailed')}
+      return { loading, failed, retrySelectorData }
+    `, { computed, catalog, catalogFailed, deckSelectorScope, operationsPolicy, policyError,
+      loadDeckCatalog: () => ++calls === 1 ? first.promise : second.promise,
+      refreshOperationsPolicy: () => { policies++; operationsPolicy.value = { version: 3 }; policyError.value = '' } })
+    assert.ok(api.failed.value && api.loading.value)
+    api.retrySelectorData()
+    api.retrySelectorData()
+    assert.equal(calls, 1)
+    first.reject(new Error('offline'))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(api.failed.value && api.loading.value)
+    api.retrySelectorData()
+    assert.equal(api.failed.value, false)
+    second.resolve([{ id: 'master' }])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(api.loading.value, false)
+    assert.equal(policies, 1)
+    api.retrySelectorData()
+    assert.equal(calls, 2)
+  })
+
+  await check('new identity refreshes missing policy even while previous read is pending', 'negative', async () => {
+    const previous = deferred(), next = deferred(), current = ref(null), l12State = {}
+    let calls = 0
+    const api = createRuntime(`
+      let refreshingOperationsPolicy = null, roomDefaultsHydrated = true, identityEpoch = 0
+      const identityCurrent = epoch => epoch === identityEpoch
+      ${functionText(sources.battle, 'consumeOperationsPolicy')}
+      ${functionText(sources.battle, 'refreshOperationsPolicy')}
+      return { refreshOperationsPolicy, change: () => identityEpoch++ }
+    `, { operationsPolicy: current, policyError: ref(''), platformState, l12State,
+      getEffectiveOperationsPolicy: () => ++calls === 1 ? previous.promise : next.promise })
+    const oldRead = api.refreshOperationsPolicy()
+    api.change()
+    const newRead = api.refreshOperationsPolicy()
+    previous.resolve({ version: 99 })
+    await oldRead
+    assert.equal(current.value, null)
+    await api.refreshOperationsPolicy()
+    assert.equal(calls, 2)
+    next.resolve({ version: 4 })
+    await newRead
+    assert.equal(current.value.version, 4)
+  })
+
   await check('BattleHub ignores stale policy HTTP replies even when arriving after a newer push', 'negative', async () => {
     const previous = { version: 3, season: { id: 'S3' } }
     const pushed = { version: 4, season: { id: 'S4' } }
     const current = ref(previous), policyError = ref(''), reply = deferred()
     const l12State = { operationsPolicy: previous }
     const api = createRuntime(`
-      let refreshingOperationsPolicy = false, roomDefaultsHydrated = true, identityEpoch = 0
+      let refreshingOperationsPolicy = null, roomDefaultsHydrated = true, identityEpoch = 0
       ${functionText(sources.battle, 'consumeOperationsPolicy')}
       ${functionText(sources.battle, 'refreshOperationsPolicy')}
       return { refreshOperationsPolicy, consumeOperationsPolicy }

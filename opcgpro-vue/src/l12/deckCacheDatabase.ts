@@ -78,7 +78,14 @@ export function createDeckCacheDatabase(resolve: () => IDBFactory = () => global
     const promise = new Promise<IDBDatabase>((resolveOpen, reject) => {
       let request: IDBOpenDBRequest
       let settled = false
-      const failed = (message: string) => { settled = true; reject(new DeckDatabaseError(message)) }
+      // Bound the initial connection only. Never time out a commit or retry a write.
+      const failed = (message: string) => {
+        if (settled) return
+        settled = true
+        clearTimeout(deadline)
+        reject(new DeckDatabaseError(message))
+      }
+      const deadline = setTimeout(() => failed('本机牌库打开失败，请重试或刷新页面。'), 10_000)
       try {
         const factory = resolve()
         if (!factory) throw new Error('IndexedDB不可用')
@@ -93,6 +100,7 @@ export function createDeckCacheDatabase(resolve: () => IDBFactory = () => global
         const db = request.result
         if (settled) { db.close(); return }
         settled = true
+        clearTimeout(deadline)
         current = db
         db.onversionchange = () => discard(db, true)
         db.onclose = () => discard(db, true)
